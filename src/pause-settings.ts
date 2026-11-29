@@ -14,6 +14,7 @@ export function mountPauseSettings(
   const fovValue = required<HTMLElement>("#setting-fov-value");
   const mute = required<HTMLInputElement>("#setting-mute");
   const invert = required<HTMLInputElement>("#setting-invert-y");
+  const speedometer = required<HTMLInputElement>("#setting-speedometer");
 
   function paint(settings: PlayerSettings): void {
     sensitivity.value = settings.sensitivity.toFixed(2);
@@ -22,6 +23,7 @@ export function mountPauseSettings(
     fovValue.textContent = String(Math.round(settings.fov));
     mute.checked = settings.muted;
     invert.checked = settings.invertY;
+    speedometer.checked = settings.speedometer;
   }
 
   function commit(): void {
@@ -30,6 +32,7 @@ export function mountPauseSettings(
       fov: Number(fov.value),
       muted: mute.checked,
       invertY: invert.checked,
+      speedometer: speedometer.checked,
     });
     sensitivityValue.textContent = next.sensitivity.toFixed(2);
     fovValue.textContent = String(Math.round(next.fov));
@@ -48,6 +51,7 @@ export function mountPauseSettings(
   fov.addEventListener("input", commit);
   mute.addEventListener("change", commit);
   invert.addEventListener("change", commit);
+  speedometer.addEventListener("change", commit);
 
   return {
     setMuted(muted: boolean): void {

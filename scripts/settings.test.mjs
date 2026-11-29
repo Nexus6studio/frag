@@ -31,11 +31,27 @@ function host(storage) {
 
 test("a round trip saves one versioned record and loads it back", () => {
   const storage = memory();
-  const next = { sensitivity: 0.2, fov: 100, muted: true, invertY: true };
+  const next = { sensitivity: 0.2, fov: 100, muted: true, invertY: true, speedometer: true };
   saveSettings(next, host(storage));
   assert.deepEqual(storage.keys(), [SETTINGS_KEY]);
   assert.equal(SETTINGS_KEY, "frag:settings:v1");
   assert.deepEqual(loadSettings(host(storage)), next);
+});
+
+test("the speedometer toggle persists and defaults on", () => {
+  const storage = memory();
+  assert.equal(DEFAULT_SETTINGS.speedometer, true);
+  assert.equal(loadSettings(host(storage)).speedometer, true);
+
+  saveSettings({ ...DEFAULT_SETTINGS, speedometer: false }, host(storage));
+  assert.deepEqual(storage.keys(), [SETTINGS_KEY]);
+  const saved = JSON.parse(storage.getItem(SETTINGS_KEY));
+  assert.equal(saved.speedometer, false);
+  assert.equal(loadSettings(host(storage)).speedometer, false);
+
+  saveSettings({ ...DEFAULT_SETTINGS, speedometer: true }, host(storage));
+  assert.deepEqual(storage.keys(), [], "turning the speedometer back on kept a default record");
+  assert.equal(loadSettings(host(storage)).speedometer, true);
 });
 
 test("loading does not write, and defaults leave storage empty", () => {
@@ -79,6 +95,7 @@ test("out-of-range numbers clamp and bad fields fall back", () => {
     fov: 90,
     muted: false,
     invertY: false,
+    speedometer: true,
   });
 
   storage.setItem(
@@ -90,6 +107,7 @@ test("out-of-range numbers clamp and bad fields fall back", () => {
     fov: 115,
     muted: false,
     invertY: false,
+    speedometer: true,
   });
 
   storage.setItem(SETTINGS_KEY, JSON.stringify({ sensitivity: "0.2", fov: null }));
@@ -110,8 +128,12 @@ test("a missing field keeps that default and does not rewrite storage", () => {
     fov: 92,
     muted: false,
     invertY: false,
+    speedometer: true,
   });
   assert.equal(storage.getItem(SETTINGS_KEY), raw);
+
+  storage.setItem(SETTINGS_KEY, JSON.stringify({ speedometer: "off" }));
+  assert.equal(loadSettings(host(storage)).speedometer, true);
 });
 
 test("getItem, setItem, and localStorage access can throw without a console error", () => {

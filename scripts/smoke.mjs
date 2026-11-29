@@ -725,6 +725,168 @@ function readQuillAction(kind) {
   };
 }
 
+function readSpeedSample(command) {
+  const key = (code, down) => {
+    window.dispatchEvent(
+      new KeyboardEvent(down ? "keydown" : "keyup", {
+        code,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+  };
+  const text = document.querySelector("#fps-readout")?.textContent ?? "";
+  const pos = /pos (-?\d+\.\d+) (-?\d+\.\d+) (-?\d+\.\d+)/.exec(text);
+  const speedMatch = /(-?\d+\.\d+) m\/s/.exec(text);
+  const hud = document.querySelector("#hud-speed");
+  const lines = document.querySelector("#speed-lines");
+  const cross = document.querySelector("#crosshair");
+  const shownText = (hud?.textContent ?? "").trim();
+  const shownMatch = /^(\d+\.\d) m\/s$/.exec(shownText);
+  const shown = shownMatch ? Number(shownMatch[1]) : Number.NaN;
+  const planar = speedMatch ? Number(speedMatch[1]) : Number.NaN;
+  const stance = text.includes(" air") ? "air" : text.includes("ground") ? "ground" : "";
+  const x = pos ? Number(pos[1]) : Number.NaN;
+  const y = pos ? Number(pos[2]) : Number.NaN;
+  const z = pos ? Number(pos[3]) : Number.NaN;
+  const pace = hud?.getAttribute("data-pace") ?? "";
+  const style = hud instanceof HTMLElement ? getComputedStyle(hud) : null;
+  const lineStyle = lines instanceof HTMLElement ? getComputedStyle(lines) : null;
+  const rect = (el) => {
+    if (!(el instanceof HTMLElement)) return null;
+    const box = el.getBoundingClientRect();
+    return { left: box.left, top: box.top, right: box.right, bottom: box.bottom, width: box.width, height: box.height };
+  };
+  const hit = (a, b) => {
+    if (!a || !b || !(a.width > 0) || !(b.width > 0) || !(a.height > 0) || !(b.height > 0)) return false;
+    return a.left < b.right - 0.5 && a.right > b.left + 0.5 && a.top < b.bottom - 0.5 && a.bottom > b.top + 0.5;
+  };
+  const crossBox = rect(cross);
+  let coversCrosshair = hit(rect(hud), crossBox);
+  let lineHeight = 0;
+  for (const line of document.querySelectorAll("#speed-lines .speed-line")) {
+    const box = rect(line);
+    if (box && box.height > lineHeight) lineHeight = box.height;
+    if (hit(box, crossBox)) coversCrosshair = true;
+  }
+  const speedBox = rect(hud);
+  const low = !!speedBox && speedBox.bottom > window.innerHeight * 0.6;
+  const centered = !!speedBox && Math.abs((speedBox.left + speedBox.right) / 2 - window.innerWidth / 2) < 48;
+  if (command?.mode === "cruise") {
+    key("KeyA", false);
+    key("KeyD", false);
+    key("KeyW", true);
+    if (
+      shown >= 7.9 &&
+      shown <= 8.1 &&
+      planar >= 7.85 &&
+      planar <= 8.15 &&
+      pace !== "high"
+    ) {
+      window.__fragFreeze = true;
+    }
+  } else if (command?.mode === "watch") {
+    key("KeyW", false);
+    key("KeyA", false);
+    key("KeyD", false);
+    if (pace === "high" && shown > 8.2 && stance === "air") window.__fragFreeze = true;
+  } else if (command?.mode === "boost") {
+    const tinted = pace === "high" && shown > 8.2 && stance === "air";
+    key("KeyA", false);
+    key("KeyD", false);
+    key("KeyW", !tinted);
+  }
+  const canvas = document.querySelector("canvas");
+  const sim = canvas instanceof HTMLCanvasElement ? canvas.fragSim : null;
+  return {
+    sim: typeof sim?.sim === "number" ? sim.sim : Number.NaN,
+    x,
+    y,
+    z,
+    shown,
+    planar,
+    stance,
+    pace,
+    hidden: hud instanceof HTMLElement ? hud.hidden : true,
+    linesHidden: lines instanceof HTMLElement ? lines.hidden : true,
+    px: style ? Number.parseFloat(style.fontSize) : 0,
+    pointer: style?.pointerEvents ?? "",
+    linesPointer: lineStyle?.pointerEvents ?? "",
+    color: style?.color ?? "",
+    backing: style?.backgroundColor ?? "",
+    coversCrosshair,
+    lineHeight,
+    low,
+    centered,
+    hp: Number(document.querySelector("#hud-hp")?.textContent ?? "NaN"),
+    phase: document.querySelector("#app-shell")?.getAttribute("data-phase") ?? "",
+  };
+}
+
+function judgeCruiseSpeed(startSim, sample) {
+  if (!Number.isFinite(sample.sim)) return { state: "fail", code: "missing", reason: "speed sample missing" };
+  const about =
+    sample.shown >= 7.9 &&
+    sample.shown <= 8.1 &&
+    sample.planar >= 7.85 &&
+    sample.planar <= 8.15 &&
+    Math.abs(sample.shown - sample.planar) <= 0.06 &&
+    sample.pace === "cruise" &&
+    sample.hidden === false &&
+    sample.linesHidden === true &&
+    sample.px >= 12 &&
+    sample.pointer === "none" &&
+    sample.color === "rgb(213, 216, 226)" &&
+    sample.low === true &&
+    sample.centered === true &&
+    sample.coversCrosshair === false;
+  if (about) return { state: "pass" };
+  if (sample.phase !== "playing") return { state: "fail", code: "phase", reason: `phase ${sample.phase}` };
+  if (!(sample.hp > 0)) return { state: "fail", code: "dead", reason: `player died (hp ${sample.hp})` };
+  if (sample.sim - startSim > 4) {
+    return {
+      state: "fail",
+      code: "not-cruising",
+      reason: `hud ${sample.shown} planar ${sample.planar} pace ${sample.pace} at ${sample.x?.toFixed?.(2) ?? sample.x},${sample.z?.toFixed?.(2) ?? sample.z} after ${(sample.sim - startSim).toFixed(2)}s`,
+    };
+  }
+  return { state: "pending" };
+}
+
+function judgePadBoost(startSim, sample) {
+  if (!Number.isFinite(sample.sim)) return { state: "fail", code: "missing", reason: "boost sample missing" };
+  const tinted =
+    sample.pace === "high" &&
+    sample.shown >= 8.3 &&
+    sample.shown <= 8.7 &&
+    sample.planar > 8.2 &&
+    sample.planar <= 9.2 &&
+    Math.abs(sample.shown - sample.planar) <= 0.06 &&
+    sample.stance === "air" &&
+    sample.hidden === false &&
+    sample.linesHidden === false &&
+    sample.px >= 12 &&
+    sample.pointer === "none" &&
+    sample.linesPointer === "none" &&
+    sample.color === "rgb(154, 247, 255)" &&
+    sample.coversCrosshair === false &&
+    sample.low === true &&
+    sample.centered === true &&
+    sample.lineHeight > 0 &&
+    sample.lineHeight < 80;
+  if (tinted) return { state: "pass" };
+  if (sample.phase !== "playing") return { state: "fail", code: "phase", reason: `phase ${sample.phase}` };
+  if (!(sample.hp > 0)) return { state: "fail", code: "dead", reason: `player died (hp ${sample.hp})` };
+  if (sample.sim - startSim > 8) {
+    return {
+      state: "fail",
+      code: "not-boosted",
+      reason: `hud ${sample.shown} planar ${sample.planar} ${sample.stance} pace ${sample.pace} at ${Number(sample.x).toFixed(2)},${Number(sample.y).toFixed(2)},${Number(sample.z).toFixed(2)}`,
+    };
+  }
+  return { state: "pending" };
+}
+
 // Release in this turn. The well ammo pad is a few meters north, and a 200 ms
 // frame would otherwise keep W down until the runner notices and walk the body
 // onto that pad before the fire check.
@@ -1235,6 +1397,7 @@ async function assertShellFlow(page, errors) {
         `holding W did not move forward (z ${beforeMove.z.toFixed(2)} -> ${afterMove.z.toFixed(2)})`,
       );
     }
+
   }
 
   await page.keyboard.press("KeyM");
@@ -2201,6 +2364,118 @@ async function assertSimAdvances(page, errors, label) {
   }
 }
 
+async function captureSpeedHud(page, filename) {
+  const target = path.join("/opt/cursor/artifacts", filename);
+  fs.mkdirSync("/opt/cursor/artifacts", { recursive: true });
+  let session = null;
+  try {
+    session = await page.context().newCDPSession(page);
+    const shot = await Promise.race([
+      session.send("Page.captureScreenshot", { format: "png" }),
+      new Promise((_, reject) => setTimeout(() => reject(new Error("cdp timeout")), 8_000)),
+    ]);
+    fs.writeFileSync(target, Buffer.from(shot.data, "base64"));
+    console.log(`speed capture ${target}`);
+  } catch (error) {
+    const message = error instanceof Error ? error.message.split("\n")[0] : String(error);
+    console.log(`speed capture ${filename} skipped: ${message}`);
+  } finally {
+    if (session) await session.detach().catch(() => {});
+  }
+}
+
+async function releaseMoveKeys(page) {
+  await page.evaluate(() => {
+    for (const code of ["KeyW", "KeyA", "KeyD"]) {
+      window.dispatchEvent(new KeyboardEvent("keyup", { code, bubbles: true, cancelable: true }));
+    }
+  });
+}
+
+async function assertJumpPadSpeed(browser, errors) {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+  noteConsole(page, errors, "jump pad speed");
+  try {
+    await page.addInitScript(() => {
+      window.__fragBenchHp = 500;
+    });
+    await page.goto(`${origin}/`, { waitUntil: "load", timeout: 20_000 });
+    await page.waitForSelector("canvas", { timeout: 30_000 });
+    await page.locator("#content-warning-continue").click();
+    await page.locator("#click-to-play").click();
+    await page.waitForFunction(
+      () =>
+        document.querySelector("#hud")?.getAttribute("data-mode") === "play" && document.pointerLockElement != null,
+      undefined,
+      { timeout: 8_000, polling: 50 },
+    );
+    await page.keyboard.press("Backquote");
+    await page.waitForFunction(
+      () => {
+        const text = document.querySelector("#fps-readout")?.textContent ?? "";
+        return text.includes("pos") && text.includes("m/s");
+      },
+      undefined,
+      { timeout: 8_000, polling: 100 },
+    );
+    let cruiseStart = Number.NaN;
+    const cruised = await settleSimVerdict({
+      read: () => page.evaluate(readSpeedSample, { mode: "cruise" }),
+      judge: (live) => {
+        if (!Number.isFinite(cruiseStart)) cruiseStart = live.sim;
+        return judgeCruiseSpeed(cruiseStart, live);
+      },
+    });
+    if (cruised.verdict.state !== "pass") {
+      const reason = cruised.verdict.state === "fail" ? cruised.verdict.reason : "speed sample missing";
+      errors.push(`holding W did not show about 8.0 m/s (${reason})`);
+      return;
+    }
+    if (cruised.sample) {
+      const ratio = contrastRatio(cruised.sample.color, cruised.sample.backing);
+      console.log(
+        `holding W speed: hud ${cruised.sample.shown.toFixed(1)} planar ${cruised.sample.planar.toFixed(2)} ${cruised.sample.stance} contrast ${ratio?.toFixed(2) ?? "n/a"}`,
+      );
+      if (!(ratio >= 4.5)) {
+        errors.push(`cruise speed contrast ${ratio} (${cruised.sample.color} on ${cruised.sample.backing})`);
+      }
+      await captureSpeedHud(page, "speedometer-cruise.png");
+    }
+    await releaseMoveKeys(page);
+    await page.evaluate(() => {
+      window.__fragFreeze = false;
+      window.__fragPadProbe = true;
+    });
+    let boostStart = Number.NaN;
+    const boosted = await settleSimVerdict({
+      read: () => page.evaluate(readSpeedSample, { mode: "watch" }),
+      judge: (live) => {
+        if (!Number.isFinite(boostStart)) boostStart = live.sim;
+        return judgePadBoost(boostStart, live);
+      },
+    });
+    if (boosted.verdict.state !== "pass") {
+      const reason = boosted.verdict.state === "fail" ? boosted.verdict.reason : "boost sample missing";
+      errors.push(`jump pad did not tint above 8.2 m/s (${reason})`);
+    } else if (boosted.sample) {
+      const ratio = contrastRatio(boosted.sample.color, boosted.sample.backing);
+      console.log(
+        `jump pad speed: hud ${boosted.sample.shown.toFixed(1)} planar ${boosted.sample.planar.toFixed(2)} ${boosted.sample.stance} contrast ${ratio?.toFixed(2) ?? "n/a"}`,
+      );
+      if (!(ratio >= 4.5)) {
+        errors.push(`high speed contrast ${ratio} (${boosted.sample.color} on ${boosted.sample.backing})`);
+      }
+      await captureSpeedHud(page, "speedometer-boost.png");
+    }
+  } catch (error) {
+    const message = error instanceof Error ? error.message.split("\n")[0] : String(error);
+    errors.push(`jump pad speed failed: ${message}`);
+  } finally {
+    await releaseMoveKeys(page).catch(() => {});
+    await page.close();
+  }
+}
+
 async function assertPauseResume(browser, errors) {
   const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
   noteConsole(page, errors, "pause resume");
@@ -2233,6 +2508,51 @@ async function assertPauseResume(browser, errors) {
     );
     assertPauseReadable(await readPauseProbe(page), errors, "escape");
     await assertSimHeld(page, errors, "escape");
+
+    const speedDefault = await page.evaluate(() => {
+      const box = document.querySelector("#setting-speedometer");
+      const readout = document.querySelector("#hud-speed");
+      return {
+        checked: box instanceof HTMLInputElement ? box.checked : null,
+        hidden: readout instanceof HTMLElement ? readout.hidden : null,
+        px: readout instanceof HTMLElement ? Number.parseFloat(getComputedStyle(readout).fontSize) : 0,
+        pointer: readout instanceof HTMLElement ? getComputedStyle(readout).pointerEvents : "",
+      };
+    });
+    if (speedDefault.checked !== true || speedDefault.hidden !== false || !(speedDefault.px >= 12) || speedDefault.pointer !== "none") {
+      errors.push(`speedometer default is ${JSON.stringify(speedDefault)}`);
+    }
+    await page.locator("#setting-speedometer").click();
+    const speedOff = await page.evaluate(() => {
+      const raw = localStorage.getItem("frag:settings:v1");
+      let speedometer = null;
+      try {
+        speedometer = raw ? JSON.parse(raw).speedometer : "missing";
+      } catch {
+        speedometer = "bad";
+      }
+      const readout = document.querySelector("#hud-speed");
+      const lines = document.querySelector("#speed-lines");
+      return {
+        speedometer,
+        hidden: readout instanceof HTMLElement ? readout.hidden : null,
+        linesHidden: lines instanceof HTMLElement ? lines.hidden : null,
+        phase: document.querySelector("#app-shell")?.getAttribute("data-phase") ?? "",
+        pauseHidden: document.querySelector("#pause") instanceof HTMLElement ? document.querySelector("#pause").hidden : null,
+      };
+    });
+    if (
+      speedOff.speedometer !== false ||
+      speedOff.hidden !== true ||
+      speedOff.linesHidden !== true ||
+      speedOff.phase !== "paused" ||
+      speedOff.pauseHidden !== false
+    ) {
+      errors.push(`speedometer did not turn off (${JSON.stringify(speedOff)})`);
+    }
+    await page.locator("#setting-speedometer").click();
+    const speedStored = await page.evaluate(() => localStorage.getItem("frag:settings:v1"));
+    if (speedStored !== null) errors.push(`speedometer default left storage ${speedStored}`);
 
     const slider = await page.locator("#setting-sensitivity").boundingBox();
     if (!slider) errors.push("sensitivity slider has no box");
@@ -3074,6 +3394,7 @@ try {
 
     await assertHiddenTabDoesNotSpike(page, errors);
     await assertPauseResume(browser, errors);
+    await assertJumpPadSpeed(browser, errors);
     await assertLongRun(page, errors);
     await assertContextLoss(page, errors);
     await assertStationaryDamage(browser, errors);

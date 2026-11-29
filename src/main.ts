@@ -14,7 +14,7 @@ import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
-import { ATRIUM_PADS, ATRIUM_SPAWN, createAtriumHull, createAtriumMover, needsRespawn } from "./atrium.ts";
+import { ATRIUM_JUMP_PADS, ATRIUM_PADS, ATRIUM_SPAWN, createAtriumHull, createAtriumMover, needsRespawn } from "./atrium.ts";
 import { createAudio } from "./audio.ts";
 import { cueFor, hurtFromVitals, type SimEvent } from "./cues.ts";
 import { createCombatFeedback, strafeOf, stepWalkPhase, viewmodelOffset } from "./feel.ts";
@@ -36,6 +36,7 @@ import {
   exposeMoveDebug,
   intentFromInput,
   planarSpeedOf,
+  type Vec3,
 } from "./move";
 import { aimDirection, createQuill, muzzleOrigin } from "./quill.ts";
 import { mountQuillView } from "./quill-view.ts";
@@ -47,6 +48,19 @@ import { exposeRunDebug } from "./wisp.ts";
 import { mountWispView } from "./wisp-view.ts";
 import { mountEnforcerView } from "./enforcer-view.ts";
 import { mountRusherView } from "./rusher-view.ts";
+
+/** One-shot smoke placement. The next grounded step on the east pad launches. */
+function consumePadProbe(): Vec3 | null {
+  const host = window as Window & { __fragPadProbe?: unknown };
+  if (host.__fragPadProbe !== true) return null;
+  host.__fragPadProbe = false;
+  const east = ATRIUM_JUMP_PADS.find((pad) => pad.dirX === 1);
+  return east ? { x: east.x, y: 0, z: east.z } : null;
+}
+
+function harnessFrozen(): boolean {
+  return (window as Window & { __fragFreeze?: unknown }).__fragFreeze === true;
+}
 
 function harnessFlag(name: "__fragKeepDrawingBuffer"): boolean {
   const host = globalThis as unknown as Record<string, unknown>;
@@ -211,12 +225,15 @@ pauseSettings = mountPauseSettings(settings, (next) => {
   settings.fov = next.fov;
   settings.muted = next.muted;
   settings.invertY = next.invertY;
+  settings.speedometer = next.speedometer;
   look.setSensitivity(next.sensitivity);
   look.setHorizontalFov(next.fov);
   look.setInvertY(next.invertY);
+  hud.setSpeedometer(next.speedometer);
   showMute(audio.setMuted(next.muted));
   saveSettings(settings);
 });
+hud.setSpeedometer(settings.speedometer);
 const aim = { x: 0, y: 0, z: -1 };
 const muzzle = { x: 0, y: 0, z: 0 };
 const quillCommand = {
@@ -497,40 +514,48 @@ function frame(time: number): void {
   // after the restart. Pause takes the same path through sample(false).
   if (!living) input.discard();
   const controls = input.sample(playing && living);
+  const frozen = harnessFrozen();
   if (playing && living) {
-    if (pointerLocked) look.apply(controls.lookX, controls.lookY);
+    if (pointerLocked && !frozen) look.apply(controls.lookX, controls.lookY);
     // Bracket steps stay on the live aim. They are not the saved sensitivity.
     if (controls.pressed.sensUp) look.nudgeSensitivity(1);
     if (controls.pressed.sensDown) look.nudgeSensitivity(-1);
     const intent = intentFromInput(controls, look.yaw);
-    mover.advance(simDt, intent);
-    if (needsRespawn(mover.state.position)) {
-      mover = createAtriumMover(createMoveState(ATRIUM_SPAWN), hearLaunch);
+    if (!frozen) {
+      const probe = consumePadProbe();
+      if (probe) mover = createAtriumMover(createMoveState(probe), hearLaunch);
+      mover.advance(simDt, intent);
+      if (needsRespawn(mover.state.position)) {
+        mover = createAtriumMover(createMoveState(ATRIUM_SPAWN), hearLaunch);
+      }
+      pickups.step(simDt, mover.state.position, player);
     }
-    pickups.step(simDt, mover.state.position, player);
   }
   const body = mover.state;
   syncPadViews(atrium.pads, pickups.pads);
   camera.position.set(body.position.x, body.position.y + EYE_HEIGHT, body.position.z);
   if (playing && living) {
-    aimDirection(look.yaw, look.pitch, aim);
-    muzzleOrigin(camera.position, aim, muzzle);
-    // `firePresses` is the clicks that already went up. Held fire stays on `down`.
-    quillCommand.fire = controls.down.fire;
-    quillCommand.presses = controls.firePresses;
-    quillCommand.reload = controls.pressed.reload;
-    quillCommand.alt = controls.down.alt;
-    quillCommand.altEdge = controls.pressed.alt;
-    quill.update(simDt, quillCommand);
-    // Grace, bursts, and bolts run whenever play is running, even if the
-    // pointer lock was rejected. The warning, click-to-play, and pause must
-    // not burn the spawn grace or leave a burst to land on resume.
-    wisps.update(simDt, body.position);
-    enforcers.update(simDt, body.position);
-    rushers.update(simDt, body.position);
+    if (!frozen) {
+      aimDirection(look.yaw, look.pitch, aim);
+      muzzleOrigin(camera.position, aim, muzzle);
+      // `firePresses` is the clicks that already went up. Held fire stays on `down`.
+      quillCommand.fire = controls.down.fire;
+      quillCommand.presses = controls.firePresses;
+      quillCommand.reload = controls.pressed.reload;
+      quillCommand.alt = controls.down.alt;
+      quillCommand.altEdge = controls.pressed.alt;
+      quill.update(simDt, quillCommand);
+      // Grace, bursts, and bolts run whenever play is running, even if the
+      // pointer lock was rejected. The warning, click-to-play, and pause must
+      // not burn the spawn grace or leave a burst to land on resume.
+      wisps.update(simDt, body.position);
+      enforcers.update(simDt, body.position);
+      rushers.update(simDt, body.position);
+    }
   }
   hud.setWave(wisps.wave);
   hud.setCombat(feedback.sample());
+  hud.setSpeed(body.velocity);
   const speed = planarSpeedOf(body.velocity);
   if (playing && living) walkPhase = stepWalkPhase(walkPhase, simDt, speed);
   look.setViewPunch(quill.punchDeg);
