@@ -629,61 +629,73 @@ async function assertLabelGlyphs(page, errors) {
 async function assertWaveBanner(page, errors) {
   let banner = null;
   try {
-    await page.waitForFunction(
-      () => {
-        const el = document.querySelector("#wave-banner");
-        if (!(el instanceof HTMLElement) || el.hidden) return false;
-        const text = (el.textContent ?? "").trim();
-        return text.startsWith("WAVE ");
-      },
-      undefined,
-      { timeout: 2_000, polling: 20 },
+    // Measure on the frame the banner is up. A second round trip can land
+    // after the 1.5 s sim banner has already been cleared.
+    banner = await page.evaluate(
+      () =>
+        new Promise((resolve) => {
+          const start = performance.now();
+          const tick = () => {
+            const el = document.querySelector("#wave-banner");
+            const canvas = document.querySelector("canvas");
+            const crosshair = document.querySelector("#crosshair");
+            if (
+              !(el instanceof HTMLElement) ||
+              !(canvas instanceof HTMLCanvasElement) ||
+              !(crosshair instanceof HTMLElement)
+            ) {
+              resolve({ error: "wave banner markup missing" });
+              return;
+            }
+            const text = (el.textContent ?? "").trim();
+            if (!el.hidden && text.startsWith("WAVE ")) {
+              const style = getComputedStyle(el);
+              const box = el.getBoundingClientRect();
+              const cross = crosshair.getBoundingClientRect();
+              const probe = document.createElement("canvas").getContext("2d");
+              const rendered = probe
+                ? (probe.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`,
+                  probe.measureText(text).actualBoundingBoxAscent)
+                : 0;
+              const cx = window.innerWidth / 2;
+              const cy = window.innerHeight / 2;
+              const aim = document.elementFromPoint(cx, cy);
+              const onBanner = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+              const sim = canvas.fragSim?.sim;
+              resolve({
+                text,
+                hidden: el.hidden,
+                display: style.display,
+                visibility: style.visibility,
+                pointerEvents: style.pointerEvents,
+                size: Number.parseFloat(style.fontSize),
+                rendered,
+                color: style.color,
+                backing: style.backgroundColor,
+                aimTag: aim?.tagName ?? "",
+                aimId: aim?.id ?? "",
+                aimIsCanvas: aim === canvas,
+                bannerHit: onBanner === el || (onBanner instanceof Node && el.contains(onBanner)),
+                overlaps:
+                  box.left < cross.right - 0.5 &&
+                  cross.left < box.right - 0.5 &&
+                  box.top < cross.bottom - 0.5 &&
+                  cross.top < box.bottom - 0.5,
+                centerDx: Math.abs(box.left + box.width / 2 - cx),
+                aboveCenter: box.bottom < cy,
+                sim: typeof sim === "number" ? sim : null,
+              });
+              return;
+            }
+            if (performance.now() - start > 2_000) {
+              resolve({ error: "wave banner did not show on wave start" });
+              return;
+            }
+            setTimeout(tick, 20);
+          };
+          tick();
+        }),
     );
-    banner = await page.evaluate(() => {
-      const el = document.querySelector("#wave-banner");
-      const canvas = document.querySelector("canvas");
-      const crosshair = document.querySelector("#crosshair");
-      if (!(el instanceof HTMLElement) || !(canvas instanceof HTMLCanvasElement) || !(crosshair instanceof HTMLElement)) {
-        return { error: "wave banner markup missing" };
-      }
-      const style = getComputedStyle(el);
-      const box = el.getBoundingClientRect();
-      const cross = crosshair.getBoundingClientRect();
-      const probe = document.createElement("canvas").getContext("2d");
-      const rendered = probe
-        ? (probe.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`,
-          probe.measureText(el.textContent ?? "").actualBoundingBoxAscent)
-        : 0;
-      const cx = window.innerWidth / 2;
-      const cy = window.innerHeight / 2;
-      const aim = document.elementFromPoint(cx, cy);
-      const onBanner = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
-      const overlaps =
-        box.left < cross.right - 0.5 &&
-        cross.left < box.right - 0.5 &&
-        box.top < cross.bottom - 0.5 &&
-        cross.top < box.bottom - 0.5;
-      const sim = canvas.fragSim?.sim;
-      return {
-        text: (el.textContent ?? "").trim(),
-        hidden: el.hidden,
-        display: style.display,
-        visibility: style.visibility,
-        pointerEvents: style.pointerEvents,
-        size: Number.parseFloat(style.fontSize),
-        rendered,
-        color: style.color,
-        backing: style.backgroundColor,
-        aimTag: aim?.tagName ?? "",
-        aimId: aim?.id ?? "",
-        aimIsCanvas: aim === canvas,
-        bannerHit: onBanner === el || el.contains(onBanner),
-        overlaps,
-        centerDx: Math.abs(box.left + box.width / 2 - cx),
-        aboveCenter: box.bottom < cy,
-        sim: typeof sim === "number" ? sim : null,
-      };
-    });
   } catch (error) {
     const message = error instanceof Error ? error.message.split("\n")[0] : String(error);
     errors.push(`wave banner did not show on wave start: ${message}`);
