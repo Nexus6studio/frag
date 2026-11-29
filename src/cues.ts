@@ -19,7 +19,8 @@ export type SimEvent =
   | { type: "rusher-windup" }
   | { type: "pickup"; kind: "health" | "armor" | "ammo" }
   | { type: "player-hurt" }
-  | { type: "jump-pad" };
+  | { type: "jump-pad" }
+  | { type: "canister-boom" };
 
 export type CueId =
   | "flechette"
@@ -38,7 +39,8 @@ export type CueId =
   | "armor"
   | "ammo"
   | "hurt"
-  | "whoosh";
+  | "whoosh"
+  | "boom";
 
 export type CueListener = (event: SimEvent) => void;
 
@@ -74,6 +76,8 @@ export function cueFor(event: SimEvent): CueId {
       return "hurt";
     case "jump-pad":
       return "whoosh";
+    case "canister-boom":
+      return "boom";
   }
 }
 

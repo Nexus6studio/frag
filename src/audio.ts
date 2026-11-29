@@ -8,6 +8,7 @@
 // The Quill charge is a sawtooth hum that rises across the 0.45 s hold and
 // uses that same lowpass. Releasing the charge, or firing it, stops the hum.
 // The rusher windup is a short sawtooth from 180 Hz to 540 Hz on that lowpass.
+// A canister detonation is a low thump plus a short noise crack, on that lowpass.
 // The low-HP heartbeat is a lub-dub of lowpassed noise. It stops when HP leaves
 // the low band, including death, and the beats stay 0.75 s apart.
 
@@ -187,6 +188,15 @@ const RECIPES: Record<CueId, Recipe> = {
       { type: "sine", from: 220, to: 680, dur: 0.32, gain: 0.09, at: 0.02 },
     ],
     noise: [{ dur: 0.18, gain: 0.05, freq: 320, at: 0 }],
+  },
+  // Procedural boom. No sample. A low sine falls while a short bandpassed crack hits.
+  boom: {
+    dur: 0.2,
+    tones: [
+      { type: "sine", from: 72, to: 36, dur: 0.16, gain: 0.2, at: 0 },
+      { type: "triangle", from: 140, to: 55, dur: 0.1, gain: 0.07, at: 0.01 },
+    ],
+    noise: [{ dur: 0.08, gain: 0.18, freq: 240, at: 0 }],
   },
 };
 
