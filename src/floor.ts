@@ -1,7 +1,9 @@
 // Neon Atrium meshes. Collision stays in the hull; these shapes are only drawn.
 // Geometry is built in code from the atrium plan. Nothing here is a loaded model.
-// Walls, pillars, and ramps share one procedural panel. Trim is a higher value
-// on the lips, ramps, and joins so those edges read without lighting the room.
+// Walls, pillars, and ramps share one procedural panel, and that panel is one
+// mesh. The ramp used to be a second draw of the same material. Merging it
+// frees the draw the plasma canisters spend. Trim is a higher value on the
+// lips, ramps, and joins so those edges read without lighting the room.
 
 import {
   AdditiveBlending,
@@ -18,6 +20,7 @@ import {
   type Scene,
   type Texture,
 } from "three";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import {
   ATRIUM_CRATES,
   ATRIUM_JUMP_PADS,
@@ -171,6 +174,19 @@ function planarUv(p: Triple, n: Triple): [number, number] {
 function phongMesh(soup: Soup, material: MeshPhongMaterial, name: string): Mesh {
   const mesh = new Mesh(soup.geometry(), material);
   mesh.name = name;
+  return mesh;
+}
+
+/** Shell and ramps already share `material`. One geometry keeps them one draw. */
+function panelMesh(shell: Soup, ramps: Soup, material: MeshPhongMaterial): Mesh {
+  const shellGeometry = shell.geometry();
+  const rampGeometry = ramps.geometry();
+  const merged = mergeGeometries([shellGeometry, rampGeometry]);
+  shellGeometry.dispose();
+  rampGeometry.dispose();
+  if (!merged) throw new Error("atrium panel merge failed");
+  const mesh = new Mesh(merged, material);
+  mesh.name = "atrium-panels";
   return mesh;
 }
 
@@ -1173,8 +1189,7 @@ export function buildAtriumView(): AtriumView {
   const panels = shellMaterial(panel);
   const meshes = [
     phongMesh(floor, floorMaterial(), "atrium-floor"),
-    phongMesh(shell, panels, "atrium-shell"),
-    phongMesh(ramps, panels, "atrium-ramp"),
+    panelMesh(shell, ramps, panels),
     phongMesh(trim, trimMaterial(), "atrium-trim"),
     glowMesh(cyan, CYAN, "atrium-cyan"),
     glowMesh(magenta, MAGENTA, "atrium-magenta"),

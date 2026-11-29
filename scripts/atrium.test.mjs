@@ -870,14 +870,22 @@ test("wall, ramp, and pillar panels share one tiled texture and trim stays in bu
   const { CATWALK_Y, GROUND_Y } = await import("../src/atrium.ts");
   const { buildAtriumView } = await import("../src/floor.ts");
   const view = buildAtriumView();
-  const shell = view.meshes.find((mesh) => mesh.name === "atrium-shell");
-  const ramp = view.meshes.find((mesh) => mesh.name === "atrium-ramp");
+  const shell = view.meshes.find((mesh) => mesh.name === "atrium-panels");
   const floor = view.meshes.find((mesh) => mesh.name === "atrium-floor");
   const trim = view.meshes.find((mesh) => mesh.name === "atrium-trim");
-  assert.ok(shell && ramp && floor && trim, "floor, shell, ramp, and trim meshes missing");
-  assert.equal(shell.material, ramp.material, "ramp built its own panel material");
+  assert.ok(shell && floor && trim, "floor, panels, and trim meshes missing");
+  assert.equal(
+    view.meshes.some((mesh) => mesh.name === "atrium-shell" || mesh.name === "atrium-ramp"),
+    false,
+    "shell and ramp are still separate draws",
+  );
+  assert.equal(
+    view.meshes.filter((mesh) => mesh.material === shell.material).length,
+    1,
+    "panel material is drawn more than once",
+  );
+  assert.ok(shell.geometry.groups.length <= 1, "merged panels split into extra draws");
   assert.ok(shell.material.emissiveMap, "panel texture was not assigned");
-  assert.equal(shell.material.emissiveMap, ramp.material.emissiveMap);
   assert.equal(floor.material.emissiveMap, null);
   assert.equal(trim.material.emissiveMap, null);
 
@@ -911,7 +919,7 @@ test("wall, ramp, and pillar panels share one tiled texture and trim stays in bu
     shell,
     (x, _y, z) => Math.abs(x - 6.75) < 0.02 && Math.abs(z - 6.75) < 0.02,
   );
-  const slope = longestUvPerMeter(ramp, (x, y) => Math.abs(x - 7.6) < 0.02 && y > 0.5);
+  const slope = longestUvPerMeter(shell, (x, y) => Math.abs(x - 7.6) < 0.02 && y > 0.5);
   assert.ok(wall && pillarEdge && slope, `missing uv edges wall ${!!wall} pillar ${!!pillarEdge} slope ${!!slope}`);
   const tile = 1 / PANEL_METERS;
   assert.ok(Math.abs(wall.ratio - tile) < 0.02, `wall uv/m ${wall.ratio} over ${wall.world.toFixed(2)} m`);

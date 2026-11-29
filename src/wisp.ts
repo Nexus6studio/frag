@@ -887,6 +887,8 @@ export function exposeRunDebug(
     parkWindup?: (ahead?: number) => void;
     clearShowcase?: () => void;
     faceSpawn?: () => void;
+    poseCanister?: () => void;
+    blastCanister?: () => void;
   },
 ): void {
   const pose = sim.poseLunge;
@@ -894,6 +896,8 @@ export function exposeRunDebug(
   const park = sim.parkWindup;
   const clear = sim.clearShowcase;
   const face = sim.faceSpawn;
+  const poseCanister = sim.poseCanister;
+  const blastCanister = sim.blastCanister;
   Object.defineProperty(target, RUN_DEBUG_KEY, {
     configurable: true,
     enumerable: true,
@@ -918,6 +922,12 @@ export function exposeRunDebug(
       },
       faceSpawn(): void {
         face?.();
+      },
+      poseCanister(): void {
+        poseCanister?.();
+      },
+      blastCanister(): void {
+        blastCanister?.();
       },
     },
   });

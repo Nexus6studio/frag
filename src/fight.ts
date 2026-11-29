@@ -1,8 +1,9 @@
 // One wave clock for drones, enforcers, and rushers. The gap starts only when
 // every pool is empty, and the next spawn refills all of them from one plan.
 
+import { createCanisterSim, type BlastTarget, type CanisterSim } from "./canister.ts";
 import type { CueListener } from "./cues.ts";
-import type { Hull, Vec3 } from "./move.ts";
+import { CAPSULE_HEIGHT, type Hull, type Vec3 } from "./move.ts";
 import type { HitboxWorld } from "./hitbox.ts";
 import type { PlayerStore } from "./player/state.ts";
 import { createEnforcerSim, type EnforcerSim } from "./enforcer.ts";
@@ -14,6 +15,7 @@ export interface Fight {
   readonly wisps: WispSim;
   readonly enforcers: EnforcerSim;
   readonly rushers: RusherSim;
+  readonly canisters: CanisterSim;
   readonly director: WaveDirector;
   update(dt: number, feet: Vec3): void;
   /** Age enemy hit flashes without stepping the fight. */
@@ -30,6 +32,53 @@ export interface Fight {
   };
 }
 
+function blastList(wisps: WispSim, enforcers: EnforcerSim, rushers: RusherSim): BlastTarget[] {
+  const found: BlastTarget[] = [];
+  const drones = wisps.drones;
+  for (let i = 0; i < drones.length; i += 1) {
+    const drone = drones[i]!;
+    if (!drone.alive) continue;
+    const index = i;
+    found.push({
+      x: drone.position.x,
+      y: drone.position.y,
+      z: drone.position.z,
+      hurt(amount: number) {
+        wisps.hurt(index, amount);
+      },
+    });
+  }
+  const hounds = enforcers.units;
+  for (let i = 0; i < hounds.length; i += 1) {
+    const unit = hounds[i]!;
+    if (!unit.alive) continue;
+    const index = i;
+    found.push({
+      x: unit.position.x,
+      y: unit.position.y,
+      z: unit.position.z,
+      hurt(amount: number) {
+        enforcers.hurt(index, amount);
+      },
+    });
+  }
+  const flankers = rushers.units;
+  for (let i = 0; i < flankers.length; i += 1) {
+    const unit = flankers[i]!;
+    if (!unit.alive) continue;
+    const index = i;
+    found.push({
+      x: unit.position.x,
+      y: unit.position.y,
+      z: unit.position.z,
+      hurt(amount: number) {
+        rushers.hurt(index, amount);
+      },
+    });
+  }
+  return found;
+}
+
 export function createFight(options: {
   hull: Hull;
   player: PlayerStore;
@@ -39,6 +88,13 @@ export function createFight(options: {
   onEvent?: CueListener;
 }): Fight {
   const director = createWaveDirector({ enforcersEnabled: options.enforcersEnabled });
+  let blastTargets: () => readonly BlastTarget[] = () => [];
+  const canisters = createCanisterSim({
+    hitboxes: options.hitboxes,
+    player: options.player,
+    onEvent: options.onEvent,
+    targets: () => blastTargets(),
+  });
   let poke = (): void => {};
   const enforcers = createEnforcerSim({
     hull: options.hull,
@@ -73,17 +129,26 @@ export function createFight(options: {
         occupied.push({ x: unit.position.x, y: unit.position.y, z: unit.position.z });
       }
       rushers.spawnCount(plan.rushers, feet, occupied);
+      canisters.reset();
     },
     onEvent: options.onEvent,
   });
   poke = () => wisps.notifyAllies();
+  blastTargets = () => blastList(wisps, enforcers, rushers);
 
   return {
     wisps,
     enforcers,
     rushers,
+    canisters,
     director,
     update(dt: number, feet: Vec3): void {
+      canisters.setFocus({
+        x: feet.x,
+        y: feet.y + CAPSULE_HEIGHT * 0.5,
+        z: feet.z,
+      });
+      canisters.update(dt);
       wisps.update(dt, feet);
       enforcers.update(dt, feet);
       rushers.update(dt, feet);
