@@ -1988,6 +1988,97 @@ async function captureRusherWindup(page, errors) {
   });
 }
 
+async function captureCanisterBlast(page, errors) {
+  try {
+    await page.bringToFront();
+    if ((await page.evaluate(() => document.querySelector("#app-shell")?.getAttribute("data-phase") ?? "")) === "paused") {
+      await page.locator("#pause-resume").click();
+    }
+    const posed = await page.evaluate(() => {
+      const run = window.__fragRun;
+      if (!run || typeof run.poseCanister !== "function" || typeof run.blastCanister !== "function") {
+        return { error: "canister capture hooks missing" };
+      }
+      run.poseCanister();
+      const units = run.snapshot?.enforcerUnits ?? [];
+      const foe = units.find((unit) => unit.alive);
+      return foe ? { ok: true, foe } : { error: "canister capture placed no enemy" };
+    });
+    if (posed.error) {
+      errors.push(posed.error);
+      return;
+    }
+    const faced = await waitRenderedFrames(page, 1);
+    if (faced.verdict.state !== "pass") {
+      const reason = faced.verdict.state === "fail" ? faced.verdict.reason : "frame sample missing";
+      errors.push(`canister blast capture did not draw the stand (${reason})`);
+      return;
+    }
+    const shot = await page.evaluate(
+      () =>
+        new Promise((resolve) => {
+          const run = window.__fragRun;
+          if (!run || typeof run.blastCanister !== "function") {
+            resolve({ error: "canister capture hooks missing" });
+            return;
+          }
+          run.blastCanister();
+          const deadline = performance.now() + 8000;
+          const step = () => {
+            const age = typeof run.shockAge === "function" ? run.shockAge() : -1;
+            if (!(age >= 0.08 && age < 0.35)) {
+              if (performance.now() > deadline) resolve({ error: "missed the mid blast", age });
+              else requestAnimationFrame(step);
+              return;
+            }
+            const canvas = document.querySelector("canvas");
+            if (!(canvas instanceof HTMLCanvasElement)) {
+              resolve({ error: "canvas missing" });
+              return;
+            }
+            const probe = document.createElement("canvas");
+            probe.width = canvas.width;
+            probe.height = canvas.height;
+            const context = probe.getContext("2d", { willReadFrequently: true });
+            if (!context) {
+              resolve({ error: "2d context missing" });
+              return;
+            }
+            context.drawImage(canvas, 0, 0);
+            const units = run.snapshot?.enforcerUnits ?? [];
+            const foe = units.find((unit) => unit.alive) ?? null;
+            resolve({
+              age,
+              foe,
+              png: probe.toDataURL("image/png"),
+            });
+          };
+          requestAnimationFrame(step);
+        }),
+    );
+    if (!shot || shot.error) {
+      errors.push(`canister blast capture failed: ${shot?.error ?? "missing frame"} age ${shot?.age ?? "none"}`);
+      return;
+    }
+    if (!shot.foe) errors.push("canister blast capture lost the enemy before mid blast");
+    const captures = [];
+    const tmp = "/tmp/canister-blast-ring.png";
+    if (writePng(shot.png, tmp)) captures.push(tmp);
+    const artifacts = "/opt/cursor/artifacts";
+    if (fs.existsSync(artifacts)) {
+      const saved = path.join(artifacts, "canister-blast-ring.png");
+      if (writePng(shot.png, saved)) captures.push(saved);
+    }
+    console.log(
+      `canister blast capture age ${shot.age.toFixed(3)} foe ${JSON.stringify(shot.foe)} files ${captures.join(", ") || "unsaved"}`,
+    );
+    if (captures.length === 0) errors.push("canister blast capture was not written");
+  } catch (error) {
+    const message = error instanceof Error ? error.message.split("\n")[0] : String(error);
+    errors.push(`canister blast capture failed: ${message}`);
+  }
+}
+
 const devPort = Number(process.env.FRAG_DEV_PORT ?? 5174);
 const devOrigin = `http://${host}:${devPort}`;
 
@@ -2424,6 +2515,7 @@ async function runDevSmoke(browser, errors) {
     }
     await captureRusherLunge(page, errors);
     await captureRusherWindup(page, errors);
+    await captureCanisterBlast(page, errors);
   } catch (error) {
     const message = error instanceof Error ? error.message.split("\n")[0] : String(error);
     errors.push(`dev smoke failed: ${message}`);

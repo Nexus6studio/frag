@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  ATRIUM_JUMP_PADS,
   ATRIUM_PADS,
   ATRIUM_SPAWN,
   CATWALK_Y,
   GROUND_Y,
   createAtriumHull,
   inJumpSlot,
+  stepAtrium,
 } from "../src/atrium.ts";
 import {
   CANISTER_COUNT,
@@ -23,17 +25,36 @@ import {
   canisterViewStand,
   createCanisterSim,
 } from "../src/canister.ts";
-import { mountCanisterView } from "../src/canister-view.ts";
+import { CANISTER_SHOCK_FADE, mountCanisterView } from "../src/canister-view.ts";
+import { SIM_DT, createMoveState } from "../src/move.ts";
 import { restartCombat } from "../src/combat.ts";
 import { createFight } from "../src/fight.ts";
 import { createHitboxWorld } from "../src/hitbox.ts";
-import { createPickupSim } from "../src/pickups.ts";
+import { applyDamage, createPickupSim } from "../src/pickups.ts";
 import { createPlayerState } from "../src/player/state.ts";
 import { QUILL_BURST_DAMAGE, QUILL_CHARGE, QUILL_DAMAGE, createQuill } from "../src/quill.ts";
 import { traceSegment } from "../src/trace.ts";
 import { WAVE_GAP_SECONDS } from "../src/waves.ts";
 
 const DT = 1 / 120;
+
+function standStillJumpLandings() {
+  const intent = { forward: 0, strafe: 0, jump: false, yawDeg: 0 };
+  const lands = [];
+  for (const pad of ATRIUM_JUMP_PADS) {
+    let state = createMoveState({ x: pad.x, y: 0, z: pad.z });
+    let landed = null;
+    const limit = Math.round(3.5 / SIM_DT);
+    for (let i = 0; i < limit; i += 1) {
+      state = stepAtrium(state, intent, SIM_DT);
+      if (landed || i <= 5 || !state.grounded || state.position.y < CATWALK_Y - 1e-6) continue;
+      landed = { x: state.position.x, y: state.position.y, z: state.position.z };
+    }
+    assert.ok(landed, `${pad.id} stand-still jump did not land on the catwalk`);
+    lands.push(landed);
+  }
+  return lands;
+}
 
 function step(fight, seconds, feet) {
   let t = 0;
@@ -90,6 +111,22 @@ test("splash damage falls off to nothing at 4.5 m and self-damage is a flat 20 i
   far.setFocus({ x: 0, y: 1, z: 4.5 });
   far.strike(0, CANISTER_HP);
   assert.equal(safe.get().hp, 100);
+
+  const armored = createPlayerState({ armor: 40 });
+  const before = armored.get();
+  assert.ok(before.armor > 0);
+  const vested = createCanisterSim({
+    hitboxes: createHitboxWorld(),
+    placements: [{ id: "only", x: 0, y: 1, z: 0 }],
+    player: armored,
+  });
+  vested.setFocus({ x: 0, y: 1, z: 1.5 });
+  vested.strike(0, CANISTER_HP);
+  const expected = applyDamage(CANISTER_SELF_DAMAGE, before.hp, before.armor);
+  assert.ok(expected.absorbed > 0, "armor absorbed none of the 20");
+  assert.ok(expected.hpLoss < CANISTER_SELF_DAMAGE, "the 20 ignored armor");
+  assert.equal(armored.get().hp, expected.hp);
+  assert.equal(armored.get().armor, expected.armor);
 
   sim.strike(0, QUILL_BURST_DAMAGE);
   assert.equal(sim.armed(0), true, "one 18-damage flechette detonated the canister");
@@ -217,6 +254,23 @@ test("ramp canisters chain in pairs, stay clear of spawn and the jump landings, 
     }
   }
 
+  const landings = standStillJumpLandings();
+  assert.equal(landings.length, ATRIUM_JUMP_PADS.length);
+  for (const land of landings) {
+    assert.ok(Math.abs(Math.abs(land.x) - 12.9458) < 1e-3, `stand-still landing x ${land.x}`);
+    assert.equal(land.y, CATWALK_Y);
+    assert.ok(Math.abs(land.z) < 1e-6, `stand-still landing z ${land.z}`);
+  }
+  for (const place of CANISTER_PLACEMENTS) {
+    for (const land of landings) {
+      const gap = Math.hypot(place.x - land.x, place.y - land.y, place.z - land.z);
+      assert.ok(
+        gap > CANISTER_SPLASH_RADIUS,
+        `${place.id} is ${gap.toFixed(2)} m from a stand-still jump landing`,
+      );
+    }
+  }
+
   const hull = createAtriumHull();
   for (const place of CANISTER_PLACEMENTS) {
     const from = { x: place.x, y: place.y, z: place.z + 2 };
@@ -271,7 +325,7 @@ test("ramp canisters chain in pairs, stay clear of spawn and the jump landings, 
 });
 
 test("canisters are one instanced mesh and the blast effects stay pooled", async () => {
-  const { Scene } = await import("three");
+  const { AdditiveBlending, Scene } = await import("three");
   const scene = new Scene();
   const sim = createCanisterSim({ hitboxes: createHitboxWorld() });
   const view = mountCanisterView(scene, sim);
@@ -289,6 +343,13 @@ test("canisters are one instanced mesh and the blast effects stay pooled", async
   assert.equal(body.material.vertexColors, true);
   assert.equal(waves.visible, false);
   assert.equal(sparks.visible, false);
+  assert.equal(waves.material.blending, AdditiveBlending);
+  assert.equal(waves.material.transparent, true);
+  assert.equal(waves.material.depthWrite, false);
+  assert.equal(waves.material.name, "plasma-shockwave");
+  assert.equal(CANISTER_SHOCK_FADE, 0.35);
+  assert.notEqual(waves.material, sparks.material);
+  assert.notEqual(waves.material.customProgramCacheKey(), sparks.material.customProgramCacheKey());
   const before = scene.children.length;
   sim.strike(0, CANISTER_HP);
   view.sync();
@@ -298,6 +359,10 @@ test("canisters are one instanced mesh and the blast effects stay pooled", async
   assert.equal(waves.count, 2);
   assert.equal(sparks.visible, true);
   assert.ok(sparks.count > 0 && sparks.count <= CANISTER_SPARK_CAP);
+  sim.update(CANISTER_SHOCK_FADE);
+  view.sync();
+  assert.equal(waves.visible, false, "the shockwave is still drawn at 0.35 s");
+  assert.equal(sparks.visible, true, "the sparks faded out with the ring");
   sim.update(1);
   view.sync();
   assert.equal(waves.visible, false);
