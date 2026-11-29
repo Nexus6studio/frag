@@ -626,6 +626,97 @@ async function assertLabelGlyphs(page, errors) {
   }
 }
 
+async function assertWaveBanner(page, errors) {
+  let banner = null;
+  try {
+    await page.waitForFunction(
+      () => {
+        const el = document.querySelector("#wave-banner");
+        if (!(el instanceof HTMLElement) || el.hidden) return false;
+        const text = (el.textContent ?? "").trim();
+        return text.startsWith("WAVE ");
+      },
+      undefined,
+      { timeout: 2_000, polling: 20 },
+    );
+    banner = await page.evaluate(() => {
+      const el = document.querySelector("#wave-banner");
+      const canvas = document.querySelector("canvas");
+      const crosshair = document.querySelector("#crosshair");
+      if (!(el instanceof HTMLElement) || !(canvas instanceof HTMLCanvasElement) || !(crosshair instanceof HTMLElement)) {
+        return { error: "wave banner markup missing" };
+      }
+      const style = getComputedStyle(el);
+      const box = el.getBoundingClientRect();
+      const cross = crosshair.getBoundingClientRect();
+      const probe = document.createElement("canvas").getContext("2d");
+      const rendered = probe
+        ? (probe.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`,
+          probe.measureText(el.textContent ?? "").actualBoundingBoxAscent)
+        : 0;
+      const cx = window.innerWidth / 2;
+      const cy = window.innerHeight / 2;
+      const aim = document.elementFromPoint(cx, cy);
+      const onBanner = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+      const overlaps =
+        box.left < cross.right - 0.5 &&
+        cross.left < box.right - 0.5 &&
+        box.top < cross.bottom - 0.5 &&
+        cross.top < box.bottom - 0.5;
+      const sim = canvas.fragSim?.sim;
+      return {
+        text: (el.textContent ?? "").trim(),
+        hidden: el.hidden,
+        display: style.display,
+        visibility: style.visibility,
+        pointerEvents: style.pointerEvents,
+        size: Number.parseFloat(style.fontSize),
+        rendered,
+        color: style.color,
+        backing: style.backgroundColor,
+        aimTag: aim?.tagName ?? "",
+        aimId: aim?.id ?? "",
+        aimIsCanvas: aim === canvas,
+        bannerHit: onBanner === el || el.contains(onBanner),
+        overlaps,
+        centerDx: Math.abs(box.left + box.width / 2 - cx),
+        aboveCenter: box.bottom < cy,
+        sim: typeof sim === "number" ? sim : null,
+      };
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message.split("\n")[0] : String(error);
+    errors.push(`wave banner did not show on wave start: ${message}`);
+    return;
+  }
+  if (!banner || banner.error) {
+    errors.push(`wave banner did not show on wave start: ${banner?.error ?? "missing"}`);
+    return;
+  }
+  console.log(
+    `wave banner ${JSON.stringify(banner.text)} at sim ${banner.sim} size ${banner.size}px rendered ${Number(banner.rendered).toFixed(2)}px aim ${banner.aimTag}#${banner.aimId}`,
+  );
+  if (banner.text !== "WAVE 1") errors.push(`wave banner text is ${JSON.stringify(banner.text)}`);
+  if (banner.hidden || banner.display === "none" || banner.visibility === "hidden") {
+    errors.push(`wave banner is not visible (${banner.display}, ${banner.visibility})`);
+  }
+  if (banner.pointerEvents !== "none") errors.push(`wave banner pointer-events is ${banner.pointerEvents}`);
+  if (!(banner.size >= 12)) errors.push(`wave banner computed ${banner.size}px`);
+  if (!(banner.rendered >= 12)) errors.push(`wave banner rendered ink ${banner.rendered}px`);
+  const ratio = contrastRatio(banner.color, banner.backing);
+  if (!(ratio >= 4.5)) {
+    errors.push(`wave banner contrast ${ratio ?? "unreadable"} (${banner.color} on ${banner.backing})`);
+  }
+  if (!banner.aimIsCanvas) {
+    errors.push(`crosshair hit while the banner is up is ${banner.aimTag}#${banner.aimId}`);
+  }
+  if (banner.bannerHit) errors.push("wave banner is the hit target");
+  if (banner.overlaps) errors.push("wave banner covers the crosshair");
+  if (!(banner.centerDx < 2) || !banner.aboveCenter) {
+    errors.push(`wave banner is not top-center (dx ${banner.centerDx}, above ${banner.aboveCenter})`);
+  }
+}
+
 async function assertHudLayout(page, errors, label) {
   const layout = await page.evaluate(() => {
     const stat = (id) => {
@@ -1167,6 +1258,7 @@ async function assertShellFlow(page, errors) {
     }));
     errors.push(`hud did not show during play (${JSON.stringify(snap)}): ${message}`);
   }
+  await assertWaveBanner(page, errors);
   const readout = await page.evaluate(() => {
     const hp = document.querySelector("#hud-hp");
     const ammo = document.querySelector("#hud-ammo");

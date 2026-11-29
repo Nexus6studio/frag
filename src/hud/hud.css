@@ -315,6 +315,54 @@ html[data-cursor="none"] canvas {
   visibility: hidden;
 }
 
+/* Transient copy. The plate matches the wave label so the type stays above
+   AA on the atrium. pointer-events stays none so aim and clicks reach the canvas.
+   The banner sits under the persistent wave label. The callout sits above the
+   crosshair and grows upward, so neither covers the reticle. */
+#wave-banner,
+#streak-callout {
+  position: absolute;
+  left: 50%;
+  margin: 0;
+  padding: 6px 12px;
+  background: #14151c;
+  color: #f7f8ff;
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  line-height: 1.2;
+  text-align: center;
+  white-space: pre-line;
+  pointer-events: none;
+  text-shadow:
+    1px 0 0 #07080d,
+    -1px 0 0 #07080d,
+    0 1px 0 #07080d,
+    0 -1px 0 #07080d;
+}
+
+#wave-banner {
+  top: 54px;
+  transform: translateX(-50%);
+}
+
+#streak-callout {
+  top: calc(50% - 40px);
+  transform: translate(-50%, -100%);
+}
+
+#wave-banner[hidden],
+#streak-callout[hidden] {
+  display: none;
+}
+
+#hud[data-mode="hidden"] #wave-banner,
+#hud[data-mode="hidden"] #streak-callout,
+#hud[data-mode="dead"] #wave-banner,
+#hud[data-mode="dead"] #streak-callout {
+  visibility: hidden;
+}
+
 .hud-cue {
   display: block;
   margin-top: 4px;

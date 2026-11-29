@@ -3,6 +3,7 @@ import { ARC_CAP, seatArcPeak, type FeedbackSample, type ScreenRect } from "../f
 import type { PlayerStore } from "../player/state";
 import type { DeathRecap } from "../waves.ts";
 import { acceptRestartClick, bindHud, recapAcceptsInput, recapClickAction, recapEnterAction, recapTargetAt, type HudElements } from "./model";
+import type { CalloutSample } from "./callouts";
 import { speedReadout, type PlanarVelocity } from "./speed";
 import { COPY_LABEL, COPIED_LABEL, applyCopyFeedback, createScoreBook, readClipboard, scoreFromRecap, scoreLine, writeScoreLine } from "../scores.ts";
 import { isPauseResume } from "../shell";
@@ -19,6 +20,7 @@ export function mountHud(
   setWave(wave: number): void;
   setMuted(muted: boolean): void;
   setCombat(sample: FeedbackSample): void;
+  paintAnnouncements(sample: CalloutSample): void;
   setSpeed(velocity: PlanarVelocity): void;
   setSpeedometer(on: boolean): void;
 } {
@@ -70,6 +72,15 @@ export function mountHud(
   waveEl.id = "hud-wave";
   waveEl.textContent = "WAVE 1";
 
+  const banner = document.createElement("p");
+  banner.id = "wave-banner";
+  banner.hidden = true;
+  banner.setAttribute("aria-hidden", "true");
+  const callout = document.createElement("p");
+  callout.id = "streak-callout";
+  callout.hidden = true;
+  callout.setAttribute("aria-hidden", "true");
+
   const death = document.createElement("div");
   death.id = "death-recap";
   death.hidden = true;
@@ -113,7 +124,7 @@ export function mountHud(
   }
   let showSpeed = true;
 
-  root.append(crosshair, marker, arcs, lines, waveEl, bar, speed, mute, death);
+  root.append(crosshair, marker, arcs, lines, waveEl, banner, callout, bar, speed, mute, death);
 
   const els: HudElements = {
     root,
@@ -331,6 +342,10 @@ export function mountHud(
     setMuted(muted: boolean): void {
       mute.hidden = !muted;
     },
+    paintAnnouncements(sample: CalloutSample): void {
+      paintLine(banner, sample.banner);
+      paintLine(callout, sample.callouts.length > 0 ? sample.callouts.join("\n") : null);
+    },
     setSpeedometer(on: boolean): void {
       showSpeed = on;
       speed.hidden = !on;
@@ -370,6 +385,16 @@ export function mountHud(
       }
     },
   };
+}
+
+function paintLine(el: HTMLElement, text: string | null): void {
+  if (!text) {
+    el.hidden = true;
+    el.textContent = "";
+    return;
+  }
+  el.hidden = false;
+  if (el.textContent !== text) el.textContent = text;
 }
 
 /** Live HUD boxes that sit on a screen edge, in viewport fractions. Hidden chrome is skipped. */

@@ -22,6 +22,7 @@ import { restartCombat } from "./combat.ts";
 import { ATRIUM_CLEAR, ATRIUM_FOG, ATRIUM_FOG_DENSITY, addAtrium, syncPadViews } from "./floor.ts";
 import { createFight } from "./fight.ts";
 import { playerHitboxes } from "./hitbox.ts";
+import { createCallouts } from "./hud/callouts";
 import { mountHud } from "./hud/hud";
 import { createInput } from "./input";
 import { createLook } from "./look";
@@ -189,11 +190,20 @@ const rusherView = mountRusherView(scene, rushers);
 
 let walkPhase = 0;
 
+const callouts = createCallouts();
+let announcedWave = -1;
+let announcedFrags = 0;
+let announcedClears = 0;
+
 function restartRun(): void {
   // The click that leaves the recap is not a shot on the next frame.
   audio.prime();
   audio.cut();
   feedback.reset();
+  callouts.restart();
+  announcedWave = -1;
+  announcedFrags = 0;
+  announcedClears = 0;
   walkPhase = 0;
   input.discard();
   restartCombat({
@@ -208,6 +218,7 @@ function restartRun(): void {
   look.reset();
   input.clearLook();
   shell.holdLock();
+  hud.paintAnnouncements(callouts.sample());
 }
 
 const hud = mountHud(player, {
@@ -554,6 +565,29 @@ function frame(time: number): void {
     }
   }
   hud.setWave(wisps.wave);
+  if (playing && living) {
+    const wave = wisps.wave;
+    const frags = wisps.frags;
+    const cleared = wisps.wavesCleared;
+    // A restart can land between frames. A dropped counter is a new run.
+    if (announcedWave >= 0 && (wave < announcedWave || frags < announcedFrags || cleared < announcedClears)) {
+      callouts.restart();
+      announcedWave = -1;
+    }
+    if (wave !== announcedWave) {
+      callouts.startWave(wave);
+      announcedWave = wave;
+    }
+    const gained = frags - announcedFrags;
+    if (gained > 0) {
+      for (let i = 0; i < gained; i += 1) callouts.noteFrag();
+    }
+    announcedFrags = frags;
+    if (cleared > announcedClears) callouts.noteWaveClear();
+    announcedClears = cleared;
+    callouts.step(simDt);
+  }
+  hud.paintAnnouncements(callouts.sample());
   hud.setCombat(feedback.sample());
   hud.setSpeed(body.velocity);
   const speed = planarSpeedOf(body.velocity);
