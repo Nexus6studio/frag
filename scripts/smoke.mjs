@@ -3030,8 +3030,10 @@ async function assertChargeGlow(browser, errors) {
     await page.addInitScript(() => {
       window.__fragKeepDrawingBuffer = true;
     });
-    await page.goto(`${origin}/`, { waitUntil: "load", timeout: 20_000 });
-    await page.waitForSelector("canvas", { timeout: 20_000 });
+    await page.goto(`${origin}/`, { waitUntil: "load", timeout: 45_000 });
+    // The play page is still drawing bloom on software GL, so this second
+    // context can take longer than a quiet load to append the canvas.
+    await page.waitForSelector("canvas", { timeout: 60_000 });
     const suppressed = await page.evaluate(() => {
       const canvas = document.querySelector("canvas");
       if (!(canvas instanceof HTMLCanvasElement)) return false;
