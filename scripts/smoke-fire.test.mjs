@@ -21,6 +21,7 @@ import {
   judgeReload,
   judgeWave3Bolts,
   lookLeaveBudgetSeconds,
+  releaseHeldFire,
   reloadBudgetSeconds,
   settleSimVerdict,
   wave3BoltBudgetSeconds,
@@ -46,6 +47,17 @@ function sample(overrides) {
     ...overrides,
   };
 }
+
+test("a throttled hold lets go once a full magazine has been fired and reloaded", () => {
+  assert.equal(releaseHeldFire({ shots: 0, mag: QUILL_MAG, reloading: false }), false);
+  assert.equal(releaseHeldFire({ shots: QUILL_MAG - 1, mag: 1, reloading: false }), false);
+  assert.equal(releaseHeldFire({ shots: QUILL_MAG, mag: 0, reloading: false }), true);
+  assert.equal(releaseHeldFire({ shots: QUILL_MAG, mag: 0, reloading: true }), true);
+  assert.equal(releaseHeldFire({ shots: QUILL_MAG, mag: QUILL_MAG, reloading: true }), true);
+  assert.equal(releaseHeldFire({ shots: QUILL_MAG, mag: QUILL_MAG, reloading: false }), true);
+  // Already into the second magazine: letting go now cannot put those rounds back.
+  assert.equal(releaseHeldFire({ shots: QUILL_MAG + 6, mag: QUILL_MAG - 6, reloading: false }), false);
+});
 
 test("the hold budget is the six-round clock plus one clamped frame, not a wall timeout", () => {
   assert.equal(HELD_FIRE_ROUNDS, 6);
