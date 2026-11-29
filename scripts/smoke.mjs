@@ -4,6 +4,7 @@ import net from "node:net";
 import path from "node:path";
 import process from "node:process";
 import { chromium } from "playwright";
+import { BANNER_SECONDS } from "../src/hud/callouts.ts";
 import { MAX_FRAME_SECONDS } from "../src/move.ts";
 import {
   WISP_BOLT_DAMAGE,
@@ -629,88 +630,112 @@ async function assertLabelGlyphs(page, errors) {
   }
 }
 
+// The banner is up for BANNER_SECONDS of sim time from the first playing
+// frame, then the counter comes back. Arm this before click-to-play. The
+// HUD wait after that click can burn the whole life on a software-GL frame,
+// and a 2s wall poll then either starts too late or gives up while sim has
+// not reached the banner yet.
+async function armWaveBannerWatch(page) {
+  const simLimit = BANNER_SECONDS + MAX_FRAME_SECONDS;
+  await page.evaluate((limit) => {
+    window.__fragBannerWatch = new Promise((resolve) => {
+      let lastSim = Number.NaN;
+      let lastMove = performance.now();
+      const tick = () => {
+        const el = document.querySelector("#wave-banner");
+        const canvas = document.querySelector("canvas");
+        const crosshair = document.querySelector("#crosshair");
+        if (
+          !(el instanceof HTMLElement) ||
+          !(canvas instanceof HTMLCanvasElement) ||
+          !(crosshair instanceof HTMLElement)
+        ) {
+          resolve({ error: "wave banner markup missing" });
+          return;
+        }
+        const text = (el.textContent ?? "").trim();
+        const sim = canvas.fragSim?.sim;
+        if (!el.hidden && text.startsWith("WAVE ")) {
+          const style = getComputedStyle(el);
+          const box = el.getBoundingClientRect();
+          const cross = crosshair.getBoundingClientRect();
+          const probe = document.createElement("canvas").getContext("2d");
+          const rendered = probe
+            ? (probe.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`,
+              probe.measureText(text).actualBoundingBoxAscent)
+            : 0;
+          const cx = window.innerWidth / 2;
+          const cy = window.innerHeight / 2;
+          const aim = document.elementFromPoint(cx, cy);
+          const onBanner = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+          const wave = document.querySelector("#hud-wave");
+          const shown = (node) => {
+            if (!(node instanceof HTMLElement)) return false;
+            const nodeStyle = getComputedStyle(node);
+            return nodeStyle.display !== "none" && nodeStyle.visibility !== "hidden" && node.getClientRects().length > 0;
+          };
+          const centerY = box.top + box.height / 2;
+          resolve({
+            text,
+            hidden: el.hidden,
+            display: style.display,
+            visibility: style.visibility,
+            pointerEvents: style.pointerEvents,
+            size: Number.parseFloat(style.fontSize),
+            rendered,
+            color: style.color,
+            backing: style.backgroundColor,
+            aimTag: aim?.tagName ?? "",
+            aimId: aim?.id ?? "",
+            aimIsCanvas: aim === canvas,
+            bannerHit: onBanner === el || (onBanner instanceof Node && el.contains(onBanner)),
+            overlaps:
+              box.left < cross.right - 0.5 &&
+              cross.left < box.right - 0.5 &&
+              box.top < cross.bottom - 0.5 &&
+              cross.top < box.bottom - 0.5,
+            centerDx: Math.abs(box.left + box.width / 2 - cx),
+            aboveCenter: box.bottom < cy,
+            centerRatio: window.innerHeight > 0 ? centerY / window.innerHeight : 0,
+            width: window.innerWidth,
+            height: window.innerHeight,
+            waveShown: shown(wave),
+            waveText: wave instanceof HTMLElement ? (wave.textContent ?? "").trim() : "",
+            sim: typeof sim === "number" ? sim : null,
+          });
+          return;
+        }
+        if (typeof sim === "number" && sim !== lastSim) {
+          lastSim = sim;
+          lastMove = performance.now();
+        }
+        // One clamped frame can be the step that both ends the banner and
+        // moves sim. Past that, a banner that never appeared is not late.
+        if (typeof sim === "number" && sim > limit) {
+          resolve({ error: "wave banner did not show on wave start", sim });
+          return;
+        }
+        if (performance.now() - lastMove > 15_000) {
+          resolve({
+            error: "wave banner did not show on wave start",
+            sim: typeof sim === "number" ? sim : null,
+          });
+          return;
+        }
+        setTimeout(tick, 20);
+      };
+      tick();
+    });
+  }, simLimit);
+}
+
 async function assertWaveBanner(page, errors) {
   let banner = null;
   try {
-    // Measure on the frame the banner is up. A second round trip can land
-    // after the 1.5 s sim banner has already been cleared.
-    banner = await page.evaluate(
-      () =>
-        new Promise((resolve) => {
-          const start = performance.now();
-          const tick = () => {
-            const el = document.querySelector("#wave-banner");
-            const canvas = document.querySelector("canvas");
-            const crosshair = document.querySelector("#crosshair");
-            if (
-              !(el instanceof HTMLElement) ||
-              !(canvas instanceof HTMLCanvasElement) ||
-              !(crosshair instanceof HTMLElement)
-            ) {
-              resolve({ error: "wave banner markup missing" });
-              return;
-            }
-            const text = (el.textContent ?? "").trim();
-            if (!el.hidden && text.startsWith("WAVE ")) {
-              const style = getComputedStyle(el);
-              const box = el.getBoundingClientRect();
-              const cross = crosshair.getBoundingClientRect();
-              const probe = document.createElement("canvas").getContext("2d");
-              const rendered = probe
-                ? (probe.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`,
-                  probe.measureText(text).actualBoundingBoxAscent)
-                : 0;
-              const cx = window.innerWidth / 2;
-              const cy = window.innerHeight / 2;
-              const aim = document.elementFromPoint(cx, cy);
-              const onBanner = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
-              const sim = canvas.fragSim?.sim;
-              const wave = document.querySelector("#hud-wave");
-              const shown = (node) => {
-                if (!(node instanceof HTMLElement)) return false;
-                const nodeStyle = getComputedStyle(node);
-                return nodeStyle.display !== "none" && nodeStyle.visibility !== "hidden" && node.getClientRects().length > 0;
-              };
-              const centerY = box.top + box.height / 2;
-              resolve({
-                text,
-                hidden: el.hidden,
-                display: style.display,
-                visibility: style.visibility,
-                pointerEvents: style.pointerEvents,
-                size: Number.parseFloat(style.fontSize),
-                rendered,
-                color: style.color,
-                backing: style.backgroundColor,
-                aimTag: aim?.tagName ?? "",
-                aimId: aim?.id ?? "",
-                aimIsCanvas: aim === canvas,
-                bannerHit: onBanner === el || (onBanner instanceof Node && el.contains(onBanner)),
-                overlaps:
-                  box.left < cross.right - 0.5 &&
-                  cross.left < box.right - 0.5 &&
-                  box.top < cross.bottom - 0.5 &&
-                  cross.top < box.bottom - 0.5,
-                centerDx: Math.abs(box.left + box.width / 2 - cx),
-                aboveCenter: box.bottom < cy,
-                centerRatio: window.innerHeight > 0 ? centerY / window.innerHeight : 0,
-                width: window.innerWidth,
-                height: window.innerHeight,
-                waveShown: shown(wave),
-                waveText: wave instanceof HTMLElement ? (wave.textContent ?? "").trim() : "",
-                sim: typeof sim === "number" ? sim : null,
-              });
-              return;
-            }
-            if (performance.now() - start > 2_000) {
-              resolve({ error: "wave banner did not show on wave start" });
-              return;
-            }
-            setTimeout(tick, 20);
-          };
-          tick();
-        }),
-    );
+    // The sample was taken on the frame the banner was up. Reading it later
+    // is fine: the life is only 1.5s of sim, and this round trip can land
+    // after the plate has already been cleared.
+    banner = await page.evaluate(() => window.__fragBannerWatch ?? { error: "wave banner watch was not armed" });
   } catch (error) {
     const message = error instanceof Error ? error.message.split("\n")[0] : String(error);
     errors.push(`wave banner did not show on wave start: ${message}`);
@@ -759,9 +784,10 @@ async function assertWaveBanner(page, errors) {
   }
 
   const restored = await page.evaluate(
-    () =>
+    (limit) =>
       new Promise((resolve) => {
-        const start = performance.now();
+        let lastSim = Number.NaN;
+        let lastMove = performance.now();
         const shown = (node) => {
           if (!(node instanceof HTMLElement)) return false;
           const nodeStyle = getComputedStyle(node);
@@ -781,7 +807,21 @@ async function assertWaveBanner(page, errors) {
             });
             return;
           }
-          if (performance.now() - start > 15_000) {
+          if (typeof sim === "number" && sim !== lastSim) {
+            lastSim = sim;
+            lastMove = performance.now();
+          }
+          if (typeof sim === "number" && sim > limit) {
+            resolve({
+              error: "wave counter did not return after the banner",
+              bannerUp,
+              waveUp,
+              waveText: wave instanceof HTMLElement ? (wave.textContent ?? "").trim() : "",
+              sim,
+            });
+            return;
+          }
+          if (performance.now() - lastMove > 15_000) {
             resolve({
               error: "wave counter did not return after the banner",
               bannerUp,
@@ -795,6 +835,7 @@ async function assertWaveBanner(page, errors) {
         };
         tick();
       }),
+    BANNER_SECONDS + MAX_FRAME_SECONDS,
   );
   if (!restored || restored.error) {
     errors.push(`wave counter restore failed: ${JSON.stringify(restored)}`);
@@ -1530,6 +1571,7 @@ async function assertShellFlow(page, errors) {
   if (await lockHeld()) errors.push("pointer locked before click-to-play");
   if ((await hudMode(page)) !== "hidden") errors.push("hud visible on the start overlay");
 
+  await armWaveBannerWatch(page);
   await page.locator("#click-to-play").click();
   await expectPhase(page, errors, "playing", "after click-to-play");
   if (await page.locator("#click-to-play").evaluate((el) => !el.hidden)) {
