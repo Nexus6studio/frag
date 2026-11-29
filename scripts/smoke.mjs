@@ -4,6 +4,7 @@ import net from "node:net";
 import path from "node:path";
 import process from "node:process";
 import { chromium } from "playwright";
+import { MAX_FRAME_SECONDS } from "../src/move.ts";
 import {
   WISP_BOLT_DAMAGE,
   WISP_BOLT_GAP,
@@ -12,6 +13,8 @@ import {
 } from "../src/wisp.ts";
 import {
   FORWARD_MOVE_METERS,
+  LOOK_PITCH_AWAY,
+  LOOK_YAW_AWAY,
   judgeForwardMove,
   judgeHeldFire,
   judgeLookLeftSpawn,
@@ -1031,6 +1034,117 @@ function readLook() {
   };
 }
 
+// Eight clamped frames. A fresh lock can drop the first delta, so a later
+// nudge still has to fit. After that the view did not turn.
+const LOOK_NUDGE_FRAMES = 8;
+
+function lookLeftSpawn(sample) {
+  return Math.abs(sample?.yaw) > LOOK_YAW_AWAY || Math.abs(sample?.pitch) > LOOK_PITCH_AWAY;
+}
+
+function readLookGate() {
+  const canvas = document.querySelector("canvas");
+  const sim = canvas instanceof HTMLCanvasElement ? canvas.fragSim : null;
+  const view = canvas instanceof HTMLCanvasElement ? canvas.fragView : null;
+  return {
+    sim: typeof sim?.sim === "number" ? sim.sim : Number.NaN,
+    yaw: typeof view?.yaw === "number" ? view.yaw : Number.NaN,
+    pitch: typeof view?.pitch === "number" ? view.pitch : Number.NaN,
+    locked: document.pointerLockElement === canvas,
+    phase: document.querySelector("#app-shell")?.getAttribute("data-phase") ?? "",
+  };
+}
+
+// Headless Chromium answers one CDP mouseMoved, while the pointer is locked,
+// with two events: the position delta, then a warp back by the opposite
+// delta. The movementX field on that command is not what the page sees. A
+// software-GL frame is long enough that both land in one sample, they
+// cancel, and yaw stays 0 while sim still advances. The first move after a
+// fresh lock can also be a zero baseline, and a lock that drops before the
+// next sample clears the delta. One in-page movement is a single delta.
+// Send it again until the view leaves spawn facing or the sim clock runs
+// out. A broken look still fails the spawn-facing judge.
+async function nudgeLookOffSpawn(page) {
+  const started = await page.evaluate(readLookGate);
+  const budget = LOOK_NUDGE_FRAMES * MAX_FRAME_SECONDS;
+  let lastSim = started.sim;
+  let lastAdvanceAt = Date.now();
+  while (true) {
+    const live = await page.evaluate(readLookGate);
+    if (lookLeftSpawn(live)) return;
+    if (Number.isFinite(live.sim) && Number.isFinite(started.sim) && live.sim - started.sim > budget) return;
+    if (Number.isFinite(live.sim) && live.sim > lastSim) {
+      lastSim = live.sim;
+      lastAdvanceAt = Date.now();
+    } else if (Date.now() - lastAdvanceAt > 15_000) return;
+
+    if (live.phase === "paused") {
+      await page.locator("#pause-resume").click();
+      try {
+        await page.waitForFunction(
+          () => document.querySelector("#app-shell")?.getAttribute("data-phase") === "playing",
+          undefined,
+          { timeout: 2_000, polling: 50 },
+        );
+      } catch {
+        // A resume that never returns to play ends on the sim budget.
+      }
+      continue;
+    }
+    if (!live.locked) {
+      await page.locator("canvas").click({ force: true });
+      try {
+        await page.waitForFunction(
+          () => document.pointerLockElement === document.querySelector("canvas"),
+          undefined,
+          { timeout: 2_000, polling: 50 },
+        );
+      } catch {
+        continue;
+      }
+    }
+
+    const stamped = await page.evaluate(() => {
+      const canvas = document.querySelector("canvas");
+      if (document.pointerLockElement !== canvas) return null;
+      window.dispatchEvent(
+        new MouseEvent("mousemove", {
+          bubbles: true,
+          cancelable: true,
+          movementX: 120,
+          movementY: -400,
+        }),
+      );
+      const sim = canvas instanceof HTMLCanvasElement ? canvas.fragSim?.sim : null;
+      return typeof sim === "number" ? sim : null;
+    });
+    if (stamped == null) continue;
+    try {
+      // The delta is sampled on a later frame. A drop before that frame
+      // clears it, so the wait also ends when the lock goes, and the next
+      // pass sends the move again.
+      await page.waitForFunction(
+        ({ startSim, yawAway, pitchAway }) => {
+          const canvas = document.querySelector("canvas");
+          if (document.pointerLockElement !== canvas) return true;
+          const yaw = canvas instanceof HTMLCanvasElement ? (canvas.fragView?.yaw ?? 0) : 0;
+          const pitch = canvas instanceof HTMLCanvasElement ? (canvas.fragView?.pitch ?? 0) : 0;
+          const sim = canvas instanceof HTMLCanvasElement ? canvas.fragSim?.sim : 0;
+          return (
+            Math.abs(yaw) > yawAway ||
+            Math.abs(pitch) > pitchAway ||
+            (typeof sim === "number" && typeof startSim === "number" && sim > startSim)
+          );
+        },
+        { startSim: stamped, yawAway: LOOK_YAW_AWAY, pitchAway: LOOK_PITCH_AWAY },
+        { timeout: 8_000, polling: 50 },
+      );
+    } catch {
+      // This sample did not land. The next pass sends the move again.
+    }
+  }
+}
+
 function readWave3() {
   const run = window.__fragRun;
   const player = window.__fragPlayer;
@@ -1982,59 +2096,7 @@ async function runDevSmoke(browser, errors) {
     }
 
     const pitched = await page.evaluate(readLook);
-    const session = await page.context().newCDPSession(page);
-    // The game ignores mousemove unless the pointer is locked, and a software-GL
-    // frame can hold the main thread longer than the old 80 ms gap. Those early
-    // moves are dropped, the later pair cancels, and yaw stays at 0 while sim
-    // still advances. Wait until the lock is held, then send the move, then
-    // wait for a sim step. The judge below is unchanged: the view still has to
-    // leave spawn facing.
-    for (let attempt = 0; attempt < 4; attempt += 1) {
-      let locked = await page.evaluate(() => document.pointerLockElement != null);
-      if (!locked) {
-        await page.locator("canvas").click({ force: true });
-        try {
-          await page.waitForFunction(() => document.pointerLockElement != null, undefined, {
-            timeout: 2_000,
-            polling: 50,
-          });
-          locked = true;
-        } catch {
-          locked = false;
-        }
-      }
-      if (!locked) continue;
-      const before = await page.evaluate(readLook);
-      await session.send("Input.dispatchMouseEvent", {
-        type: "mouseMoved",
-        x: 640,
-        y: 400,
-        movementX: 120,
-        movementY: -400,
-      });
-      try {
-        await page.waitForFunction(
-          (startSim) => {
-            const canvas = document.querySelector("canvas");
-            const yaw = canvas instanceof HTMLCanvasElement ? (canvas.fragView?.yaw ?? 0) : 0;
-            const pitch = canvas instanceof HTMLCanvasElement ? (canvas.fragView?.pitch ?? 0) : 0;
-            const sim = canvas instanceof HTMLCanvasElement ? canvas.fragSim?.sim : 0;
-            return (
-              Math.abs(yaw) > 5 ||
-              Math.abs(pitch) > 5 ||
-              (typeof sim === "number" && typeof startSim === "number" && sim > startSim + 0.02)
-            );
-          },
-          before.sim,
-          { timeout: 8_000, polling: 50 },
-        );
-      } catch {
-        // This attempt's frame did not land. The next one sends the move again.
-      }
-      const turnedYet = await page.evaluate(readLook);
-      if (Math.abs(turnedYet.yaw) > 5 || Math.abs(turnedYet.pitch) > 5) break;
-    }
-    await session.detach();
+    await nudgeLookOffSpawn(page);
     // The look is sampled on a later sim frame. A software-GL frame can block
     // for longer than 3 s of wall time, so the old deadline expired while the
     // move was still queued.
