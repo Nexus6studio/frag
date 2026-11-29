@@ -1798,11 +1798,28 @@ async function runDevSmoke(browser, errors) {
 
     const pitched = await page.evaluate(readLook);
     const session = await page.context().newCDPSession(page);
-    // Headless pointer lock sometimes drops the first movement. Send it until
-    // the view leaves spawn facing, then the sim judge confirms the turn.
+    // The game ignores mousemove unless the pointer is locked, and a software-GL
+    // frame can hold the main thread longer than the old 80 ms gap. Those early
+    // moves are dropped, the later pair cancels, and yaw stays at 0 while sim
+    // still advances. Wait until the lock is held, then send the move, then
+    // wait for a sim step. The judge below is unchanged: the view still has to
+    // leave spawn facing.
     for (let attempt = 0; attempt < 4; attempt += 1) {
-      const locked = await page.evaluate(() => document.pointerLockElement != null);
-      if (!locked) await page.locator("canvas").click({ force: true });
+      let locked = await page.evaluate(() => document.pointerLockElement != null);
+      if (!locked) {
+        await page.locator("canvas").click({ force: true });
+        try {
+          await page.waitForFunction(() => document.pointerLockElement != null, undefined, {
+            timeout: 2_000,
+            polling: 50,
+          });
+          locked = true;
+        } catch {
+          locked = false;
+        }
+      }
+      if (!locked) continue;
+      const before = await page.evaluate(readLook);
       await session.send("Input.dispatchMouseEvent", {
         type: "mouseMoved",
         x: 640,
@@ -1810,9 +1827,27 @@ async function runDevSmoke(browser, errors) {
         movementX: 120,
         movementY: -400,
       });
+      try {
+        await page.waitForFunction(
+          (startSim) => {
+            const canvas = document.querySelector("canvas");
+            const yaw = canvas instanceof HTMLCanvasElement ? (canvas.fragView?.yaw ?? 0) : 0;
+            const pitch = canvas instanceof HTMLCanvasElement ? (canvas.fragView?.pitch ?? 0) : 0;
+            const sim = canvas instanceof HTMLCanvasElement ? canvas.fragSim?.sim : 0;
+            return (
+              Math.abs(yaw) > 5 ||
+              Math.abs(pitch) > 5 ||
+              (typeof sim === "number" && typeof startSim === "number" && sim > startSim + 0.02)
+            );
+          },
+          before.sim,
+          { timeout: 8_000, polling: 50 },
+        );
+      } catch {
+        // This attempt's frame did not land. The next one sends the move again.
+      }
       const turnedYet = await page.evaluate(readLook);
       if (Math.abs(turnedYet.yaw) > 5 || Math.abs(turnedYet.pitch) > 5) break;
-      await new Promise((resolve) => setTimeout(resolve, 80));
     }
     await session.detach();
     // The look is sampled on a later sim frame. A software-GL frame can block
