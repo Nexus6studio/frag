@@ -17,7 +17,9 @@ import {
   judgeLookLeftSpawn,
   judgeReload,
   judgeWave3Bolts,
+  quieterDraw,
   settleSimVerdict,
+  steadyDrawWindowSeconds,
 } from "./smoke-fire.ts";
 
 const root = path.resolve(import.meta.dirname, "..");
@@ -2849,6 +2851,88 @@ async function sampleOptInFrame(browser, errors) {
   }
 }
 
+// The draw budget is the wave-1 atrium with nothing in flight. Death freezes
+// the sim on the bolt that was in the air, and a living frame can catch that
+// same bolt for a fraction of a second. Restart a corpse, then keep the quietest
+// living frame in one gun cycle.
+async function reviveForDrawCheckpoint(page, errors) {
+  try {
+    const dead = await page.evaluate(() => {
+      const hp = Number(document.querySelector("#hud-hp")?.textContent ?? "NaN");
+      const mode = document.querySelector("#hud")?.getAttribute("data-mode") ?? "";
+      return mode === "dead" || !(hp > 0);
+    });
+    if (!dead) return false;
+    console.log("draw checkpoint: player is dead, so the frozen frame is not the steady scene; restarting");
+    await page.waitForFunction(
+      () => {
+        const death = document.querySelector("#death-recap");
+        return death instanceof HTMLElement && death.hidden === false;
+      },
+      undefined,
+      { timeout: 3_000, polling: 50 },
+    );
+    await new Promise((resolve) => setTimeout(resolve, 1100));
+    await page.locator("#death-recap .recap-hint").click({ force: true });
+    await page.waitForFunction(
+      () =>
+        document.querySelector("#hud-hp")?.textContent === "100" &&
+        document.querySelector("#hud")?.getAttribute("data-mode") === "play",
+      undefined,
+      { timeout: 5_000, polling: 50 },
+    );
+    return true;
+  } catch (error) {
+    const message = error instanceof Error ? error.message.split("\n")[0] : String(error);
+    errors.push(`draw checkpoint restart failed: ${message}`);
+    return false;
+  }
+}
+
+async function readSteadyDraw(page) {
+  const frames = await page.evaluate((limit) => {
+    const canvas = document.querySelector("canvas");
+    if (!(canvas instanceof HTMLCanvasElement) || canvas.fragStats == null || canvas.fragSim == null) {
+      return Promise.resolve({ error: "fragStats missing" });
+    }
+    return new Promise((resolve) => {
+      const startSim = canvas.fragSim.sim;
+      const startWall = performance.now();
+      const samples = [];
+      const step = () => {
+        const stats = canvas.fragStats;
+        const drones = canvas.fragDrones;
+        const sim = canvas.fragSim?.sim;
+        const hp = Number(document.querySelector("#hud-hp")?.textContent ?? "NaN");
+        samples.push({
+          calls: stats?.calls ?? 0,
+          triangles: stats?.triangles ?? 0,
+          lines: stats?.lines ?? 0,
+          points: stats?.points ?? 0,
+          bolts: typeof drones?.bolts === "number" ? drones.bolts : -1,
+          hp,
+          sim,
+        });
+        const elapsed = typeof sim === "number" ? sim - startSim : 0;
+        if (hp > 0 && elapsed < limit && performance.now() - startWall < 45_000) requestAnimationFrame(step);
+        else resolve(samples);
+      };
+      requestAnimationFrame(step);
+    });
+  }, steadyDrawWindowSeconds());
+  if (frames?.error) return frames;
+  if (!Array.isArray(frames) || frames.length === 0) return { error: "draw checkpoint took no frames" };
+  let best = null;
+  for (const frame of frames) best = quieterDraw(best, frame);
+  if (!best) {
+    const last = frames[frames.length - 1];
+    return {
+      error: `no steady wave-1 frame (last calls ${last.calls}, triangles ${last.triangles}, bolts ${last.bolts}, hp ${last.hp})`,
+    };
+  }
+  return best;
+}
+
 try {
   await waitForPort(20_000);
   const browser = await chromium.launch({
@@ -2943,17 +3027,15 @@ try {
     await assertHudLayout(page, errors, "480p");
     await assertCanvasAspect(page, errors, "after resize 1280x480");
 
-    const stats = await page.evaluate(() => {
-      const canvas = document.querySelector("canvas");
-      if (!(canvas instanceof HTMLCanvasElement) || canvas.fragStats == null) {
-        return { error: "fragStats missing" };
-      }
-      return canvas.fragStats;
-    });
+    let stats = await readSteadyDraw(page);
+    if (stats.error) {
+      const revived = await reviveForDrawCheckpoint(page, errors);
+      if (revived) stats = await readSteadyDraw(page);
+    }
     if (stats.error) errors.push(stats.error);
     else {
       console.log(
-        `normal checkpoint draw calls ${stats.calls}, triangles ${stats.triangles}, lines ${stats.lines}, points ${stats.points}`,
+        `normal checkpoint draw calls ${stats.calls}, triangles ${stats.triangles}, lines ${stats.lines}, points ${stats.points}, live bolts ${stats.bolts}`,
       );
       if (!(stats.triangles > 0 && stats.triangles <= 50_000)) {
         errors.push(`renderer triangles ${stats.triangles} outside 1..50000`);

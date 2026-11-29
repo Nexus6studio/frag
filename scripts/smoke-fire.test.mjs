@@ -7,7 +7,7 @@ import { GROUND_ACCEL, MAX_FRAME_SECONDS, createMoveState } from "../src/move.ts
 import { createPlayerState } from "../src/player/state.ts";
 import { QUILL_INTERVAL, QUILL_MAG, QUILL_RELOAD, createQuill } from "../src/quill.ts";
 import { WAVE_GAP_SECONDS } from "../src/waves.ts";
-import { WISP_TELEGRAPH, wispSpawnGrace } from "../src/wisp.ts";
+import { WISP_BOLT_GAP, WISP_TELEGRAPH, WISP_WAVE1_BURST_GAP, wispSpawnGrace } from "../src/wisp.ts";
 import {
   FORWARD_MOVE_METERS,
   HELD_FIRE_ROUNDS,
@@ -21,8 +21,10 @@ import {
   judgeReload,
   judgeWave3Bolts,
   lookLeaveBudgetSeconds,
+  quieterDraw,
   releaseHeldFire,
   reloadBudgetSeconds,
+  steadyDrawWindowSeconds,
   settleSimVerdict,
   wave3BoltBudgetSeconds,
 } from "./smoke-fire.ts";
@@ -57,6 +59,28 @@ test("a throttled hold lets go once a full magazine has been fired and reloaded"
   assert.equal(releaseHeldFire({ shots: QUILL_MAG, mag: QUILL_MAG, reloading: false }), true);
   // Already into the second magazine: letting go now cannot put those rounds back.
   assert.equal(releaseHeldFire({ shots: QUILL_MAG + 6, mag: QUILL_MAG - 6, reloading: false }), false);
+});
+
+test("the steady draw window is one wave-1 gun cycle plus a clamped frame", () => {
+  assert.equal(
+    steadyDrawWindowSeconds(),
+    WISP_TELEGRAPH + WISP_BOLT_GAP + WISP_WAVE1_BURST_GAP + MAX_FRAME_SECONDS,
+  );
+  assert.ok(steadyDrawWindowSeconds() > WISP_WAVE1_BURST_GAP);
+});
+
+test("the steady draw keeps a living frame with no bolt and the fewer draws", () => {
+  const quiet = { calls: 33, triangles: 2668, lines: 0, points: 0, bolts: 0, hp: 100 };
+  const bolt = { calls: 34, triangles: 2676, lines: 0, points: 0, bolts: 1, hp: 100 };
+  const glow = { calls: 35, triangles: 2700, lines: 0, points: 0, bolts: 0, hp: 84 };
+  const dead = { calls: 34, triangles: 2676, lines: 0, points: 0, bolts: 1, hp: 0 };
+  assert.equal(quieterDraw(null, bolt), null);
+  assert.equal(quieterDraw(null, dead), null);
+  assert.deepEqual(quieterDraw(null, quiet), quiet);
+  assert.deepEqual(quieterDraw(glow, quiet), quiet);
+  assert.deepEqual(quieterDraw(quiet, glow), quiet);
+  assert.deepEqual(quieterDraw(quiet, bolt), quiet);
+  assert.deepEqual(quieterDraw(bolt, quiet), quiet);
 });
 
 test("the hold budget is the six-round clock plus one clamped frame, not a wall timeout", () => {
