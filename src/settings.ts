@@ -15,6 +15,8 @@ export interface PlayerSettings {
   fov: number;
   muted: boolean;
   invertY: boolean;
+  /** Bottom-center m/s readout. On until the player turns it off. */
+  speedometer: boolean;
 }
 
 export const DEFAULT_SETTINGS: PlayerSettings = {
@@ -22,6 +24,7 @@ export const DEFAULT_SETTINGS: PlayerSettings = {
   fov: 105,
   muted: false,
   invertY: false,
+  speedometer: true,
 };
 
 export interface SettingsStorage {
@@ -53,6 +56,7 @@ export function sanitizeSettings(input: unknown): PlayerSettings {
     fov?: unknown;
     muted?: unknown;
     invertY?: unknown;
+    speedometer?: unknown;
   };
   const sensitivity = finite(record.sensitivity);
   const fov = finite(record.fov);
@@ -62,6 +66,7 @@ export function sanitizeSettings(input: unknown): PlayerSettings {
     fov: fov === null ? DEFAULT_SETTINGS.fov : clamp(fov, FOV_MIN, FOV_MAX),
     muted: typeof record.muted === "boolean" ? record.muted : DEFAULT_SETTINGS.muted,
     invertY: typeof record.invertY === "boolean" ? record.invertY : DEFAULT_SETTINGS.invertY,
+    speedometer: typeof record.speedometer === "boolean" ? record.speedometer : DEFAULT_SETTINGS.speedometer,
   };
 }
 
@@ -90,7 +95,8 @@ function matchesDefault(settings: PlayerSettings): boolean {
     settings.sensitivity === DEFAULT_SETTINGS.sensitivity &&
     settings.fov === DEFAULT_SETTINGS.fov &&
     settings.muted === DEFAULT_SETTINGS.muted &&
-    settings.invertY === DEFAULT_SETTINGS.invertY
+    settings.invertY === DEFAULT_SETTINGS.invertY &&
+    settings.speedometer === DEFAULT_SETTINGS.speedometer
   );
 }
 
@@ -110,6 +116,7 @@ export function saveSettings(settings: PlayerSettings, store: SettingsHost = win
         fov: clean.fov,
         muted: clean.muted,
         invertY: clean.invertY,
+        speedometer: clean.speedometer,
       }),
     );
   } catch {

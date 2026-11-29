@@ -4,6 +4,7 @@ import type { PlayerStore } from "../player/state";
 import type { DeathRecap } from "../waves.ts";
 import { acceptRestartClick, bindHud, recapAcceptsInput, recapClickAction, recapEnterAction, recapTargetAt, type HudElements } from "./model";
 import { announcementView, type CalloutSample } from "./callouts";
+import { speedReadout, type PlanarVelocity } from "./speed";
 import { COPY_LABEL, COPIED_LABEL, applyCopyFeedback, createScoreBook, readClipboard, scoreFromRecap, scoreLine, writeScoreLine } from "../scores.ts";
 import { isPauseResume } from "../shell";
 
@@ -20,6 +21,8 @@ export function mountHud(
   setMuted(muted: boolean): void;
   setCombat(sample: FeedbackSample): void;
   paintAnnouncements(sample: CalloutSample): void;
+  setSpeed(velocity: PlanarVelocity): void;
+  setSpeedometer(on: boolean): void;
 } {
   const root = document.createElement("div");
   root.id = "hud";
@@ -113,7 +116,22 @@ export function mountHud(
   mute.hidden = true;
   mute.textContent = "MUTE";
 
-  root.append(crosshair, marker, arcs, waveEl, banner, callout, bar, mute, death);
+  const speed = document.createElement("p");
+  speed.id = "hud-speed";
+  speed.dataset.pace = "cruise";
+  speed.textContent = "0.0 m/s";
+  const lines = document.createElement("div");
+  lines.id = "speed-lines";
+  lines.hidden = true;
+  lines.setAttribute("aria-hidden", "true");
+  for (const corner of ["nw", "ne", "sw", "se"]) {
+    const line = document.createElement("span");
+    line.className = `speed-line speed-line-${corner}`;
+    lines.append(line);
+  }
+  let showSpeed = true;
+
+  root.append(crosshair, marker, arcs, lines, waveEl, banner, callout, bar, speed, mute, death);
 
   const els: HudElements = {
     root,
@@ -338,6 +356,21 @@ export function mountHud(
       paintLine(streakLine, view.streak);
       paintLine(clearLine, view.clear);
       callout.hidden = view.streak === null && view.clear === null;
+    },
+    setSpeedometer(on: boolean): void {
+      showSpeed = on;
+      speed.hidden = !on;
+      if (!on) lines.hidden = true;
+    },
+    setSpeed(velocity: PlanarVelocity): void {
+      const view = speedReadout(velocity);
+      const text = `${view.text} m/s`;
+      if (speed.textContent !== text) speed.textContent = text;
+      const high = showSpeed && view.high;
+      const pace = high ? "high" : "cruise";
+      if (speed.dataset.pace !== pace) speed.dataset.pace = pace;
+      speed.hidden = !showSpeed;
+      lines.hidden = !high;
     },
     setCombat(sample: FeedbackSample): void {
       const flash = sample.marker;

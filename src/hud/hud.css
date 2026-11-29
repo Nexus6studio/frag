@@ -19,7 +19,9 @@
 #hud[data-mode="dead"] #crosshair,
 #hud[data-mode="dead"] #hitmarker,
 #hud[data-mode="dead"] #damage-arcs,
-#hud[data-mode="dead"] #hud-bar {
+#hud[data-mode="dead"] #hud-bar,
+#hud[data-mode="dead"] #hud-speed,
+#hud[data-mode="dead"] #speed-lines {
   visibility: hidden;
 }
 
@@ -216,6 +218,81 @@ html[data-cursor="none"] canvas {
 
 #hud-mute[hidden] {
   display: none;
+}
+
+#hud-speed {
+  position: absolute;
+  left: 50%;
+  bottom: 108px;
+  margin: 0;
+  padding: 4px 8px;
+  background: #14151c;
+  /* Quieter than the 40px vitals. #d5d8e2 on #14151c stays above 4.5:1. */
+  color: #d5d8e2;
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  line-height: 1.2;
+  pointer-events: none;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+
+#hud-speed[data-pace="high"] {
+  /* Cyan tint once horizontal speed is above 8.2 m/s. About 15:1 on the chip. */
+  color: #9af7ff;
+}
+
+#hud-speed[hidden] {
+  display: none;
+}
+
+#speed-lines {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+#speed-lines[hidden] {
+  display: none;
+}
+
+.speed-line {
+  position: absolute;
+  width: 64px;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, rgba(0, 229, 255, 0.45), transparent);
+  pointer-events: none;
+}
+
+.speed-line-nw {
+  top: 36px;
+  left: 28px;
+  transform: rotate(28deg);
+  transform-origin: left center;
+}
+
+.speed-line-ne {
+  top: 36px;
+  right: 28px;
+  transform: rotate(-28deg);
+  transform-origin: right center;
+}
+
+.speed-line-sw {
+  bottom: 156px;
+  left: 28px;
+  transform: rotate(-22deg);
+  transform-origin: left center;
+}
+
+.speed-line-se {
+  bottom: 156px;
+  right: 28px;
+  transform: rotate(22deg);
+  transform-origin: right center;
 }
 
 #hud-wave {
