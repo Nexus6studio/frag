@@ -9,7 +9,7 @@
 import { GROUND_ACCEL, GROUND_WISH_SPEED, MAX_FRAME_SECONDS } from "../src/move.ts";
 import { QUILL_INTERVAL, QUILL_MAG, QUILL_RELOAD } from "../src/quill.ts";
 import { WAVE_GAP_SECONDS } from "../src/waves.ts";
-import { WISP_TELEGRAPH, wispSpawnGrace } from "../src/wisp.ts";
+import { WISP_BOLT_GAP, WISP_TELEGRAPH, WISP_WAVE1_BURST_GAP, wispSpawnGrace } from "../src/wisp.ts";
 
 /** Rounds a held trigger must spend before the smoke check accepts full-auto. */
 export const HELD_FIRE_ROUNDS = 6;
@@ -36,6 +36,38 @@ export function releaseHeldFire(sample: { shots: number; mag: number; reloading:
   if (!(sample.shots >= QUILL_MAG)) return false;
   if (sample.reloading) return true;
   return sample.mag === 0 || sample.mag === QUILL_MAG;
+}
+
+export interface SteadyDrawSample {
+  calls: number;
+  triangles: number;
+  lines: number;
+  points: number;
+  bolts: number;
+  hp: number;
+}
+
+/**
+ * How long to watch wave 1 before reading the draw budget.
+ * One gun's cycle is the telegraph, the intra gap, and the wave-1 recover.
+ * The two guns are staggered, so a single frame can catch a bolt or a glow.
+ * One cycle plus a clamped frame includes a gap with neither.
+ */
+export function steadyDrawWindowSeconds(): number {
+  return WISP_TELEGRAPH + WISP_BOLT_GAP + WISP_WAVE1_BURST_GAP + MAX_FRAME_SECONDS;
+}
+
+/**
+ * The draw budget is the atrium with no bolt in flight. A living frame with
+ * zero bolts can still be a telegraph; keep the one with fewer draws.
+ * A dead frame is frozen on whatever projectile was in the air, so it is not a candidate.
+ */
+export function quieterDraw(best: SteadyDrawSample | null, sample: SteadyDrawSample): SteadyDrawSample | null {
+  if (!(sample.hp > 0) || sample.bolts !== 0 || !(sample.calls > 0)) return best;
+  if (!best || sample.calls < best.calls || (sample.calls === best.calls && sample.triangles < best.triangles)) {
+    return sample;
+  }
+  return best;
 }
 
 /** Meters of -Z the smoke walk must cover before it lets go of W. */
