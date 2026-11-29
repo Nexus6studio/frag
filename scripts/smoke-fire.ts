@@ -25,6 +25,19 @@ export function reloadBudgetSeconds(): number {
   return QUILL_RELOAD + MAX_FRAME_SECONDS;
 }
 
+/**
+ * A throttled hold has to stop once the magazine it emptied is full again.
+ * The shot after that spends the reserve the reload just took, the cadence
+ * sample then includes the 1.4 s reload, and R cannot fill the mag back to 40.
+ * Let go while the mag is empty, while that reload is running, or on the
+ * frame the mag reads 40 again — and not before a full magazine has been fired.
+ */
+export function releaseHeldFire(sample: { shots: number; mag: number; reloading: boolean }): boolean {
+  if (!(sample.shots >= QUILL_MAG)) return false;
+  if (sample.reloading) return true;
+  return sample.mag === 0 || sample.mag === QUILL_MAG;
+}
+
 /** Meters of -Z the smoke walk must cover before it lets go of W. */
 export const FORWARD_MOVE_METERS = 1;
 

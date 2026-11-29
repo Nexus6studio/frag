@@ -871,6 +871,77 @@ async function assertQuillFire(page, errors) {
   }
 }
 
+// The opening fight keeps simulating through the fire check and the FPS wait.
+// On a fast stretch that outlasts wave 1, the player is already dead when the
+// walk samples W. Death has released the pointer, and a restart click does not
+// ask for it again. Restart, then take a fresh lock, and only then judge the walk.
+async function resumeLivingLock(page, errors) {
+  try {
+    const state = await page.evaluate(() => {
+      const canvas = document.querySelector("canvas");
+      const sim = canvas instanceof HTMLCanvasElement ? canvas.fragSim : null;
+      return {
+        hp: Number(document.querySelector("#hud-hp")?.textContent ?? "NaN"),
+        mode: document.querySelector("#hud")?.getAttribute("data-mode") ?? "",
+        phase: document.querySelector("#app-shell")?.getAttribute("data-phase") ?? "",
+        locked: document.pointerLockElement != null,
+        sim: typeof sim?.sim === "number" ? sim.sim : null,
+      };
+    });
+    let restarted = false;
+    if (state.mode === "dead" || !(state.hp > 0)) {
+      console.log(
+        `walk setup: player already dead (hp ${state.hp}, lock ${state.locked}, phase ${state.phase}, sim ${state.sim}); restarting`,
+      );
+      await page.waitForFunction(
+        () => {
+          const death = document.querySelector("#death-recap");
+          return death instanceof HTMLElement && death.hidden === false;
+        },
+        undefined,
+        { timeout: 3_000, polling: 50 },
+      );
+      // The recap ignores the click that killed you for one second.
+      await new Promise((resolve) => setTimeout(resolve, 1100));
+      await page.locator("#death-recap .recap-hint").click({ force: true });
+      await page.waitForFunction(
+        () =>
+          document.querySelector("#hud-hp")?.textContent === "100" &&
+          document.querySelector("#hud")?.getAttribute("data-mode") === "play",
+        undefined,
+        { timeout: 5_000, polling: 50 },
+      );
+      restarted = true;
+    } else if (state.phase === "paused") {
+      console.log(`walk setup: paused before the walk (lock ${state.locked}, sim ${state.sim}); resuming`);
+      await page.locator("#pause-resume").click();
+    } else if (!state.locked) {
+      console.log(`walk setup: pointer lock missing at hp ${state.hp} sim ${state.sim}; asking again`);
+    }
+
+    if (restarted || state.phase === "paused" || !state.locked) {
+      for (let attempt = 0; attempt < 4; attempt += 1) {
+        if (await page.evaluate(() => document.pointerLockElement != null)) break;
+        await page.locator("canvas").click({ force: true });
+        try {
+          await page.waitForFunction(() => document.pointerLockElement != null, undefined, {
+            timeout: 1_000,
+            polling: 50,
+          });
+          break;
+        } catch {
+          // Headless Chromium sometimes grants the lock and drops it immediately.
+        }
+      }
+    }
+    return restarted;
+  } catch (error) {
+    const message = error instanceof Error ? error.message.split("\n")[0] : String(error);
+    errors.push(`walk setup failed: ${message}`);
+    return false;
+  }
+}
+
 async function assertShellFlow(page, errors) {
   const lockHeld = () => page.evaluate(() => document.pointerLockElement != null);
 
@@ -1121,6 +1192,7 @@ async function assertShellFlow(page, errors) {
     const match = /yaw (-?\d+\.\d+)/.exec(text ?? "");
     return match ? Number(match[1]) : Number.NaN;
   };
+  const diedBeforeWalk = await resumeLivingLock(page, errors);
   const beforeText = await page.locator("#fps-readout").innerText();
   const beforeMove = poseOf(beforeText);
   const beforeYaw = yawOf(beforeText);
@@ -1249,9 +1321,12 @@ async function assertShellFlow(page, errors) {
     keys: Object.keys(localStorage),
     dead: document.querySelector("#hud")?.getAttribute("data-mode") === "dead",
   }));
-  const unexpected = stored.keys.filter((key) => !(stored.dead && key === "frag:scores:v1"));
+  // A walk that had to restart already died once. The score key stays after
+  // the respawn. Any other key is still a write the shell must not make.
+  const deathRecorded = stored.dead || diedBeforeWalk;
+  const unexpected = stored.keys.filter((key) => !(deathRecorded && key === "frag:scores:v1"));
   if (unexpected.length > 0) errors.push(`localStorage was written: ${unexpected.join(", ")}`);
-  if (stored.dead && !stored.keys.includes("frag:scores:v1")) {
+  if (deathRecorded && !stored.keys.includes("frag:scores:v1")) {
     errors.push("death did not store local scores");
   }
 
@@ -1920,6 +1995,17 @@ function installFireProbe(page) {
         native(pump);
         return;
       }
+      // Same rule as releaseHeldFire. Checked before this frame's callbacks so
+      // the trigger is up before the sim can spend the refilled magazine.
+      if (window.__fragReleaseFullMag) {
+        const canvas = document.querySelector("canvas");
+        const sim = canvas instanceof HTMLCanvasElement ? canvas.fragSim : null;
+        if (sim && sim.shots >= 40 && (sim.reloading === true || sim.mag === 0 || sim.mag === 40)) {
+          window.__fragReleaseFullMag = false;
+          window.__fragReleasedHold = true;
+          window.dispatchEvent(new MouseEvent("mouseup", { button: 0, buttons: 0, bubbles: true }));
+        }
+      }
       last = time;
       const batch = queue.splice(0, queue.length);
       for (let i = 0; i < batch.length; i += 1) batch[i](time);
@@ -2365,9 +2451,16 @@ async function assertThrottledFire(browser, errors) {
     );
     const before = await readFire(page);
     await page.mouse.move(640, 400);
+    await page.evaluate(() => {
+      window.__fragReleasedHold = false;
+      window.__fragReleaseFullMag = true;
+    });
     await page.mouse.down();
     await new Promise((resolve) => setTimeout(resolve, 6000));
     await page.mouse.up();
+    await page.evaluate(() => {
+      window.__fragReleaseFullMag = false;
+    });
     await new Promise((resolve) => setTimeout(resolve, 250));
     const after = await readFire(page);
     const wall = (after.wall - before.wall) / 1000;
@@ -2378,8 +2471,9 @@ async function assertThrottledFire(browser, errors) {
     const intervals = before.shots > 0 ? shots : Math.max(0, shots - 1);
     const span = after.lastShot - start;
     const rate = intervals > 0 && Number.isFinite(span) && span > 0 ? intervals / span : null;
+    const released = await page.evaluate(() => window.__fragReleasedHold === true);
     console.log(
-      `throttled hold: wall ${wall.toFixed(3)}s sim ${sim.toFixed(3)}s ratio ${ratio.toFixed(3)} (below 1 is the 250 ms stall clamp) shots ${shots} ${rate == null ? "rate n/a" : `${rate.toFixed(3)} shots/sim s`} ammo ${before.ammo} -> ${after.ammo} frames ${after.frames - before.frames}`,
+      `throttled hold: wall ${wall.toFixed(3)}s sim ${sim.toFixed(3)}s ratio ${ratio.toFixed(3)} (below 1 is the 250 ms stall clamp) shots ${shots} ${rate == null ? "rate n/a" : `${rate.toFixed(3)} shots/sim s`} ammo ${before.ammo} -> ${after.ammo} frames ${after.frames - before.frames}${released ? " released before the second magazine" : ""}`,
     );
     if (ratio > 1.35) errors.push(`sim time ran ${ratio.toFixed(2)}× wall time during a 5 fps hold`);
     if (shots > 56) errors.push(`5 fps hold fired ${shots} shots in ${wall.toFixed(2)}s wall (ammo ${after.ammo})`);
@@ -2417,9 +2511,10 @@ async function assertThrottledFire(browser, errors) {
     if (relocked.mouseDown !== after.mouseDown) {
       errors.push(`fire listeners grew after pointer re-lock (${after.mouseDown} -> ${relocked.mouseDown})`);
     }
-    // The hold stops at whatever the slow sim reached (CI left 4+40). The
-    // burst has to start from a full magazine, or the later clicks land in
-    // the reload and the latch correctly throws them away.
+    // The hold stops at whatever the slow sim reached (CI left 4+40), or when
+    // a faster sim refills the magazine it just emptied. The burst has to
+    // start from a full magazine, or the later clicks land in the reload and
+    // the latch correctly throws them away.
     await page.waitForFunction(
       () => {
         const canvas = document.querySelector("canvas");
