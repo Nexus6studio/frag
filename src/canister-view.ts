@@ -4,6 +4,10 @@
 // glow is not a second draw. Effects stay hidden until a blast claims them.
 // The canisters are not frustum culled: a quiet frame that looks away would
 // otherwise drop the static draw the budget is supposed to count.
+//
+// A shockwave is one shared ring: additive, clear through the middle, bright
+// on the outer edge, and fully gone by 0.35 s. The spark material is separate
+// and is not faded on that clock. Geometry and materials are created once.
 
 import {
   AdditiveBlending,
@@ -26,11 +30,17 @@ const AMBER: readonly [number, number, number] = [1, 0.48, 0.1];
 const RED: readonly [number, number, number] = [1, 0.14, 0.07];
 const CAP: readonly [number, number, number] = [1, 0.62, 0.18];
 
+/** A shockwave is not drawn once it reaches this age. The pool may live longer. */
+export const CANISTER_SHOCK_FADE = 0.35;
+/** Inner radius of the shared ring. The shader clears this edge and lights the rim. */
+const RING_INNER = 0.78;
+const RING_OUTER = 1;
+
 export function mountCanisterView(scene: Scene, sim: CanisterSim): { sync(): void } {
   const body = instanced(canisterGeometry(), bodyMaterial(), sim.placements.length);
   body.name = "plasma-canisters";
   body.frustumCulled = false;
-  const waves = instanced(ringGeometry(), blastMaterial(0xfff2d4), sim.shockwaves.length);
+  const waves = instanced(ringGeometry(), shockwaveMaterial(), sim.shockwaves.length);
   waves.name = "plasma-shockwaves";
   const sparks = instanced(sparkGeometry(), blastMaterial(0xffb15a), sim.sparks.length);
   sparks.name = "plasma-sparks";
@@ -59,15 +69,15 @@ export function mountCanisterView(scene: Scene, sim: CanisterSim): { sync(): voi
       const rings = sim.shockwaves;
       for (let i = 0; i < rings.length; i += 1) {
         const ring = rings[i]!;
-        if (!ring.alive) continue;
-        const t = ring.life > 0 ? ring.age / ring.life : 1;
-        const scale = 0.35 + t * (CANISTER_SPLASH_RADIUS - 0.35);
+        if (!ring.alive || ring.age >= CANISTER_SHOCK_FADE) continue;
+        const growth = ring.life > 0 ? ring.age / ring.life : 1;
+        const scale = 0.35 + growth * (CANISTER_SPLASH_RADIUS - 0.35);
         dummy.position.set(ring.x, ring.y, ring.z);
         dummy.rotation.set(0, 0, 0);
         dummy.scale.set(scale, scale, scale);
         dummy.updateMatrix();
         waves.setMatrixAt(waveCount, dummy.matrix);
-        const fade = 1 - t;
+        const fade = 1 - ring.age / CANISTER_SHOCK_FADE;
         color.setRGB(fade, 0.78 * fade, 0.42 * fade);
         waves.setColorAt(waveCount, color);
         waveCount += 1;
@@ -118,6 +128,29 @@ function blastMaterial(color: number): MeshBasicMaterial {
     fog: false,
     side: DoubleSide,
   });
+  return material;
+}
+
+function shockwaveMaterial(): MeshBasicMaterial {
+  const material = blastMaterial(0xfff2d4);
+  material.name = "plasma-shockwave";
+  const inner = RING_INNER.toFixed(2);
+  material.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", "#include <common>\nvarying float vShockRadius;")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvShockRadius = length(position);");
+    shader.fragmentShader = shader.fragmentShader
+      .replace("#include <common>", "#include <common>\nvarying float vShockRadius;")
+      .replace(
+        "#include <color_fragment>",
+        `#include <color_fragment>
+         float shockRim = smoothstep(${inner}, 1.0, vShockRadius);
+         shockRim *= shockRim;
+         diffuseColor.rgb *= shockRim;
+         diffuseColor.a *= shockRim;`,
+      );
+  };
+  material.customProgramCacheKey = () => "plasma-shockwave-rim";
   return material;
 }
 
@@ -182,8 +215,8 @@ function ringPoint(axis: "x" | "y" | "z", u: number, v: number, radius: number):
 function ringGeometry(): BufferGeometry {
   // Three crossed rings. A single flat ring disappears when the eye is level with it.
   const segments = 10;
-  const inner = 0.78;
-  const outer = 1;
+  const inner = RING_INNER;
+  const outer = RING_OUTER;
   const position: number[] = [];
   for (const axis of ["y", "x", "z"] as const) {
     for (let i = 0; i < segments; i += 1) {

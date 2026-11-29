@@ -14,7 +14,7 @@ import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
-import { ATRIUM_JUMP_PADS, ATRIUM_PADS, ATRIUM_SPAWN, createAtriumHull, createAtriumMover, needsRespawn } from "./atrium.ts";
+import { ATRIUM_JUMP_PADS, ATRIUM_PADS, ATRIUM_RAMPS, ATRIUM_SPAWN, createAtriumHull, createAtriumMover, needsRespawn } from "./atrium.ts";
 import { CANISTER_HP, canisterViewStand } from "./canister.ts";
 import { mountCanisterView } from "./canister-view.ts";
 import { createAudio } from "./audio.ts";
@@ -33,6 +33,7 @@ import { loadSettings, saveSettings } from "./settings.ts";
 import {
   CAMERA_NEAR,
   CAPSULE_HEIGHT,
+  CAPSULE_RADIUS,
   EYE_HEIGHT,
   MAX_FRAME_SECONDS,
   clampedFrameSeconds,
@@ -373,12 +374,37 @@ if (import.meta.env.DEV) {
       rushers.clearShowcase();
     },
     poseCanister(): void {
-      look.setSensitivity(0);
+      if (player.get().hp <= 0) player.set({ hp: 100 });
       look.reset();
       fight.killAll();
       fight.canisters.reset();
       const stand = canisterViewStand();
       mover = createAtriumMover(createMoveState(stand), hearLaunch);
+      const ramp = ATRIUM_RAMPS.find((item) => item.id === "ne");
+      if (ramp) {
+        const span = ramp.maxZ - ramp.minZ;
+        const z = ramp.maxZ - span * 0.28;
+        enforcers.place(0, { x: ramp.lineX, y: rampFeetY(ramp, z), z });
+      }
+      const west = fight.canisters.placements.find((item) => item.id === "ne-west");
+      if (west) {
+        const eyeY = stand.y + EYE_HEIGHT;
+        const along = Math.hypot(west.x - stand.x, west.z - stand.z);
+        const pitch = (Math.atan2(west.y - eyeY, along) * 180) / Math.PI;
+        look.setSensitivity(1);
+        look.apply(0, -pitch);
+      }
+      look.setSensitivity(0);
+    },
+    shockAge(): number {
+      let age = -1;
+      const rings = fight.canisters.shockwaves;
+      for (let i = 0; i < rings.length; i += 1) {
+        const ring = rings[i]!;
+        if (!ring.alive || ring.age <= age) continue;
+        age = ring.age;
+      }
+      return age;
     },
     blastCanister(): void {
       const places = fight.canisters.placements;
@@ -397,6 +423,19 @@ if (import.meta.env.DEV) {
     },
   };
   exposeRunDebug(window, runDebug);
+
+  function rampFeetY(
+    ramp: { yLow: number; rise: number; minZ: number; maxZ: number },
+    z: number,
+  ): number {
+    const span = ramp.maxZ - ramp.minZ;
+    const slope = span === 0 ? 0 : ramp.rise / span;
+    const len = Math.hypot(1, slope) || 1;
+    const ny = 1 / len;
+    const nz = slope / len;
+    const d = ny * ramp.yLow + nz * ramp.maxZ;
+    return (CAPSULE_RADIUS * (1 - ny) + d - nz * z) / ny;
+  }
 
   function parkWindupView(ahead?: number): number {
     const distance = typeof ahead === "number" && Number.isFinite(ahead) && ahead > 0 ? ahead : 1.45;
