@@ -2002,6 +2002,11 @@ async function runDevSmoke(browser, errors) {
         movementX: 120,
         movementY: -400,
       });
+      // CDP movement is dropped when the lock is not the event target yet.
+      // The same deltas, dispatched on the locked page, are what the sim samples.
+      await page.evaluate(() => {
+        window.dispatchEvent(new MouseEvent("mousemove", { bubbles: true, movementX: 120, movementY: -400 }));
+      });
       try {
         await page.waitForFunction(
           (startSim) => {
@@ -2012,7 +2017,7 @@ async function runDevSmoke(browser, errors) {
             return (
               Math.abs(yaw) > 5 ||
               Math.abs(pitch) > 5 ||
-              (typeof sim === "number" && typeof startSim === "number" && sim > startSim + 0.02)
+              (typeof sim === "number" && typeof startSim === "number" && sim > startSim + 0.2)
             );
           },
           before.sim,
