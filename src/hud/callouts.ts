@@ -13,6 +13,33 @@ export type CalloutSample = {
   callouts: string[];
 };
 
+export type AnnouncementView = {
+  banner: string | null;
+  /** False while the banner is the headline, so the HUD counter is not a second copy. */
+  showWaveCounter: boolean;
+  /** Streak copy. Null when no streak is live. */
+  streak: string | null;
+  /** WAVE CLEAR, painted heavier than the streak. Null while the wave is still up. */
+  clear: string | null;
+};
+
+/** Split a sample so WAVE CLEAR never shares the streak's weight. */
+export function announcementView(sample: CalloutSample): AnnouncementView {
+  let streak: string | null = null;
+  let clear: string | null = null;
+  for (let i = 0; i < sample.callouts.length; i += 1) {
+    const line = sample.callouts[i]!;
+    if (line === "WAVE CLEAR") clear = line;
+    else streak = line;
+  }
+  return {
+    banner: sample.banner,
+    showWaveCounter: sample.banner === null,
+    streak,
+    clear,
+  };
+}
+
 /** Top-center copy for a wave that just started. Wave 3 and later bring reinforcements. */
 export function waveBannerText(wave: number): string {
   const n = Math.floor(wave);
