@@ -662,6 +662,13 @@ async function assertWaveBanner(page, errors) {
               const aim = document.elementFromPoint(cx, cy);
               const onBanner = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
               const sim = canvas.fragSim?.sim;
+              const wave = document.querySelector("#hud-wave");
+              const shown = (node) => {
+                if (!(node instanceof HTMLElement)) return false;
+                const nodeStyle = getComputedStyle(node);
+                return nodeStyle.display !== "none" && nodeStyle.visibility !== "hidden" && node.getClientRects().length > 0;
+              };
+              const centerY = box.top + box.height / 2;
               resolve({
                 text,
                 hidden: el.hidden,
@@ -683,6 +690,11 @@ async function assertWaveBanner(page, errors) {
                   cross.top < box.bottom - 0.5,
                 centerDx: Math.abs(box.left + box.width / 2 - cx),
                 aboveCenter: box.bottom < cy,
+                centerRatio: window.innerHeight > 0 ? centerY / window.innerHeight : 0,
+                width: window.innerWidth,
+                height: window.innerHeight,
+                waveShown: shown(wave),
+                waveText: wave instanceof HTMLElement ? (wave.textContent ?? "").trim() : "",
                 sim: typeof sim === "number" ? sim : null,
               });
               return;
@@ -706,7 +718,7 @@ async function assertWaveBanner(page, errors) {
     return;
   }
   console.log(
-    `wave banner ${JSON.stringify(banner.text)} at sim ${banner.sim} size ${banner.size}px rendered ${Number(banner.rendered).toFixed(2)}px aim ${banner.aimTag}#${banner.aimId}`,
+    `wave banner ${JSON.stringify(banner.text)} at sim ${banner.sim} size ${banner.size}px rendered ${Number(banner.rendered).toFixed(2)}px center ${(banner.centerRatio * 100).toFixed(1)}% of ${banner.width}x${banner.height} aim ${banner.aimTag}#${banner.aimId} counter ${banner.waveShown ? "visible" : "hidden"}`,
   );
   if (banner.text !== "WAVE 1") errors.push(`wave banner text is ${JSON.stringify(banner.text)}`);
   if (banner.hidden || banner.display === "none" || banner.visibility === "hidden") {
@@ -726,6 +738,166 @@ async function assertWaveBanner(page, errors) {
   if (banner.overlaps) errors.push("wave banner covers the crosshair");
   if (!(banner.centerDx < 2) || !banner.aboveCenter) {
     errors.push(`wave banner is not top-center (dx ${banner.centerDx}, above ${banner.aboveCenter})`);
+  }
+  if (banner.width !== 1280 || banner.height !== 720) {
+    errors.push(`wave banner measured at ${banner.width}x${banner.height}, expected 1280x720`);
+  }
+  if (!(banner.size >= 40)) {
+    errors.push(`wave banner is ${banner.size}px, expected about 2x the 22px line`);
+  }
+  if (!(Math.abs(banner.centerRatio - 0.22) <= 0.03)) {
+    errors.push(
+      `wave banner center is ${(banner.centerRatio * 100).toFixed(1)}% of screen height, expected about 22%`,
+    );
+  }
+  if (banner.waveShown) errors.push(`wave counter stayed visible during the banner (${banner.waveText})`);
+  if (!String(banner.waveText).startsWith("WAVE")) {
+    errors.push(`wave counter text during the banner is ${JSON.stringify(banner.waveText)}`);
+  }
+
+  const restored = await page.evaluate(
+    () =>
+      new Promise((resolve) => {
+        const start = performance.now();
+        const shown = (node) => {
+          if (!(node instanceof HTMLElement)) return false;
+          const nodeStyle = getComputedStyle(node);
+          return nodeStyle.display !== "none" && nodeStyle.visibility !== "hidden" && node.getClientRects().length > 0;
+        };
+        const tick = () => {
+          const bannerEl = document.querySelector("#wave-banner");
+          const wave = document.querySelector("#hud-wave");
+          const bannerUp = shown(bannerEl);
+          const waveUp = shown(wave);
+          const canvas = document.querySelector("canvas");
+          const sim = canvas instanceof HTMLCanvasElement ? canvas.fragSim?.sim : null;
+          if (!bannerUp && waveUp) {
+            resolve({
+              waveText: wave instanceof HTMLElement ? (wave.textContent ?? "").trim() : "",
+              sim: typeof sim === "number" ? sim : null,
+            });
+            return;
+          }
+          if (performance.now() - start > 15_000) {
+            resolve({
+              error: "wave counter did not return after the banner",
+              bannerUp,
+              waveUp,
+              waveText: wave instanceof HTMLElement ? (wave.textContent ?? "").trim() : "",
+              sim: typeof sim === "number" ? sim : null,
+            });
+            return;
+          }
+          setTimeout(tick, 20);
+        };
+        tick();
+      }),
+  );
+  if (!restored || restored.error) {
+    errors.push(`wave counter restore failed: ${JSON.stringify(restored)}`);
+    return;
+  }
+  console.log(`wave counter restored ${JSON.stringify(restored.waveText)} at sim ${restored.sim}`);
+  if (!String(restored.waveText).startsWith("WAVE")) {
+    errors.push(`wave counter text after the banner is ${JSON.stringify(restored.waveText)}`);
+  }
+}
+
+async function assertCalloutClearance(page, errors) {
+  const measured = await page.evaluate(() => {
+    const callout = document.querySelector("#streak-callout");
+    const streak = callout instanceof HTMLElement ? callout.querySelector(".callout-streak") : null;
+    const clear = callout instanceof HTMLElement ? callout.querySelector(".callout-clear") : null;
+    const crosshair = document.querySelector("#crosshair");
+    if (
+      !(callout instanceof HTMLElement) ||
+      !(streak instanceof HTMLElement) ||
+      !(clear instanceof HTMLElement) ||
+      !(crosshair instanceof HTMLElement)
+    ) {
+      return { error: "callout markup missing" };
+    }
+    const previous = {
+      calloutHidden: callout.hidden,
+      streakHidden: streak.hidden,
+      clearHidden: clear.hidden,
+      streakText: streak.textContent,
+      clearText: clear.textContent,
+    };
+    callout.hidden = false;
+    streak.hidden = false;
+    clear.hidden = false;
+    streak.textContent = "DOUBLE FRAG";
+    clear.textContent = "WAVE CLEAR";
+    const box = callout.getBoundingClientRect();
+    const streakBox = streak.getBoundingClientRect();
+    const clearBox = clear.getBoundingClientRect();
+    const cross = crosshair.getBoundingClientRect();
+    const streakStyle = getComputedStyle(streak);
+    const clearStyle = getComputedStyle(clear);
+    const calloutStyle = getComputedStyle(callout);
+    const aim = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+    const result = {
+      width: window.innerWidth,
+      height: window.innerHeight,
+      clearance: cross.top - box.bottom,
+      crossTop: cross.top,
+      calloutBottom: box.bottom,
+      streakSize: Number.parseFloat(streakStyle.fontSize),
+      clearSize: Number.parseFloat(clearStyle.fontSize),
+      streakTop: streakBox.top,
+      clearTop: clearBox.top,
+      pointerEvents: calloutStyle.pointerEvents,
+      streakPointer: streakStyle.pointerEvents,
+      clearPointer: clearStyle.pointerEvents,
+      color: calloutStyle.color,
+      backing: calloutStyle.backgroundColor,
+      aimTag: aim?.tagName ?? "",
+      aimId: aim?.id ?? "",
+      aimIsCallout: aim === callout || (aim instanceof Node && callout.contains(aim)),
+    };
+    callout.hidden = previous.calloutHidden;
+    streak.hidden = previous.streakHidden;
+    clear.hidden = previous.clearHidden;
+    streak.textContent = previous.streakText;
+    clear.textContent = previous.clearText;
+    return result;
+  });
+  if (!measured || measured.error) {
+    errors.push(`callout clearance missing: ${measured?.error ?? "no measurement"}`);
+    return;
+  }
+  console.log(
+    `callout clearance ${measured.clearance.toFixed(2)}px at ${measured.width}x${measured.height} (callout bottom ${measured.calloutBottom.toFixed(2)}, crosshair top ${measured.crossTop.toFixed(2)}), streak ${measured.streakSize}px, WAVE CLEAR ${measured.clearSize}px`,
+  );
+  if (measured.width !== 1280 || measured.height !== 720) {
+    errors.push(`callout clearance measured at ${measured.width}x${measured.height}, expected 1280x720`);
+  }
+  if (!(measured.clearance >= 80)) {
+    errors.push(`callout clearance ${measured.clearance.toFixed(2)}px is under 80px at 1280x720`);
+  }
+  if (!(measured.clearSize > measured.streakSize)) {
+    errors.push(`WAVE CLEAR ${measured.clearSize}px is not heavier than the streak ${measured.streakSize}px`);
+  }
+  if (!(measured.clearTop >= measured.streakTop)) {
+    errors.push(`WAVE CLEAR at ${measured.clearTop}px is above the streak at ${measured.streakTop}px`);
+  }
+  if (!(measured.streakSize >= 12) || !(measured.clearSize >= 12)) {
+    errors.push(`callout type is streak ${measured.streakSize}px, WAVE CLEAR ${measured.clearSize}px`);
+  }
+  if (measured.pointerEvents !== "none" || measured.streakPointer !== "none" || measured.clearPointer !== "none") {
+    errors.push(
+      `callout pointer-events ${measured.pointerEvents} / ${measured.streakPointer} / ${measured.clearPointer}`,
+    );
+  }
+  if (measured.aimIsCallout) {
+    errors.push(`callout is the hit target (${measured.aimTag}#${measured.aimId})`);
+  }
+  const calloutRatio = contrastRatio(measured.color, measured.backing);
+  if (!(calloutRatio >= 4.5)) {
+    errors.push(
+      `callout contrast ${calloutRatio ?? "unreadable"} (${measured.color} on ${measured.backing})`,
+    );
   }
 }
 
@@ -1271,6 +1443,7 @@ async function assertShellFlow(page, errors) {
     errors.push(`hud did not show during play (${JSON.stringify(snap)}): ${message}`);
   }
   await assertWaveBanner(page, errors);
+  await assertCalloutClearance(page, errors);
   const readout = await page.evaluate(() => {
     const hp = document.querySelector("#hud-hp");
     const ammo = document.querySelector("#hud-ammo");

@@ -317,8 +317,11 @@ html[data-cursor="none"] canvas {
 
 /* Transient copy. The plate matches the wave label so the type stays above
    AA on the atrium. pointer-events stays none so aim and clicks reach the canvas.
-   The banner sits under the persistent wave label. The callout sits above the
-   crosshair and grows upward, so neither covers the reticle. */
+   The banner is the headline: twice the old 22px / 6px plate, centered at 22%
+   of the screen. The HUD hides the wave counter while that banner is up.
+   The callout grows upward from 100px above center. The crosshair is 28px,
+   so its top is 14px above center and the gap is 86px at any height, including
+   1280x720. WAVE CLEAR is its own heavier line inside the same plate. */
 #wave-banner,
 #streak-callout {
   position: absolute;
@@ -327,12 +330,10 @@ html[data-cursor="none"] canvas {
   padding: 6px 12px;
   background: #14151c;
   color: #f7f8ff;
-  font-size: 22px;
   font-weight: 700;
   letter-spacing: 0.12em;
   line-height: 1.2;
   text-align: center;
-  white-space: pre-line;
   pointer-events: none;
   text-shadow:
     1px 0 0 #07080d,
@@ -342,17 +343,32 @@ html[data-cursor="none"] canvas {
 }
 
 #wave-banner {
-  top: 54px;
-  transform: translateX(-50%);
+  top: 22%;
+  padding: 12px 24px;
+  font-size: 44px;
+  transform: translate(-50%, -50%);
 }
 
 #streak-callout {
-  top: calc(50% - 40px);
+  top: calc(50% - 100px);
+  font-size: 22px;
   transform: translate(-50%, -100%);
 }
 
+.callout-streak,
+.callout-clear {
+  display: block;
+  pointer-events: none;
+}
+
+.callout-clear {
+  font-size: 36px;
+}
+
 #wave-banner[hidden],
-#streak-callout[hidden] {
+#streak-callout[hidden],
+.callout-streak[hidden],
+.callout-clear[hidden] {
   display: none;
 }
 

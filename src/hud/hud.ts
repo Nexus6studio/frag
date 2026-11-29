@@ -3,7 +3,7 @@ import { ARC_CAP, seatArcPeak, type FeedbackSample, type ScreenRect } from "../f
 import type { PlayerStore } from "../player/state";
 import type { DeathRecap } from "../waves.ts";
 import { acceptRestartClick, bindHud, recapAcceptsInput, recapClickAction, recapEnterAction, recapTargetAt, type HudElements } from "./model";
-import type { CalloutSample } from "./callouts";
+import { announcementView, type CalloutSample } from "./callouts";
 import { speedReadout, type PlanarVelocity } from "./speed";
 import { COPY_LABEL, COPIED_LABEL, applyCopyFeedback, createScoreBook, readClipboard, scoreFromRecap, scoreLine, writeScoreLine } from "../scores.ts";
 import { isPauseResume } from "../shell";
@@ -80,6 +80,13 @@ export function mountHud(
   callout.id = "streak-callout";
   callout.hidden = true;
   callout.setAttribute("aria-hidden", "true");
+  const streakLine = document.createElement("span");
+  streakLine.className = "callout-streak";
+  streakLine.hidden = true;
+  const clearLine = document.createElement("span");
+  clearLine.className = "callout-clear";
+  clearLine.hidden = true;
+  callout.append(streakLine, clearLine);
 
   const death = document.createElement("div");
   death.id = "death-recap";
@@ -343,8 +350,12 @@ export function mountHud(
       mute.hidden = !muted;
     },
     paintAnnouncements(sample: CalloutSample): void {
-      paintLine(banner, sample.banner);
-      paintLine(callout, sample.callouts.length > 0 ? sample.callouts.join("\n") : null);
+      const view = announcementView(sample);
+      paintLine(banner, view.banner);
+      waveEl.hidden = !view.showWaveCounter;
+      paintLine(streakLine, view.streak);
+      paintLine(clearLine, view.clear);
+      callout.hidden = view.streak === null && view.clear === null;
     },
     setSpeedometer(on: boolean): void {
       showSpeed = on;
