@@ -6,5 +6,6 @@ Asset binaries live under `public/` or `src/assets/`. CI job `build` runs `scrip
 
 | path | type | source (AI tool name + version, or CC0 source URL) | license | author/creator | date added |
 | --- | --- | --- | --- | --- | --- |
+| src/audio.ts#canister-boom | audio | Procedural Web Audio synthesized in src/audio.ts. No sample file. | MIT | Nexus6 Studio | 2026-11-29 |
 
 No id Software / Quake code, maps, art or sounds. No GPL/AGPL/LGPL code. Installed dependencies, including transitive ones, must be MIT, BSD-2-Clause, BSD-3-Clause, Apache-2.0, or ISC. 0BSD and the Unlicense are also accepted as public-domain-equivalent permissive licenses. Notices for direct dependencies are in [LICENSE-THIRD-PARTY.md](LICENSE-THIRD-PARTY.md).

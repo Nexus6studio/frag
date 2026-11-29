@@ -15,6 +15,8 @@ import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { ATRIUM_JUMP_PADS, ATRIUM_PADS, ATRIUM_SPAWN, createAtriumHull, createAtriumMover, needsRespawn } from "./atrium.ts";
+import { CANISTER_HP, canisterViewStand } from "./canister.ts";
+import { mountCanisterView } from "./canister-view.ts";
 import { createAudio } from "./audio.ts";
 import { cueFor, hurtFromVitals, type SimEvent } from "./cues.ts";
 import { createCombatFeedback, strafeOf, stepWalkPhase, viewmodelOffset } from "./feel.ts";
@@ -30,6 +32,7 @@ import { mountPauseSettings } from "./pause-settings.ts";
 import { loadSettings, saveSettings } from "./settings.ts";
 import {
   CAMERA_NEAR,
+  CAPSULE_HEIGHT,
   EYE_HEIGHT,
   MAX_FRAME_SECONDS,
   clampedFrameSeconds,
@@ -187,6 +190,7 @@ const rushers = fight.rushers;
 const wispView = mountWispView(scene, wisps, camera);
 const enforcerView = mountEnforcerView(scene, enforcers);
 const rusherView = mountRusherView(scene, rushers);
+const canisterView = mountCanisterView(scene, fight.canisters);
 
 let walkPhase = 0;
 
@@ -368,6 +372,29 @@ if (import.meta.env.DEV) {
     clearShowcase(): void {
       rushers.clearShowcase();
     },
+    poseCanister(): void {
+      look.setSensitivity(0);
+      look.reset();
+      fight.killAll();
+      fight.canisters.reset();
+      const stand = canisterViewStand();
+      mover = createAtriumMover(createMoveState(stand), hearLaunch);
+    },
+    blastCanister(): void {
+      const places = fight.canisters.placements;
+      const stand = canisterViewStand();
+      fight.canisters.setFocus({
+        x: stand.x,
+        y: stand.y + CAPSULE_HEIGHT * 0.5,
+        z: stand.z,
+      });
+      for (let i = 0; i < places.length; i += 1) {
+        if (places[i]?.id === "ne-west") {
+          fight.canisters.strike(i, CANISTER_HP);
+          return;
+        }
+      }
+    },
   };
   exposeRunDebug(window, runDebug);
 
@@ -543,6 +570,11 @@ function frame(time: number): void {
     }
   }
   const body = mover.state;
+  const bodyCenter = {
+    x: body.position.x,
+    y: body.position.y + CAPSULE_HEIGHT * 0.5,
+    z: body.position.z,
+  };
   syncPadViews(atrium.pads, pickups.pads);
   camera.position.set(body.position.x, body.position.y + EYE_HEIGHT, body.position.z);
   if (playing && living) {
@@ -555,6 +587,7 @@ function frame(time: number): void {
       quillCommand.reload = controls.pressed.reload;
       quillCommand.alt = controls.down.alt;
       quillCommand.altEdge = controls.pressed.alt;
+      fight.canisters.setFocus(bodyCenter);
       quill.update(simDt, quillCommand);
       // Grace, bursts, and bolts run whenever play is running, even if the
       // pointer lock was rejected. The warning, click-to-play, and pause must
@@ -562,6 +595,7 @@ function frame(time: number): void {
       wisps.update(simDt, body.position);
       enforcers.update(simDt, body.position);
       rushers.update(simDt, body.position);
+      fight.canisters.update(simDt);
     }
   }
   hud.setWave(wisps.wave);
@@ -606,6 +640,7 @@ function frame(time: number): void {
   wispView.sync();
   enforcerView.sync();
   rusherView.sync();
+  canisterView.sync();
   shell.onFrame(time, {
     x: camera.position.x,
     y: camera.position.y,

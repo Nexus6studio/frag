@@ -33,6 +33,7 @@ import {
   wispInsideVolume,
 } from "../src/wisp.ts";
 import { mountWispView } from "../src/wisp-view.ts";
+import { CANISTER_COUNT, CANISTER_SHOCK_CAP, CANISTER_SPARK_CAP } from "../src/canister.ts";
 import { createFight } from "../src/fight.ts";
 import {
   ENFORCER_FLASH_CAP,
@@ -141,6 +142,15 @@ test("early-release soak stays bounded for a scripted fight", { timeout: 600_000
     assert.ok(wisps.sparks.every((slot) => slot.alive === false), `${reason} drone sparks survived restart`);
     assert.ok(wisps.gibs.every((slot) => slot.alive === false), `${reason} drone gibs survived restart`);
     assert.ok(wisps.fluid.every((slot) => slot.alive === false), `${reason} drone fluid survived restart`);
+    assert.equal(fight.canisters.armedCount(), CANISTER_COUNT, `${reason} canisters stayed spent`);
+    assert.ok(
+      fight.canisters.shockwaves.every((slot) => slot.alive === false),
+      `${reason} shockwave survived restart`,
+    );
+    assert.ok(
+      fight.canisters.sparks.every((slot) => slot.alive === false),
+      `${reason} canister sparks survived restart`,
+    );
   }
 
   function finite(value, label) {
@@ -245,6 +255,9 @@ test("early-release soak stays bounded for a scripted fight", { timeout: 600_000
     assert.ok(wisps.aliveCount() <= DRONE_CAP);
     assert.ok(enforcers.aliveCount() <= ENFORCER_CAP);
     assert.equal(rushers.units.length, RUSHER_CAP);
+    assert.equal(fight.canisters.placements.length, CANISTER_COUNT);
+    assert.equal(fight.canisters.shockwaves.length, CANISTER_SHOCK_CAP);
+    assert.equal(fight.canisters.sparks.length, CANISTER_SPARK_CAP);
     assert.equal(rushers.trails.length, RUSHER_TRAIL_CAP);
     assert.equal(rushers.spray.length, GORE_SPRAY_CAP);
     assert.equal(rushers.gibs.length, GORE_GIB_CAP);

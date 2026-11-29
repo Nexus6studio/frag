@@ -34,6 +34,7 @@ const EVENTS = [
   { type: "pickup", kind: "ammo" },
   { type: "player-hurt" },
   { type: "jump-pad" },
+  { type: "canister-boom" },
 ];
 
 test("the jump-pad whoosh sweeps upward", () => {
@@ -117,6 +118,7 @@ test("each sim event maps to its own cue", () => {
     "ammo",
     "hurt",
     "whoosh",
+    "boom",
   ]);
   assert.equal(new Set(cues).size, cues.length);
   assert.notEqual(cuePitch("health"), cuePitch("armor"));
@@ -503,6 +505,7 @@ test("cues stay under 900 Hz, decay instead of swelling, and keep their timing",
     ammo: { wave: ["sine"], from: [523.25], to: [523.25 * 1.5], at: [0], toneDur: [0.11], noise: [], noiseDur: [] },
     hurt: { wave: ["sine"], from: [78], to: [40], at: [0], toneDur: [0.11], noise: [130], noiseDur: [0.04] },
     whoosh: { wave: ["sawtooth", "sine"], from: [130, 220], to: [460, 680], at: [0, 0.02], toneDur: [0.3, 0.34], noise: [320], noiseDur: [0.18] },
+    boom: { wave: ["sine", "triangle"], from: [72, 140], to: [36, 55], at: [0, 0.01], toneDur: [0.18, 0.12], noise: [240], noiseDur: [0.08] },
   };
   const master = listen();
   assert.equal(master.gains[0].gain.value, 0.8);
