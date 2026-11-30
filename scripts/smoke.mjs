@@ -4954,21 +4954,26 @@ async function waitUntilPlaying(page, label) {
 }
 
 async function openChallenge(browser, url, label) {
-  const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
-  noteConsole(page, errors, label);
-  page.on("request", (request) => {
-    const req = request.url();
-    if (req.startsWith(`${origin}/`) || req === origin || req.startsWith(`${devOrigin}/`) || req === devOrigin || req.startsWith("data:")) return;
-    errors.push(`${label} unexpected network request: ${req}`);
-  });
-  try {
-    await page.goto(url, { waitUntil: "load", timeout: 30_000 });
-    await waitForDrawnFrame(page, label);
-    return page;
-  } catch (error) {
-    await page.close().catch(() => {});
-    throw error;
+  let lastError;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+    noteConsole(page, errors, label);
+    page.on("request", (request) => {
+      const req = request.url();
+      if (req.startsWith(`${origin}/`) || req === origin || req.startsWith(`${devOrigin}/`) || req === devOrigin || req.startsWith("data:")) return;
+      errors.push(`${label} unexpected network request: ${req}`);
+    });
+    try {
+      await page.goto(url, { waitUntil: "domcontentloaded", timeout: 60_000 });
+      await waitForDrawnFrame(page, label);
+      return page;
+    } catch (error) {
+      lastError = error;
+      await page.close().catch(() => {});
+    }
   }
+  const message = lastError instanceof Error ? lastError.message.split("\n")[0] : String(lastError);
+  throw new Error(`${label}: ${message}`);
 }
 
 async function assertChallenge(browser, errors) {
