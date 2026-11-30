@@ -6,6 +6,7 @@
 // fail work that had its sim interval and did not happen. Wall time only
 // reports a sim that has stopped advancing.
 
+import { BANNER_SECONDS } from "../src/hud/callouts.ts";
 import { GROUND_ACCEL, GROUND_WISH_SPEED, MAX_FRAME_SECONDS } from "../src/move.ts";
 import { QUILL_INTERVAL, QUILL_MAG, QUILL_RELOAD } from "../src/quill.ts";
 import { WAVE_GAP_SECONDS } from "../src/waves.ts";
@@ -58,6 +59,16 @@ export function steadyDrawWindowSeconds(): number {
 }
 
 /**
+ * Sim time the wave-banner watch may run before a plate that never appeared
+ * is late. The plate itself lasts BANNER_SECONDS from the first playing
+ * frame. One clamped frame is the step that both ends it and moves sim.
+ * This replaces the old 2s wall poll.
+ */
+export function bannerWatchBudgetSeconds(): number {
+  return BANNER_SECONDS + MAX_FRAME_SECONDS;
+}
+
+/**
  * The draw budget is the atrium with no bolt in flight. A living frame with
  * zero bolts can still be a telegraph; keep the one with fewer draws.
  * A dead frame is frozen on whatever projectile was in the air, so it is not a candidate.
@@ -77,10 +88,46 @@ export const FORWARD_MOVE_METERS = 1;
 export const LOOK_YAW_AWAY = 5;
 export const LOOK_PITCH_AWAY = 15;
 
+/**
+ * Clamped frames of sampled look after a move is dispatched.
+ * A fresh lock can drop the first delta, so one later nudge still has to fit.
+ */
+export const LOOK_NUDGE_FRAMES = 8;
+
+export function lookLockBudgetSeconds(): number {
+  // The pointer lock is polled while the sim keeps running. Sixteen clamped
+  // frames is that wait, paid in sim time. It is not the sample budget: a
+  // lock that lands late still has lookLeaveBudgetSeconds left for the move.
+  return 2 * LOOK_NUDGE_FRAMES * MAX_FRAME_SECONDS;
+}
+
 export function lookLeaveBudgetSeconds(): number {
   // The move is sampled on a later frame. The frame already in progress can
-  // miss it, so the budget is two clamped steps.
-  return 2 * MAX_FRAME_SECONDS;
+  // miss it, and a fresh lock can drop the first delta. Two clamped frames
+  // expired at 0.517s with yaw and pitch still 0. Eight frames cover the
+  // dropped sample and the one that leaves spawn facing.
+  return LOOK_NUDGE_FRAMES * MAX_FRAME_SECONDS;
+}
+
+/** True when sim time has used up the lock wait or, after a move, the sample budget. */
+export function lookAttemptExpired(attempt: {
+  sim: number;
+  startSim: number;
+  dispatchedSim: number | null;
+}): boolean {
+  if (!Number.isFinite(attempt.sim)) return false;
+  if (attempt.dispatchedSim == null || !Number.isFinite(attempt.dispatchedSim)) {
+    return Number.isFinite(attempt.startSim) && attempt.sim - attempt.startSim > lookLockBudgetSeconds();
+  }
+  return attempt.sim - attempt.dispatchedSim > lookLeaveBudgetSeconds();
+}
+
+/** Retry a challenge load once, and only when page.goto itself timed out. */
+export function retryChallengeNavigation(attempt: number, error: unknown): boolean {
+  if (attempt !== 0 || !error || typeof error !== "object") return false;
+  const name = "name" in error && typeof error.name === "string" ? error.name : "";
+  const message = "message" in error && typeof error.message === "string" ? error.message : "";
+  return name === "TimeoutError" && /^page\.goto: Timeout \d+ms exceeded/.test(message);
 }
 
 export function forwardMoveBudgetSeconds(yawDeg = 0): number {

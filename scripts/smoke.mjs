@@ -4,9 +4,7 @@ import net from "node:net";
 import path from "node:path";
 import process from "node:process";
 import { chromium } from "playwright";
-import { BANNER_SECONDS } from "../src/hud/callouts.ts";
 import { formatClock } from "../src/waves.ts";
-import { MAX_FRAME_SECONDS } from "../src/move.ts";
 import {
   WISP_BOLT_DAMAGE,
   WISP_BOLT_GAP,
@@ -19,10 +17,13 @@ import {
   LOOK_YAW_AWAY,
   judgeForwardMove,
   judgeHeldFire,
+  bannerWatchBudgetSeconds,
   judgeLookLeftSpawn,
   judgeReload,
   judgeWave3Bolts,
+  lookAttemptExpired,
   quieterDraw,
+  retryChallengeNavigation,
   settleSimVerdict,
   steadyDrawWindowSeconds,
 } from "./smoke-fire.ts";
@@ -908,7 +909,7 @@ async function assertLabelGlyphs(page, errors) {
 // and a 2s wall poll then either starts too late or gives up while sim has
 // not reached the banner yet.
 async function armWaveBannerWatch(page) {
-  const simLimit = BANNER_SECONDS + MAX_FRAME_SECONDS;
+  const simLimit = bannerWatchBudgetSeconds();
   await page.evaluate((limit) => {
     window.__fragBannerWatch = new Promise((resolve) => {
       let lastSim = Number.NaN;
@@ -1107,7 +1108,7 @@ async function assertWaveBanner(page, errors) {
         };
         tick();
       }),
-    BANNER_SECONDS + MAX_FRAME_SECONDS,
+    bannerWatchBudgetSeconds(),
   );
   if (!restored || restored.error) {
     errors.push(`wave counter restore failed: ${JSON.stringify(restored)}`);
@@ -1509,10 +1510,6 @@ function readLook() {
   };
 }
 
-// Eight clamped frames. A fresh lock can drop the first delta, so a later
-// nudge still has to fit. After that the view did not turn.
-const LOOK_NUDGE_FRAMES = 8;
-
 function lookLeftSpawn(sample) {
   return Math.abs(sample?.yaw) > LOOK_YAW_AWAY || Math.abs(sample?.pitch) > LOOK_PITCH_AWAY;
 }
@@ -1541,13 +1538,16 @@ function readLookGate() {
 // out. A broken look still fails the spawn-facing judge.
 async function nudgeLookOffSpawn(page) {
   const started = await page.evaluate(readLookGate);
-  const budget = LOOK_NUDGE_FRAMES * MAX_FRAME_SECONDS;
+  // The sample budget starts when a move is actually dispatched. Time spent
+  // acquiring the lock used to consume the two-frame judge, so yaw stayed 0
+  // after 0.517s of sim. A lock that never arrives still ends on its own
+  // sim budget, or when sim stops advancing.
+  let dispatchedSim = null;
   let lastSim = started.sim;
   let lastAdvanceAt = Date.now();
   while (true) {
     const live = await page.evaluate(readLookGate);
     if (lookLeftSpawn(live)) return;
-    if (Number.isFinite(live.sim) && Number.isFinite(started.sim) && live.sim - started.sim > budget) return;
     if (Number.isFinite(live.sim) && live.sim > lastSim) {
       lastSim = live.sim;
       lastAdvanceAt = Date.now();
@@ -1555,28 +1555,20 @@ async function nudgeLookOffSpawn(page) {
 
     if (live.phase === "paused") {
       await page.locator("#pause-resume").click();
-      try {
-        await page.waitForFunction(
-          () => document.querySelector("#app-shell")?.getAttribute("data-phase") === "playing",
-          undefined,
-          { timeout: 2_000, polling: 50 },
-        );
-      } catch {
-        // A resume that never returns to play ends on the sim budget.
-      }
+      await new Promise((resolve) => setTimeout(resolve, 50));
       continue;
     }
     if (!live.locked) {
+      if (lookAttemptExpired({ sim: live.sim, startSim: started.sim, dispatchedSim: null })) return;
       await page.locator("canvas").click({ force: true });
-      try {
-        await page.waitForFunction(
-          () => document.pointerLockElement === document.querySelector("canvas"),
-          undefined,
-          { timeout: 2_000, polling: 50 },
-        );
-      } catch {
-        continue;
-      }
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      continue;
+    }
+    if (
+      dispatchedSim != null &&
+      lookAttemptExpired({ sim: live.sim, startSim: started.sim, dispatchedSim })
+    ) {
+      return;
     }
 
     const stamped = await page.evaluate(() => {
@@ -1594,6 +1586,7 @@ async function nudgeLookOffSpawn(page) {
       return typeof sim === "number" ? sim : null;
     });
     if (stamped == null) continue;
+    if (dispatchedSim == null) dispatchedSim = stamped;
     try {
       // The delta is sampled on a later frame. A drop before that frame
       // clears it, so the wait also ends when the lock goes, and the next
@@ -4957,6 +4950,8 @@ async function openChallenge(browser, url, label) {
   let lastError;
   for (let attempt = 0; attempt < 2; attempt += 1) {
     const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+    // Console errors and third-party requests from every attempt count,
+    // including the navigation that is about to be retried.
     noteConsole(page, errors, label);
     page.on("request", (request) => {
       const req = request.url();
@@ -4965,11 +4960,20 @@ async function openChallenge(browser, url, label) {
     });
     try {
       await page.goto(url, { waitUntil: "domcontentloaded", timeout: 60_000 });
-      await waitForDrawnFrame(page, label);
-      return page;
     } catch (error) {
       lastError = error;
       await page.close().catch(() => {});
+      if (retryChallengeNavigation(attempt, error)) continue;
+      break;
+    }
+    try {
+      await waitForDrawnFrame(page, label);
+      return page;
+    } catch (error) {
+      // A boot or draw stall is not a navigation timeout. Fail this attempt.
+      lastError = error;
+      await page.close().catch(() => {});
+      break;
     }
   }
   const message = lastError instanceof Error ? lastError.message.split("\n")[0] : String(lastError);
