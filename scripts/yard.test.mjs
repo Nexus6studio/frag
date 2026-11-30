@@ -1,0 +1,186 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { ATRIUM_SPAWN, capsuleClear, createAtriumHull } from "../src/atrium.ts";
+import { createFight } from "../src/fight.ts";
+import { createHitboxWorld } from "../src/hitbox.ts";
+import { SIM_DT, createMoveState } from "../src/move.ts";
+import { createPlayerState } from "../src/player/state.ts";
+import { levelId } from "../src/level.ts";
+import { createYardNav, nearestYardNode, yardNavReaches } from "../src/yard-nav.ts";
+import { patrolYard } from "../src/yard-patrol.ts";
+import { buildYardView } from "../src/yard-view.ts";
+import { YARD_OPENING_GRACE, yardWavePlan } from "../src/yard-waves.ts";
+import {
+  YARD_AMBER,
+  YARD_TEAL,
+} from "../src/yard-view.ts";
+import {
+  YARD_BOOTH_Y,
+  YARD_BOUNDS,
+  YARD_DECK_Y,
+  YARD_JUMP_PADS,
+  YARD_PARAPET_TOP,
+  YARD_PROPS,
+  YARD_SPAWN,
+  YARD_SPAWNS,
+  YARD_TRENCH_Y,
+  YARD_WISP_SEEDS,
+  createYardHull,
+  createYardMover,
+  distanceToYardPath,
+  stepYard,
+  yardCoverNear,
+} from "../src/yard.ts";
+import { waveComposition } from "../src/waves.ts";
+
+const STILL = { forward: 0, strafe: 0, jump: false, yawDeg: 0 };
+
+test("the yard is opt-in and the atrium wave table is unchanged", () => {
+  assert.equal(levelId(""), "atrium");
+  assert.equal(levelId("?level=atrium"), "atrium");
+  assert.equal(levelId("?level=yard"), "yard");
+  assert.equal(levelId("?level=other"), "atrium");
+  assert.deepEqual(waveComposition(1), { drones: 2, enforcers: 0, rushers: 0 });
+  assert.deepEqual(waveComposition(2), { drones: 3, enforcers: 1, rushers: 1 });
+  assert.deepEqual(yardWavePlan(1), { drones: 2, enforcers: 0, rushers: 0 });
+  assert.deepEqual(yardWavePlan(2), { drones: 3, enforcers: 1, rushers: 0 });
+  assert.deepEqual(yardWavePlan(3), { drones: 4, enforcers: 1, rushers: 1 });
+  assert.deepEqual(yardWavePlan(4), { drones: 4, enforcers: 2, rushers: 1 });
+  assert.deepEqual(yardWavePlan(5), { drones: 4, enforcers: 2, rushers: 2 });
+  assert.deepEqual(yardWavePlan(9), { drones: 4, enforcers: 2, rushers: 2 });
+});
+
+test("the yard is a wide roof with trenches 1.5 m down and a booth", () => {
+  assert.equal(YARD_BOUNDS.maxX - YARD_BOUNDS.minX, 40);
+  assert.equal(YARD_BOUNDS.maxZ - YARD_BOUNDS.minZ, 30);
+  assert.equal(YARD_DECK_Y - YARD_TRENCH_Y, 1.5);
+  assert.ok(YARD_BOOTH_Y > YARD_DECK_Y + 2);
+  assert.equal(YARD_PROPS.filter((prop) => prop.kind === "tank").length, 4);
+  assert.equal(YARD_PROPS.filter((prop) => prop.kind === "container").length, 2);
+  const hull = createYardHull();
+  assert.equal(capsuleClear(YARD_SPAWN, hull), true);
+  for (const spawn of YARD_SPAWNS) {
+    assert.equal(capsuleClear(spawn, hull), true, `spawn blocked ${spawn.x} ${spawn.z}`);
+    const cover = yardCoverNear(spawn.x, spawn.z, 6);
+    assert.ok(cover, `spawn ${spawn.x},${spawn.z} has no cover within 6 m`);
+    assert.ok(distanceToYardPath(cover.x, cover.z) <= 6, `${cover.id} is off the player path`);
+  }
+  for (const seed of YARD_WISP_SEEDS) {
+    const cover = yardCoverNear(seed.x, seed.z, 6);
+    assert.ok(cover, `drone seed ${seed.x},${seed.z} has no cover within 6 m`);
+    assert.ok(distanceToYardPath(cover.x, cover.z) <= 6, `${cover.id} is off the player path`);
+  }
+});
+
+test("a ramp reaches the booth and a trench, and the jump pad lands on the booth", () => {
+  const climb = { forward: 1, strafe: 0, jump: false, yawDeg: 0 };
+  let state = createMoveState({ x: 0, y: YARD_DECK_Y, z: -7.4 });
+  for (let i = 0; i < Math.round(2.4 / SIM_DT); i += 1) state = stepYard(state, climb, SIM_DT);
+  assert.ok(state.position.y > 4.2, `booth ramp ended at y ${state.position.y}`);
+  assert.ok(state.position.z < -11.5, `booth ramp ended at z ${state.position.z}`);
+
+  const up = { forward: 1, strafe: 0, jump: false, yawDeg: 0 };
+  state = createMoveState({ x: -8.2, y: 0.15, z: 10.2 });
+  let climbed = false;
+  for (let i = 0; i < Math.round(3 / SIM_DT); i += 1) {
+    state = stepYard(state, up, SIM_DT);
+    if (state.position.y > 1.3 && state.position.z > 4) {
+      climbed = true;
+      break;
+    }
+  }
+  assert.equal(climbed, true, `trench exit ended at y ${state.position.y} z ${state.position.z}`);
+
+  const pad = YARD_JUMP_PADS[0];
+  state = createMoveState({ x: pad.x, y: YARD_DECK_Y, z: pad.z });
+  let launches = 0;
+  let landed = null;
+  for (let i = 0; i < Math.round(3 / SIM_DT); i += 1) {
+    state = stepYard(state, STILL, SIM_DT, () => {
+      launches += 1;
+    });
+    if (!landed && i > 5 && state.grounded && state.position.y >= YARD_BOOTH_Y - 0.2) {
+      landed = { ...state.position };
+      break;
+    }
+  }
+  assert.equal(launches, 1, `launches ${launches}`);
+  assert.ok(landed, "jump pad did not land on the booth");
+  assert.ok(Math.abs(landed.x) < 1.2, `landed x ${landed.x}`);
+  assert.ok(landed.z < -12 && landed.z > -14.2, `landed z ${landed.z}`);
+});
+
+test("the yard nav connects the deck, the trenches, and the booth ramp", () => {
+  const hull = createYardHull();
+  const nav = createYardNav(hull);
+  const start = nearestYardNode(nav, YARD_SPAWN.x, YARD_SPAWN.z, YARD_SPAWN.y);
+  const trench = nearestYardNode(nav, -8, 9.7, YARD_TRENCH_Y);
+  const north = nearestYardNode(nav, 8, -7, YARD_TRENCH_Y);
+  const ramp = nearestYardNode(nav, 0, -10, 3);
+  const booth = nearestYardNode(nav, 0, -13.2, YARD_BOOTH_Y);
+  assert.equal(nav.nodes[trench].y < 0.4, true, `trench node y ${nav.nodes[trench].y}`);
+  assert.equal(nav.nodes[booth].y > 4, true, `booth node y ${nav.nodes[booth].y}`);
+  assert.equal(yardNavReaches(nav, start, trench), true, "spawn cannot reach the south trench");
+  assert.equal(yardNavReaches(nav, start, north), true, "spawn cannot reach the north trench");
+  assert.equal(yardNavReaches(nav, start, ramp), true, "spawn cannot reach the booth ramp");
+  assert.equal(yardNavReaches(nav, start, booth), true, "spawn cannot reach the booth");
+  assert.equal(capsuleClear({ x: nav.nodes[ramp].x, y: nav.nodes[ramp].y, z: nav.nodes[ramp].z }, hull), true);
+});
+
+test("the yard view stays under the triangle cap and keeps amber off the skyline", () => {
+  const view = buildYardView();
+  assert.ok(view.triangles > 0 && view.triangles <= 3655, `triangles ${view.triangles}`);
+  assert.equal(view.meshes.length <= 8, true, `meshes ${view.meshes.length}`);
+  const teal = view.meshes.find((mesh) => mesh.name === "yard-teal");
+  const amber = view.meshes.find((mesh) => mesh.name === "yard-amber");
+  assert.equal(teal.material.color.getHex(), YARD_TEAL);
+  assert.equal(amber.material.color.getHex(), YARD_AMBER);
+  assert.equal(view.meshes.some((mesh) => mesh.name.includes("magenta") || mesh.name.includes("cyan")), false);
+});
+
+test("an idle wave 1 in the yard lands within 2 s of the atrium", () => {
+  const atrium = idleDeath(false);
+  const yard = idleDeath(true);
+  const gap = Math.abs(yard - atrium);
+  console.log(`idle wave 1 atrium ${atrium.toFixed(2)} s, yard ${yard.toFixed(2)} s, gap ${gap.toFixed(2)} s`);
+  assert.ok(gap <= 2, `idle gap ${gap.toFixed(2)} s (atrium ${atrium.toFixed(2)}, yard ${yard.toFixed(2)})`);
+});
+
+test("a short yard patrol crosses the deck, trenches, and booth without a stuck chaser", () => {
+  const result = patrolYard(140);
+  assert.equal(result.stuck, null, result.stuck ?? "");
+  assert.ok(result.loops >= 1, `route did not finish in 140 s (${result.loops} loops)`);
+});
+
+function idleDeath(yard) {
+  const player = createPlayerState();
+  const hull = yard ? createYardHull() : createAtriumHull();
+  const origin = yard ? YARD_SPAWN : ATRIUM_SPAWN;
+  const fight = createFight({
+    hull,
+    player,
+    hitboxes: createHitboxWorld(),
+    origin,
+    ...(yard
+      ? {
+          bounds: YARD_BOUNDS,
+          spawns: YARD_SPAWNS,
+          blocked: () => false,
+          forbidCenter: false,
+          compose: yardWavePlan,
+          canisterPlacements: [],
+          parapetY: YARD_PARAPET_TOP,
+          openingGrace: YARD_OPENING_GRACE,
+          wispSeeds: YARD_WISP_SEEDS,
+          wispCovers: YARD_PROPS.map((prop) => ({ x: prop.x, z: prop.z })),
+        }
+      : {}),
+  });
+  const feet = { x: origin.x, y: origin.y, z: origin.z };
+  let t = 0;
+  while (player.get().hp > 0 && t < 40) {
+    fight.update(SIM_DT, feet);
+    t += SIM_DT;
+  }
+  return t;
+}

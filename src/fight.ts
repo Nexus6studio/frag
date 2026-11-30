@@ -1,15 +1,17 @@
 // One wave clock for drones, enforcers, and rushers. The gap starts only when
 // every pool is empty, and the next spawn refills all of them from one plan.
 
-import { createCanisterSim, type BlastTarget, type CanisterSim } from "./canister.ts";
+import type { ArenaBounds } from "./bounds.ts";
+import { createCanisterSim, type BlastTarget, type CanisterPlacement, type CanisterSim } from "./canister.ts";
 import type { CueListener } from "./cues.ts";
 import { CAPSULE_HEIGHT, type Hull, type Vec3 } from "./move.ts";
 import type { HitboxWorld } from "./hitbox.ts";
 import type { PlayerStore } from "./player/state.ts";
 import { createEnforcerSim, type EnforcerSim } from "./enforcer.ts";
+import type { AtriumNav } from "./atrium-nav.ts";
 import { createRusherSim, type RusherSim } from "./rusher.ts";
 import { createWispSim, type WispSim, type WispSnapshot } from "./wisp.ts";
-import { createWaveDirector, type WaveDirector } from "./waves.ts";
+import { createWaveDirector, type WaveDirector, type WavePlan } from "./waves.ts";
 
 export interface Fight {
   readonly wisps: WispSim;
@@ -21,6 +23,8 @@ export interface Fight {
   /** Age enemy hit flashes without stepping the fight. */
   tickFlash(dt: number): void;
   killAll(): void;
+  /** Drop blood on one living rusher, or an enforcer if no rusher is up. The roster stays. */
+  spillGore(): boolean;
   snapshot(): WispSnapshot & {
     enforcerAlive: number;
     enforcerShots: number;
@@ -29,7 +33,17 @@ export interface Fight {
     enforcerUnits: { x: number; y: number; z: number; alive: boolean; hp: number }[];
     rusherAlive: number;
     rusherLunges: number;
+    /** Live blood spray, gibs, and decals from enforcers and rushers. */
+    gore: number;
+    /** Armed canisters. The yard's empty placement list stays at zero. */
+    canisters: number;
   };
+}
+
+function liveParts(parts: readonly { alive: boolean }[]): number {
+  let count = 0;
+  for (let i = 0; i < parts.length; i += 1) if (parts[i]!.alive) count += 1;
+  return count;
 }
 
 function blastList(wisps: WispSim, enforcers: EnforcerSim, rushers: RusherSim): BlastTarget[] {
@@ -86,12 +100,28 @@ export function createFight(options: {
   origin?: Vec3;
   enforcersEnabled?: boolean;
   onEvent?: CueListener;
+  /** Omitted keeps the atrium volume, nav, spawns, and wave table. */
+  bounds?: ArenaBounds;
+  nav?: AtriumNav;
+  spawns?: readonly Vec3[];
+  blocked?: (x: number, z: number) => boolean;
+  forbidCenter?: boolean;
+  compose?: (wave: number) => WavePlan;
+  canisterPlacements?: readonly CanisterPlacement[];
+  parapetY?: number;
+  openingGrace?: number;
+  wispSeeds?: readonly { x: number; z: number }[];
+  wispCovers?: readonly { x: number; z: number }[];
 }): Fight {
-  const director = createWaveDirector({ enforcersEnabled: options.enforcersEnabled });
+  const director = createWaveDirector({
+    enforcersEnabled: options.enforcersEnabled,
+    compose: options.compose,
+  });
   let blastTargets: () => readonly BlastTarget[] = () => [];
   const canisters = createCanisterSim({
     hitboxes: options.hitboxes,
     player: options.player,
+    placements: options.canisterPlacements,
     onEvent: options.onEvent,
     targets: () => blastTargets(),
   });
@@ -103,6 +133,11 @@ export function createFight(options: {
     director,
     onCleared: () => poke(),
     onEvent: options.onEvent,
+    bounds: options.bounds,
+    nav: options.nav,
+    spawns: options.spawns,
+    blocked: options.blocked,
+    forbidCenter: options.forbidCenter,
   });
   const rushers = createRusherSim({
     hull: options.hull,
@@ -111,6 +146,11 @@ export function createFight(options: {
     director,
     onCleared: () => poke(),
     onEvent: options.onEvent,
+    bounds: options.bounds,
+    nav: options.nav,
+    spawns: options.spawns,
+    blocked: options.blocked,
+    forbidCenter: options.forbidCenter,
   });
   const wisps = createWispSim({
     hull: options.hull,
@@ -118,6 +158,11 @@ export function createFight(options: {
     hitboxes: options.hitboxes,
     origin: options.origin,
     director,
+    bounds: options.bounds,
+    parapetY: options.parapetY,
+    openingGrace: options.openingGrace,
+    seeds: options.wispSeeds,
+    covers: options.wispCovers,
     alliesAlive: () => enforcers.aliveCount() + rushers.aliveCount(),
     onWaveSpawn: (plan, feet) => {
       enforcers.spawnCount(plan.enforcers, feet);
@@ -163,6 +208,9 @@ export function createFight(options: {
       rushers.killAlive();
       wisps.killAlive();
     },
+    spillGore(): boolean {
+      return rushers.spillBlood() || enforcers.spillBlood();
+    },
     snapshot() {
       const drones = wisps.snapshot();
       const hounds = enforcers.snapshot();
@@ -176,6 +224,14 @@ export function createFight(options: {
         enforcerUnits: hounds.units,
         rusherAlive: flankers.alive,
         rusherLunges: flankers.lunges,
+        gore:
+          liveParts(enforcers.spray) +
+          liveParts(enforcers.gibs) +
+          liveParts(enforcers.decals) +
+          liveParts(rushers.spray) +
+          liveParts(rushers.gibs) +
+          liveParts(rushers.decals),
+        canisters: canisters.armedCount(),
       };
     },
   };

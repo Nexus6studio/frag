@@ -13,6 +13,7 @@
 // spray with gibs and surface decals. The hound is a fictional unit. The
 // player, the pads, and the props do not gib.
 
+import { ATRIUM_BOUNDS, feetInside, leftArena, type ArenaBounds } from "./bounds.ts";
 import {
   clearNavMemory,
   createAtriumNav,
@@ -142,6 +143,8 @@ export interface EnforcerSim {
   update(dt: number, feet: Vec3): void;
   aliveCount(): number;
   hurt(index: number, amount: number): void;
+  /** Drop blood at one living enforcer. The unit stays up so a draw sample can include both. */
+  spillBlood(): boolean;
   /** Age the hit flash. Safe to call when the rest of the sim is paused. */
   tickFlash(dt: number): void;
   killAlive(): void;
@@ -163,6 +166,13 @@ export interface EnforcerOptions {
   grace?: number;
   /** Shots, hits, and kills. The view plays these. The sim does not. */
   onEvent?: CueListener;
+  /** Omitted keeps the atrium square, graph, and spawn list. */
+  bounds?: ArenaBounds;
+  nav?: AtriumNav;
+  spawns?: readonly NavNode[];
+  blocked?: (x: number, z: number) => boolean;
+  /** False on a map with no sunken well. The atrium default refuses the well. */
+  forbidCenter?: boolean;
 }
 
 interface Unit extends EnforcerUnit {
@@ -221,7 +231,11 @@ export function createEnforcerSim(options: EnforcerOptions): EnforcerSim {
   const hitboxes = options.hitboxes ?? playerHitboxes;
   const director = options.director;
   const graceTime = options.grace ?? ENFORCER_GRACE;
-  const nav = createAtriumNav();
+  const nav = options.nav ?? createAtriumNav();
+  const bounds = options.bounds ?? ATRIUM_BOUNDS;
+  const spawns = options.spawns ?? SPAWNS;
+  const blocked = options.blocked ?? inJumpSlot;
+  const forbidCenter = options.forbidCenter !== false;
 
   const units: Unit[] = [];
   for (let i = 0; i < ENFORCER_CAP; i += 1) {
@@ -229,7 +243,7 @@ export function createEnforcerSim(options: EnforcerOptions): EnforcerSim {
   }
   const sparks = makeSparks(ENFORCER_SPARK_CAP);
   const flashes = makeFlashes(ENFORCER_FLASH_CAP);
-  const gore = createBloodGore();
+  const gore = createBloodGore(bounds);
   const shotTimes = new Float64Array(SHOT_RECORD);
   let time = 0;
   let shots = 0;
@@ -271,7 +285,7 @@ export function createEnforcerSim(options: EnforcerOptions): EnforcerSim {
 
   function spawnCount(count: number, feet: Vec3): void {
     const wanted = Math.max(0, Math.min(ENFORCER_CAP, Math.floor(count)));
-    const points = planSpawns(feet, hull, wanted);
+    const points = planSpawns(feet, hull, wanted, spawns, bounds, forbidCenter);
     for (let i = 0; i < units.length; i += 1) deactivate(units[i]!);
     for (let i = 0; i < sparks.length; i += 1) sparks[i]!.alive = false;
     for (let i = 0; i < flashes.length; i += 1) flashes[i]!.alive = false;
@@ -313,10 +327,10 @@ export function createEnforcerSim(options: EnforcerOptions): EnforcerSim {
         }
       }
       remember(unit, feet, hull);
-      const intent = steerUnit(unit, hull, nav);
+      const intent = steerUnit(unit, hull, nav, blocked);
       const next = stepMovement(unit.body, intent, dt, hull);
       // The shelf is the player's drop. Refuse a step that would put the hound on it.
-      if (inJumpSlot(next.position.x, next.position.z) && !inJumpSlot(unit.body.position.x, unit.body.position.z)) {
+      if (blocked(next.position.x, next.position.z) && !blocked(unit.body.position.x, unit.body.position.z)) {
         next.position.x = unit.body.position.x;
         next.position.y = unit.body.position.y;
         next.position.z = unit.body.position.z;
@@ -334,7 +348,7 @@ export function createEnforcerSim(options: EnforcerOptions): EnforcerSim {
         }
       }
     }
-    stepSparks(sparks, dt);
+    stepSparks(sparks, dt, bounds);
     stepFlashes(flashes, dt);
     gore.step(dt);
   }
@@ -450,6 +464,15 @@ export function createEnforcerSim(options: EnforcerOptions): EnforcerSim {
       if (!unit) return;
       applyHit(unit, amount);
     },
+    spillBlood(): boolean {
+      for (let i = 0; i < units.length; i += 1) {
+        const unit = units[i]!;
+        if (!unit.alive) continue;
+        gore.burst(unit.position, hull);
+        return true;
+      }
+      return false;
+    },
     tickFlash(dt: number): void {
       if (!(dt > 0)) return;
       for (let i = 0; i < units.length; i += 1) {
@@ -483,10 +506,11 @@ function steerUnit(
   unit: Unit,
   hull: Hull,
   nav: AtriumNav,
+  blocked: (x: number, z: number) => boolean,
 ): { forward: number; strafe: number; jump: false; yawDeg: number; wishSpeed: number } {
   const goal = unit.lastSeen;
   const pos = unit.position;
-  const aim = navWaypoint(pos, goal, unit, hull, nav);
+  const aim = navWaypoint(pos, goal, unit, hull, nav, blocked);
   const clear = aim.direct;
   steer.x = aim.x;
   steer.z = aim.z;
@@ -619,12 +643,19 @@ const SPAWNS: readonly NavNode[] = [
   { x: -8.9, z: -14.5, y: CATWALK_Y },
 ];
 
-function planSpawns(feet: Vec3, hull: Hull, count: number): Vec3[] {
+function planSpawns(
+  feet: Vec3,
+  hull: Hull,
+  count: number,
+  spawns: readonly NavNode[] = SPAWNS,
+  bounds: ArenaBounds = ATRIUM_BOUNDS,
+  forbidCenter = true,
+): Vec3[] {
   if (count === 0) return [];
   const ranked: { x: number; y: number; z: number; d: number; i: number }[] = [];
-  for (let i = 0; i < SPAWNS.length; i += 1) {
-    const seed = SPAWNS[i]!;
-    const point = legalSpawn(seed.x, seed.z, seed.y, feet, hull);
+  for (let i = 0; i < spawns.length; i += 1) {
+    const seed = spawns[i]!;
+    const point = legalSpawn(seed.x, seed.z, seed.y, feet, hull, bounds, forbidCenter);
     if (!point) continue;
     ranked.push({
       x: point.x,
@@ -650,13 +681,23 @@ function planSpawns(feet: Vec3, hull: Hull, count: number): Vec3[] {
   throw new Error(`UNIT-7 could not find ${count} clear spawns`);
 }
 
-function legalSpawn(x: number, z: number, y: number, feet: Vec3, hull: Hull): Vec3 | null {
-  if (Math.abs(x) > MAP_HALF - 1 || Math.abs(z) > MAP_HALF - 1) return null;
-  if (Math.abs(x) < WELL_HALF + 0.3 && Math.abs(z) < WELL_HALF + 0.3) return null;
+function legalSpawn(
+  x: number,
+  z: number,
+  y: number,
+  feet: Vec3,
+  hull: Hull,
+  bounds: ArenaBounds = ATRIUM_BOUNDS,
+  forbidCenter = true,
+): Vec3 | null {
+  if (x < bounds.minX + 1 || x > bounds.maxX - 1 || z < bounds.minZ + 1 || z > bounds.maxZ - 1) return null;
+  if (forbidCenter && Math.abs(x) < WELL_HALF + 0.3 && Math.abs(z) < WELL_HALF + 0.3) return null;
   const floor = navFloorY(x, y + 1.6, z, hull);
   if (Math.abs(floor - y) > 0.35) return null;
   const point = { x, y: floor, z };
-  if (!enforcerInsideVolume(point)) return null;
+  if (forbidCenter) {
+    if (!enforcerInsideVolume(point)) return null;
+  } else if (!feetInside(point, bounds)) return null;
   if (!capsuleClear(point, hull)) return null;
   const apart = Math.hypot(point.x - feet.x, point.y - feet.y, point.z - feet.z);
   if (apart < ENFORCER_SEPARATION) return null;
@@ -812,7 +853,7 @@ function stepFlashes(pool: EnforcerFlash[], dt: number): void {
   }
 }
 
-function stepSparks(pool: EnforcerSpark[], dt: number): void {
+function stepSparks(pool: EnforcerSpark[], dt: number, bounds: ArenaBounds = ATRIUM_BOUNDS): void {
   for (let i = 0; i < pool.length; i += 1) {
     const slot = pool[i]!;
     if (!slot.alive) continue;
@@ -821,7 +862,7 @@ function stepSparks(pool: EnforcerSpark[], dt: number): void {
     slot.y += slot.vy * dt;
     slot.z += slot.vz * dt;
     slot.age += dt;
-    if (slot.age >= slot.life || slot.y < -1 || Math.abs(slot.x) > MAP_HALF || Math.abs(slot.z) > MAP_HALF) {
+    if (slot.age >= slot.life || leftArena(slot.x, slot.y, slot.z, bounds)) {
       slot.alive = false;
     }
   }

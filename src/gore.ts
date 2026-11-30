@@ -8,7 +8,7 @@
 // Every slot is allocated once. A full pool reuses the next ring index.
 // Nothing here creates a mesh, a geometry, or a texture.
 
-import { CEILING_Y, KILL_Y, MAP_HALF } from "./atrium.ts";
+import { ATRIUM_BOUNDS, leftArena, type ArenaBounds } from "./bounds.ts";
 import type { Hull, Vec3 } from "./move.ts";
 import { traceRay, type TraceHit } from "./trace.ts";
 
@@ -102,7 +102,7 @@ const scratch: TraceHit = {
 const rayFrom: Vec3 = { x: 0, y: 0, z: 0 };
 const rayDir: Vec3 = { x: 0, y: -1, z: 0 };
 
-export function createBloodGore(): BloodGore {
+export function createBloodGore(bounds: ArenaBounds = ATRIUM_BOUNDS): BloodGore {
   const spray = makeParts(GORE_SPRAY_CAP);
   const gibs = makeParts(GORE_GIB_CAP);
   const decals = makeDecals(GORE_DECAL_CAP);
@@ -163,8 +163,8 @@ export function createBloodGore(): BloodGore {
 
   function step(dt: number): void {
     if (!Number.isFinite(dt) || dt <= 0) return;
-    stepParts(spray, dt, 4);
-    stepParts(gibs, dt, 9);
+    stepParts(spray, dt, 4, bounds);
+    stepParts(gibs, dt, 9, bounds);
     for (let i = 0; i < decals.length; i += 1) {
       const slot = decals[i]!;
       if (!slot.alive) continue;
@@ -236,7 +236,7 @@ function take<T extends { alive: boolean }>(pool: readonly T[], cursor: { i: num
   return slot;
 }
 
-function stepParts(pool: readonly GorePart[], dt: number, gravity: number): void {
+function stepParts(pool: readonly GorePart[], dt: number, gravity: number, bounds: ArenaBounds): void {
   for (let i = 0; i < pool.length; i += 1) {
     const slot = pool[i]!;
     if (!slot.alive) continue;
@@ -245,13 +245,7 @@ function stepParts(pool: readonly GorePart[], dt: number, gravity: number): void
     slot.y += slot.vy * dt;
     slot.z += slot.vz * dt;
     slot.age += dt;
-    if (
-      slot.age >= slot.life ||
-      slot.y < KILL_Y ||
-      slot.y > CEILING_Y ||
-      Math.abs(slot.x) > MAP_HALF ||
-      Math.abs(slot.z) > MAP_HALF
-    ) {
+    if (slot.age >= slot.life || leftArena(slot.x, slot.y, slot.z, bounds)) {
       slot.alive = false;
     }
   }

@@ -15,6 +15,22 @@ import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { ATRIUM_JUMP_PADS, ATRIUM_PADS, ATRIUM_RAMPS, ATRIUM_SPAWN, createAtriumHull, createAtriumMover, needsRespawn } from "./atrium.ts";
+import { levelId } from "./level.ts";
+import { createYardNav } from "./yard-nav.ts";
+import { addYard } from "./yard-view.ts";
+import { YARD_OPENING_GRACE, yardWavePlan } from "./yard-waves.ts";
+import {
+  YARD_BOUNDS,
+  YARD_PADS,
+  YARD_PARAPET_TOP,
+  YARD_PROPS,
+  YARD_SPAWN,
+  YARD_SPAWNS,
+  YARD_WISP_SEEDS,
+  createYardHull,
+  createYardMover,
+  yardNeedsRespawn,
+} from "./yard.ts";
 import { CANISTER_HP, canisterViewStand } from "./canister.ts";
 import { mountCanisterView } from "./canister-view.ts";
 import { createAudio } from "./audio.ts";
@@ -143,16 +159,21 @@ player.subscribe((state) => {
 });
 audio.setHp(heardHp);
 
-const hull = createAtriumHull();
+const yardMode = levelId(window.location.search) === "yard";
+const spawn = yardMode ? YARD_SPAWN : ATRIUM_SPAWN;
+const levelPads = yardMode ? YARD_PADS : ATRIUM_PADS;
+const hull = yardMode ? createYardHull() : createAtriumHull();
 const hearLaunch = (): void => {
   hear({ type: "jump-pad" });
 };
-let mover = createAtriumMover(createMoveState(ATRIUM_SPAWN), hearLaunch);
+const makeMover = (state: ReturnType<typeof createMoveState>) =>
+  yardMode ? createYardMover(state, hearLaunch) : createAtriumMover(state, hearLaunch);
+let mover = makeMover(createMoveState(spawn));
 
 const scene = new Scene();
 scene.background = new Color(ATRIUM_CLEAR);
 scene.fog = new FogExp2(ATRIUM_FOG, ATRIUM_FOG_DENSITY);
-const atrium = addAtrium(scene);
+const atrium = yardMode ? addYard(scene) : addAtrium(scene);
 scene.add(new HemisphereLight(0x8ea4bc, 0x1a120c, 0.55));
 const sheen = new DirectionalLight(0xd5e4f2, 0.85);
 sheen.position.set(-6, 14, 8);
@@ -160,9 +181,9 @@ sheen.castShadow = false;
 scene.add(sheen);
 
 const camera = new PerspectiveCamera(50, 1, CAMERA_NEAR, 80);
-camera.position.set(ATRIUM_SPAWN.x, ATRIUM_SPAWN.y + EYE_HEIGHT, ATRIUM_SPAWN.z);
+camera.position.set(spawn.x, spawn.y + EYE_HEIGHT, spawn.z);
 camera.rotation.order = "YXZ";
-camera.lookAt(ATRIUM_SPAWN.x, ATRIUM_SPAWN.y + EYE_HEIGHT, ATRIUM_SPAWN.z - 1);
+camera.lookAt(spawn.x, spawn.y + EYE_HEIGHT, spawn.z - 1);
 const look = createLook(camera, {
   sensitivity: settings.sensitivity,
   horizontalFov: settings.fov,
@@ -171,20 +192,41 @@ const look = createLook(camera, {
 subscribePlayerHurt((source) => {
   feedback.noteDamage(look.yaw, camera.position, source);
 });
-const quill = createQuill({ hull, player, onEvent: hear });
-const pickups = createPickupSim(quill, ATRIUM_PADS, hear);
+const quill = createQuill({ hull, player, onEvent: hear, bounds: yardMode ? YARD_BOUNDS : undefined });
+const pickups = createPickupSim(quill, levelPads, hear);
 const debugTarget = import.meta.env.DEV
   ? {
       center: {
-        x: ATRIUM_SPAWN.x,
-        y: ATRIUM_SPAWN.y + EYE_HEIGHT,
-        z: ATRIUM_SPAWN.z - 10,
+        x: spawn.x,
+        y: spawn.y + EYE_HEIGHT,
+        z: spawn.z - 10,
       },
       radius: 0.35,
     }
   : null;
 const quillView = mountQuillView(scene, camera, quill, debugTarget);
-const fight = createFight({ hull, player, hitboxes: playerHitboxes, origin: ATRIUM_SPAWN, onEvent: hear });
+const fight = createFight({
+  hull,
+  player,
+  hitboxes: playerHitboxes,
+  origin: spawn,
+  onEvent: hear,
+  ...(yardMode
+    ? {
+        bounds: YARD_BOUNDS,
+        nav: createYardNav(hull),
+        spawns: YARD_SPAWNS,
+        blocked: () => false,
+        forbidCenter: false,
+        compose: yardWavePlan,
+        canisterPlacements: [],
+        parapetY: YARD_PARAPET_TOP,
+        openingGrace: YARD_OPENING_GRACE,
+        wispSeeds: YARD_WISP_SEEDS,
+        wispCovers: YARD_PROPS.map((prop) => ({ x: prop.x, z: prop.z })),
+      }
+    : {}),
+});
 const wisps = fight.wisps;
 const enforcers = fight.enforcers;
 const rushers = fight.rushers;
@@ -216,10 +258,10 @@ function restartRun(): void {
     quill,
     pickups,
     wisps,
-    origin: ATRIUM_SPAWN,
+    origin: spawn,
   });
-  mover = createAtriumMover(createMoveState(ATRIUM_SPAWN), hearLaunch);
-  camera.position.set(ATRIUM_SPAWN.x, ATRIUM_SPAWN.y + EYE_HEIGHT, ATRIUM_SPAWN.z);
+  mover = makeMover(createMoveState(spawn));
+  camera.position.set(spawn.x, spawn.y + EYE_HEIGHT, spawn.z);
   look.reset();
   input.clearLook();
   shell.holdLock();
@@ -317,6 +359,9 @@ if (import.meta.env.DEV) {
     killAlive(): void {
       fight.killAll();
     },
+    spillGore(): boolean {
+      return fight.spillGore();
+    },
     snapshot() {
       return fight.snapshot();
     },
@@ -325,7 +370,7 @@ if (import.meta.env.DEV) {
       look.reset();
       // The capture runs on the live dev page, which may be mid-arena after
       // wave 4. Park on the south concourse so the lunge is in the open view.
-      mover = createAtriumMover(createMoveState(ATRIUM_SPAWN), hearLaunch);
+      mover = makeMover(createMoveState(spawn));
     },
     poseLunge(): void {
       const yawRad = (look.yaw * Math.PI) / 180;
@@ -374,6 +419,7 @@ if (import.meta.env.DEV) {
       rushers.clearShowcase();
     },
     poseCanister(): void {
+      if (yardMode) return;
       if (player.get().hp <= 0) player.set({ hp: 100 });
       look.reset();
       fight.killAll();
@@ -441,8 +487,8 @@ if (import.meta.env.DEV) {
     const distance = typeof ahead === "number" && Number.isFinite(ahead) && ahead > 0 ? ahead : 1.45;
     if (distance < 6) return distance;
     mover.state.position.x = -8;
-    mover.state.position.y = ATRIUM_SPAWN.y;
-    mover.state.position.z = ATRIUM_SPAWN.z;
+    mover.state.position.y = spawn.y;
+    mover.state.position.z = spawn.z;
     mover.state.velocity.x = 0;
     mover.state.velocity.y = 0;
     mover.state.velocity.z = 0;
@@ -494,6 +540,20 @@ renderer.domElement.addEventListener("webglcontextrestored", () => {
 document.querySelector("#context-lost-reload")?.addEventListener("click", () => {
   window.location.reload();
 });
+
+function applyViewProbe(): void {
+  const host = window as Window & { __fragViewProbe?: unknown };
+  const probe = host.__fragViewProbe;
+  if (!probe || typeof probe !== "object") return;
+  host.__fragViewProbe = undefined;
+  const rec = probe as { x?: unknown; y?: unknown; z?: unknown; yaw?: unknown };
+  if (typeof rec.x !== "number" || typeof rec.y !== "number" || typeof rec.z !== "number" || typeof rec.yaw !== "number") {
+    return;
+  }
+  if (!Number.isFinite(rec.x) || !Number.isFinite(rec.y) || !Number.isFinite(rec.z) || !Number.isFinite(rec.yaw)) return;
+  mover = makeMover(createMoveState({ x: rec.x, y: rec.y, z: rec.z }));
+  look.setYaw(rec.yaw);
+}
 
 let lastTime = 0;
 let lastSimDt = 0;
@@ -599,11 +659,11 @@ function frame(time: number): void {
     if (controls.pressed.sensDown) look.nudgeSensitivity(-1);
     const intent = intentFromInput(controls, look.yaw);
     if (!frozen) {
-      const probe = consumePadProbe();
-      if (probe) mover = createAtriumMover(createMoveState(probe), hearLaunch);
+      const probe = yardMode ? null : consumePadProbe();
+      if (probe) mover = makeMover(createMoveState(probe));
       mover.advance(simDt, intent);
-      if (needsRespawn(mover.state.position)) {
-        mover = createAtriumMover(createMoveState(ATRIUM_SPAWN), hearLaunch);
+      if (yardMode ? yardNeedsRespawn(mover.state.position) : needsRespawn(mover.state.position)) {
+        mover = makeMover(createMoveState(spawn));
       }
       pickups.step(simDt, mover.state.position, player);
     }
@@ -617,6 +677,7 @@ function frame(time: number): void {
   syncPadViews(atrium.pads, pickups.pads);
   camera.position.set(body.position.x, body.position.y + EYE_HEIGHT, body.position.z);
   if (playing && living) {
+    applyViewProbe();
     if (!frozen) {
       aimDirection(look.yaw, look.pitch, aim);
       muzzleOrigin(camera.position, aim, muzzle);

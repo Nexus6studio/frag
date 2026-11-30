@@ -25,6 +25,8 @@ import {
   settleSimVerdict,
   steadyDrawWindowSeconds,
 } from "./smoke-fire.ts";
+import { YARD_VIEWS } from "../src/yard.ts";
+import { yardWavePlan } from "../src/yard-waves.ts";
 
 const root = path.resolve(import.meta.dirname, "..");
 const host = "127.0.0.1";
@@ -2344,6 +2346,7 @@ async function runDevSmoke(browser, errors) {
     if (dev.exitCode == null && !dev.killed) dev.kill("SIGTERM");
   };
   const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+  let devReady = false;
   if (process.env.FRAG_SLOW_FRAMES === "1") await installSlowFrames(page);
   // The lunge capture reads this same page. The flag has to be set before the
   // context exists. The production checkpoint page does not set it.
@@ -2358,6 +2361,7 @@ async function runDevSmoke(browser, errors) {
       errors.push(`dev unexpected network request: ${url}`);
     });
     await waitForPort(20_000, devPort, devOrigin);
+    devReady = true;
     await page.goto(`${devOrigin}/`, { waitUntil: "load", timeout: 30_000 });
     try {
       // The first dev request compiles three.js. A cold runner needs longer than the static preview.
@@ -2737,6 +2741,14 @@ async function runDevSmoke(browser, errors) {
     errors.push(`dev smoke failed: ${message}`);
     if (devLog.trim()) errors.push(devLog.trim().slice(-500));
   } finally {
+    if (devReady) {
+      try {
+        await measureYardFight(browser, errors);
+      } catch (error) {
+        const message = error instanceof Error ? error.message.split("\n")[0] : String(error);
+        errors.push(`yard fight peak failed: ${message}`);
+      }
+    }
     await page.close();
     stopDev();
     if (dev.exitCode == null) {
@@ -3887,6 +3899,386 @@ async function reviveForDrawCheckpoint(page, errors) {
   }
 }
 
+async function readYardDraw(page) {
+  const frames = await page.evaluate((limit) => {
+    const canvas = document.querySelector("canvas");
+    if (!(canvas instanceof HTMLCanvasElement) || canvas.fragStats == null || canvas.fragSim == null) {
+      return Promise.resolve({ error: "fragStats missing" });
+    }
+    return new Promise((resolve) => {
+      const startSim = canvas.fragSim.sim;
+      const startWall = performance.now();
+      let lastSim = startSim;
+      let lastMove = startWall;
+      const samples = [];
+      const step = () => {
+        const stats = canvas.fragStats;
+        const drones = canvas.fragDrones;
+        const sim = canvas.fragSim?.sim;
+        const hp = Number(document.querySelector("#hud-hp")?.textContent ?? "NaN");
+        samples.push({
+          calls: stats?.calls ?? 0,
+          triangles: stats?.triangles ?? 0,
+          lines: stats?.lines ?? 0,
+          points: stats?.points ?? 0,
+          bolts: typeof drones?.bolts === "number" ? drones.bolts : -1,
+          hp,
+          sim,
+        });
+        const elapsed = typeof sim === "number" ? sim - startSim : 0;
+        if (typeof sim === "number" && sim > lastSim) {
+          lastSim = sim;
+          lastMove = performance.now();
+        }
+        const stalled = performance.now() - lastMove > 15_000;
+        const ceiling = performance.now() - startWall > 180_000;
+        if (hp > 0 && elapsed < limit && !stalled && !ceiling) requestAnimationFrame(step);
+        else resolve(samples);
+      };
+      requestAnimationFrame(step);
+    });
+  }, steadyDrawWindowSeconds());
+  if (frames?.error) return frames;
+  if (!Array.isArray(frames) || frames.length === 0) return { error: "yard draw checkpoint took no frames" };
+  let quiet = null;
+  let peakCalls = 0;
+  let peakTriangles = 0;
+  for (const frame of frames) {
+    quiet = quieterDraw(quiet, frame);
+    if (frame.hp > 0) {
+      if (frame.calls > peakCalls) peakCalls = frame.calls;
+      if (frame.triangles > peakTriangles) peakTriangles = frame.triangles;
+    }
+  }
+  if (!quiet) {
+    const last = frames[frames.length - 1];
+    return {
+      error: `no steady yard wave-1 frame (last calls ${last.calls}, triangles ${last.triangles}, bolts ${last.bolts}, hp ${last.hp})`,
+    };
+  }
+  return { quiet, peakCalls, peakTriangles };
+}
+
+async function grabYard(page, pose) {
+  await page.evaluate((next) => {
+    window.__fragFreeze = true;
+    window.__fragViewProbe = next;
+  }, pose);
+  await page.evaluate(
+    () =>
+      new Promise((resolve) => {
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve(undefined)));
+      }),
+  );
+  return page.evaluate(() => {
+    const canvas = document.querySelector("canvas");
+    if (!(canvas instanceof HTMLCanvasElement)) return { error: "canvas missing" };
+    const probe = document.createElement("canvas");
+    probe.width = canvas.width;
+    probe.height = canvas.height;
+    const context = probe.getContext("2d", { willReadFrequently: true });
+    if (!context) return { error: "2d context missing" };
+    context.drawImage(canvas, 0, 0);
+    return { png: probe.toDataURL("image/png") };
+  });
+}
+
+const YARD_FIGHT_CALLS = 37;
+const YARD_FIGHT_TRIANGLES = 3655;
+
+function yardRoster(wave) {
+  const plan = yardWavePlan(wave);
+  return { wave, drones: plan.drones, enforcers: plan.enforcers, rushers: plan.rushers };
+}
+
+async function fieldYardWave(page, roster) {
+  await page.evaluate(() => window.__fragPlayer.set({ hp: 50000 }));
+  return waitForSimGoal(
+    page,
+    () =>
+      page.evaluate((wanted) => {
+        const canvas = document.querySelector("canvas");
+        const snap = window.__fragRun?.snapshot;
+        const sim = canvas instanceof HTMLCanvasElement ? canvas.fragSim?.sim : Number.NaN;
+        window.__fragPlayer?.set({ hp: 50000 });
+        const fielded =
+          !!snap &&
+          snap.phase === "fighting" &&
+          snap.wave === wanted.wave &&
+          snap.count === wanted.drones &&
+          snap.enforcerAlive === wanted.enforcers &&
+          snap.rusherAlive === wanted.rushers;
+        if (snap && snap.phase === "fighting" && snap.wave < wanted.wave) window.__fragRun.killAlive();
+        return {
+          sim,
+          fielded,
+          wave: snap?.wave,
+          count: snap?.count,
+          enforcerAlive: snap?.enforcerAlive,
+          rusherAlive: snap?.rusherAlive,
+          phase: snap?.phase,
+        };
+      }, roster),
+    (live) => live.fielded,
+    `yard wave ${roster.wave}`,
+  );
+}
+
+async function sampleYardFight(page, roster) {
+  return page.evaluate((wanted) => {
+    const canvas = document.querySelector("canvas");
+    if (!(canvas instanceof HTMLCanvasElement) || canvas.fragStats == null || canvas.fragSim == null) {
+      return Promise.resolve({ error: "fragStats missing" });
+    }
+    if (typeof window.__fragRun?.spillGore !== "function") return Promise.resolve({ error: "spillGore missing" });
+    return new Promise((resolve) => {
+      const startSim = canvas.fragSim.sim;
+      const startWall = performance.now();
+      let lastSim = startSim;
+      let lastMove = startWall;
+      let spilled = false;
+      let spillSim = startSim;
+      let sawRoster = false;
+      let sawBolts = false;
+      let sawGore = false;
+      let best = null;
+      let combined = null;
+      const finish = (error) => resolve({ error, sawRoster, sawBolts, sawGore, best, combined });
+      const step = () => {
+        const stats = canvas.fragStats;
+        const sim = canvas.fragSim?.sim;
+        const snap = window.__fragRun.snapshot;
+        const hp = Number(document.querySelector("#hud-hp")?.textContent ?? "NaN");
+        if (!(hp > 0)) {
+          finish("player died during the yard fight");
+          return;
+        }
+        if (!snap || typeof sim !== "number" || !stats) {
+          finish("yard fight snapshot missing");
+          return;
+        }
+        const rosterUp =
+          snap.wave === wanted.wave &&
+          snap.count === wanted.drones &&
+          snap.enforcerAlive === wanted.enforcers &&
+          snap.rusherAlive === wanted.rushers;
+        if (rosterUp) sawRoster = true;
+        if (snap.bolts > 0) sawBolts = true;
+        if (snap.gore > 0) sawGore = true;
+        if (rosterUp && (snap.bolts > 0 || snap.gore > 0)) {
+          const sample = {
+            calls: stats.calls,
+            triangles: stats.triangles,
+            lines: stats.lines,
+            points: stats.points,
+            bolts: snap.bolts,
+            gore: snap.gore,
+            count: snap.count,
+            enforcerAlive: snap.enforcerAlive,
+            rusherAlive: snap.rusherAlive,
+            wave: snap.wave,
+            canisters: snap.canisters,
+            sim,
+          };
+          if (
+            !best ||
+            sample.calls > best.calls ||
+            (sample.calls === best.calls && sample.triangles > best.triangles)
+          ) {
+            best = sample;
+          }
+          if (snap.bolts > 0 && snap.gore > 0) {
+            if (
+              !combined ||
+              sample.calls > combined.calls ||
+              (sample.calls === combined.calls && sample.triangles > combined.triangles)
+            ) {
+              combined = sample;
+            }
+          }
+        }
+        if (rosterUp && snap.bolts > 0 && !spilled) {
+          spilled = window.__fragRun.spillGore() === true;
+          spillSim = sim;
+        }
+        if (sim > lastSim) {
+          lastSim = sim;
+          lastMove = performance.now();
+        }
+        const elapsed = sim - startSim;
+        const sinceSpill = sim - spillSim;
+        const stalled = performance.now() - lastMove > 15_000;
+        const ceiling = performance.now() - startWall > 90_000;
+        const held = spilled && sawGore && sawBolts && sinceSpill >= 0.8;
+        if (!held && elapsed < 12 && !stalled && !ceiling) {
+          requestAnimationFrame(step);
+          return;
+        }
+        if (!sawRoster) finish(`wave ${wanted.wave} roster left before the sample`);
+        else if (!sawBolts) finish(`wave ${wanted.wave} bolts never flew`);
+        else if (!spilled || !sawGore) finish(`wave ${wanted.wave} gore never drew`);
+        else if (!best || !combined) finish(`wave ${wanted.wave} never had bolts and gore together`);
+        else finish(null);
+      };
+      requestAnimationFrame(step);
+    });
+  }, roster);
+}
+
+async function measureYardFight(browser, errors) {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+  noteConsole(page, errors, "yard-fight");
+  page.on("request", (request) => {
+    const url = request.url();
+    if (url.startsWith(`${devOrigin}/`) || url === devOrigin || url.startsWith("data:")) return;
+    errors.push(`yard-fight unexpected network request: ${url}`);
+  });
+  await page.addInitScript(() => {
+    window.__fragBenchHp = 50000;
+  });
+  try {
+    // The dev server compiles the yard modules on this first request. A cold
+    // runner can spend longer than the atrium page, which already warmed three.js.
+    await page.goto(`${devOrigin}/?level=yard`, { waitUntil: "load", timeout: 90_000 });
+    await page.waitForSelector("canvas", { timeout: 60_000 });
+    const hook = await page.evaluate(
+      () => typeof window.__fragRun?.spillGore === "function" && typeof window.__fragRun?.killAlive === "function",
+    );
+    if (!hook) {
+      errors.push("yard fight debug hook is missing");
+      return;
+    }
+    await page.locator("#content-warning-continue").click();
+    await page.locator("#click-to-play").click();
+    await page.waitForFunction(
+      () => document.querySelector("#app-shell")?.getAttribute("data-phase") === "playing",
+      undefined,
+      { timeout: 5_000 },
+    );
+    let peak = null;
+    for (const wave of [3, 4]) {
+      const roster = yardRoster(wave);
+      await fieldYardWave(page, roster);
+      const sample = await sampleYardFight(page, roster);
+      if (sample.error || !sample.best || !sample.combined) {
+        errors.push(`yard wave ${wave} fight was not fielded (${sample.error ?? "no peak"})`);
+        return;
+      }
+      const best = sample.best.calls > sample.combined.calls ||
+        (sample.best.calls === sample.combined.calls && sample.best.triangles >= sample.combined.triangles)
+        ? sample.best
+        : sample.combined;
+      console.log(
+        `yard wave ${wave} fight max calls ${best.calls}, triangles ${best.triangles}, drones ${best.count}, enforcers ${best.enforcerAlive}, rushers ${best.rusherAlive}, bolts ${best.bolts}, gore ${best.gore}, canisters ${best.canisters}`,
+      );
+      console.log(
+        `yard wave ${wave} bolts-and-gore calls ${sample.combined.calls}, triangles ${sample.combined.triangles}, drones ${sample.combined.count}, enforcers ${sample.combined.enforcerAlive}, rushers ${sample.combined.rusherAlive}, bolts ${sample.combined.bolts}, gore ${sample.combined.gore}`,
+      );
+      if (
+        best.count !== roster.drones ||
+        best.enforcerAlive !== roster.enforcers ||
+        best.rusherAlive !== roster.rushers
+      ) {
+        errors.push(
+          `yard wave ${wave} peak roster drones ${best.count}, enforcers ${best.enforcerAlive}, rushers ${best.rusherAlive}`,
+        );
+      }
+      if (!(sample.sawBolts && sample.sawGore) || !(best.bolts > 0 || best.gore > 0)) {
+        errors.push(
+          `yard wave ${wave} peak missed bolts or gore (bolts ${best.bolts}, gore ${best.gore}, saw bolts ${sample.sawBolts}, saw gore ${sample.sawGore})`,
+        );
+      }
+      if (best.canisters !== 0) {
+        errors.push(`yard wave ${wave} fielded ${best.canisters} canisters; this arena has none`);
+      }
+      if (!peak || best.calls > peak.calls || (best.calls === peak.calls && best.triangles > peak.triangles)) {
+        peak = best;
+      }
+    }
+    if (!peak) {
+      errors.push("yard fight peak was not sampled");
+      return;
+    }
+    console.log(
+      `yard fight peak draw calls ${peak.calls}, triangles ${peak.triangles}, wave ${peak.wave}, drones ${peak.count}, enforcers ${peak.enforcerAlive}, rushers ${peak.rusherAlive}, bolts ${peak.bolts}, gore ${peak.gore}, canisters ${peak.canisters}`,
+    );
+    if (!(peak.calls > 0 && peak.calls <= YARD_FIGHT_CALLS)) {
+      errors.push(`yard fight peak draw calls ${peak.calls} outside 1..${YARD_FIGHT_CALLS}`);
+    }
+    if (!(peak.triangles > 0 && peak.triangles <= YARD_FIGHT_TRIANGLES)) {
+      errors.push(`yard fight peak triangles ${peak.triangles} outside 1..${YARD_FIGHT_TRIANGLES}`);
+    }
+  } catch (error) {
+    const message = error instanceof Error ? error.message.split("\n")[0] : String(error);
+    const snap = await page.evaluate(() => window.__fragRun?.snapshot ?? null).catch(() => null);
+    errors.push(`yard fight peak failed (${JSON.stringify(snap)}): ${message}`);
+  } finally {
+    await page.close();
+  }
+}
+
+async function assertYard(browser, errors) {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+  noteConsole(page, errors, "yard");
+  page.on("request", (request) => {
+    const url = request.url();
+    if (url.startsWith(`${origin}/`) || url === origin || url.startsWith("data:")) return;
+    errors.push(`yard unexpected network request: ${url}`);
+  });
+  try {
+    await page.addInitScript(() => {
+      window.__fragKeepDrawingBuffer = true;
+    });
+    await page.goto(`${origin}/?level=yard`, { waitUntil: "load", timeout: 20_000 });
+    await page.waitForSelector("canvas", { timeout: 15_000 });
+    await page.locator("#content-warning-continue").click();
+    await page.locator("#click-to-play").click();
+    await page.waitForFunction(
+      () => document.querySelector("#app-shell")?.getAttribute("data-phase") === "playing",
+      undefined,
+      { timeout: 5_000 },
+    );
+    await assertDrones(page, errors, "yard wave 1");
+    let report = await readYardDraw(page);
+    if (report.error) {
+      const revived = await reviveForDrawCheckpoint(page, errors);
+      if (revived) report = await readYardDraw(page);
+    }
+    if (report.error) {
+      errors.push(`yard ${report.error}`);
+      return;
+    }
+    const quiet = report.quiet;
+    console.log(
+      `yard checkpoint draw calls ${quiet.calls}, triangles ${quiet.triangles}, wave-1 window max calls ${report.peakCalls}, wave-1 window max triangles ${report.peakTriangles}`,
+    );
+    if (!(quiet.calls > 0 && quiet.calls <= 33)) {
+      errors.push(`yard wave-1 draw calls ${quiet.calls} outside 1..33`);
+    }
+    if (!(quiet.triangles > 0 && quiet.triangles <= 3655)) {
+      errors.push(`yard triangles ${quiet.triangles} outside 1..3655`);
+    }
+    const shots = [
+      ["yard-spawn.png", YARD_VIEWS.spawn],
+      ["yard-booth.png", YARD_VIEWS.booth],
+      ["yard-trench.png", YARD_VIEWS.trench],
+    ];
+    const artifacts = "/opt/cursor/artifacts";
+    fs.mkdirSync(artifacts, { recursive: true });
+    for (const [filename, pose] of shots) {
+      const shot = await grabYard(page, pose);
+      if (shot.error || !writePng(shot.png, path.join(artifacts, filename))) {
+        errors.push(`yard capture ${filename} failed: ${shot.error ?? "not a png"}`);
+      }
+    }
+  } catch (error) {
+    const message = error instanceof Error ? error.message.split("\n")[0] : String(error);
+    errors.push(`yard smoke failed: ${message}`);
+  } finally {
+    await page.close();
+  }
+}
+
 async function readSteadyDraw(page) {
   const frames = await page.evaluate((limit) => {
     const canvas = document.querySelector("canvas");
@@ -4087,6 +4479,7 @@ try {
     await assertThrottledFire(browser, errors);
 
     await runDevSmoke(browser, errors);
+    await assertYard(browser, errors);
 
     if (errors.length > 0) {
       console.error(errors.join("\n"));

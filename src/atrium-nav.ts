@@ -82,9 +82,16 @@ export function clearNavMemory(memory: NavMemory, x: number, z: number): void {
  * The next ground point to walk toward. `direct` stays false when the path
  * merely runs out, so a shooter can still tell a clear lane from a finished route.
  */
-export function navWaypoint(pos: Vec3, goal: Vec3, memory: NavMemory, hull: Hull, nav: AtriumNav): NavAim {
+export function navWaypoint(
+  pos: Vec3,
+  goal: Vec3,
+  memory: NavMemory,
+  hull: Hull,
+  nav: AtriumNav,
+  blocked: (x: number, z: number) => boolean = inJumpSlot,
+): NavAim {
   const sameDeck = deck(pos.y) === deck(goal.y) && deck(pos.y) !== 1;
-  const direct = sameDeck && routeClear(pos.x, pos.y, pos.z, goal.x, goal.y, goal.z, hull);
+  const direct = sameDeck && routeClear(pos.x, pos.y, pos.z, goal.x, goal.y, goal.z, hull, blocked);
   if (direct) return { x: goal.x, z: goal.z, direct: true };
 
   const end = nearestNode(nav.nodes, goal.x, goal.z, goal.y);
@@ -129,13 +136,22 @@ function deck(y: number): number {
   return 1;
 }
 
-function routeClear(ax: number, ay: number, az: number, bx: number, by: number, bz: number, hull: Hull): boolean {
+function routeClear(
+  ax: number,
+  ay: number,
+  az: number,
+  bx: number,
+  by: number,
+  bz: number,
+  hull: Hull,
+  blocked: (x: number, z: number) => boolean,
+): boolean {
   const steps = 8;
   for (let i = 1; i <= steps; i += 1) {
     const t = i / steps;
     const x = ax + (bx - ax) * t;
     const z = az + (bz - az) * t;
-    if (inJumpSlot(x, z)) return false;
+    if (blocked(x, z)) return false;
     const expect = ay + (by - ay) * t;
     const y = navFloorY(x, Math.max(ay, by, expect) + 1.6, z, hull);
     // The well floor is 0.8 m under the ring, so a straight line across it fails.

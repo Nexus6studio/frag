@@ -86,8 +86,13 @@ export interface WaveDirector {
   recap(): DeathRecap;
 }
 
-export function createWaveDirector(options?: { enforcersEnabled?: boolean }): WaveDirector {
+export function createWaveDirector(options?: {
+  enforcersEnabled?: boolean;
+  /** Replaces the atrium table. The default is waveSpawnCounts. */
+  compose?: (wave: number) => WavePlan;
+}): WaveDirector {
   const enforcersEnabled = options?.enforcersEnabled ?? ENFORCER_ENABLED;
+  const compose = options?.compose ?? ((wave: number) => waveSpawnCounts(wave, enforcersEnabled));
   let wave = 1;
   let wavesCleared = 0;
   let frags = 0;
@@ -95,10 +100,10 @@ export function createWaveDirector(options?: { enforcersEnabled?: boolean }): Wa
   let phase: WavePhase = "fighting";
   let gap = 0;
   let pendingSpawn = false;
-  let enforcers = waveSpawnCounts(1, enforcersEnabled).enforcers;
+  let enforcers = compose(1).enforcers;
 
   function plan(): WavePlan {
-    return waveSpawnCounts(wave, enforcersEnabled);
+    return compose(wave);
   }
 
   return {
@@ -162,7 +167,7 @@ export function createWaveDirector(options?: { enforcersEnabled?: boolean }): Wa
       phase = "fighting";
       gap = 0;
       pendingSpawn = false;
-      enforcers = waveSpawnCounts(1, enforcersEnabled).enforcers;
+      enforcers = compose(1).enforcers;
     },
     recap(): DeathRecap {
       return { wave, wavesCleared, frags, timeAlive };
