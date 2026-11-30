@@ -4,6 +4,8 @@ import net from "node:net";
 import path from "node:path";
 import process from "node:process";
 import { chromium } from "playwright";
+import { BANNER_SECONDS } from "../src/hud/callouts.ts";
+import { MAX_FRAME_SECONDS } from "../src/move.ts";
 import {
   WISP_BOLT_DAMAGE,
   WISP_BOLT_GAP,
@@ -12,6 +14,8 @@ import {
 } from "../src/wisp.ts";
 import {
   FORWARD_MOVE_METERS,
+  LOOK_PITCH_AWAY,
+  LOOK_YAW_AWAY,
   judgeForwardMove,
   judgeHeldFire,
   judgeLookLeftSpawn,
@@ -626,88 +630,112 @@ async function assertLabelGlyphs(page, errors) {
   }
 }
 
+// The banner is up for BANNER_SECONDS of sim time from the first playing
+// frame, then the counter comes back. Arm this before click-to-play. The
+// HUD wait after that click can burn the whole life on a software-GL frame,
+// and a 2s wall poll then either starts too late or gives up while sim has
+// not reached the banner yet.
+async function armWaveBannerWatch(page) {
+  const simLimit = BANNER_SECONDS + MAX_FRAME_SECONDS;
+  await page.evaluate((limit) => {
+    window.__fragBannerWatch = new Promise((resolve) => {
+      let lastSim = Number.NaN;
+      let lastMove = performance.now();
+      const tick = () => {
+        const el = document.querySelector("#wave-banner");
+        const canvas = document.querySelector("canvas");
+        const crosshair = document.querySelector("#crosshair");
+        if (
+          !(el instanceof HTMLElement) ||
+          !(canvas instanceof HTMLCanvasElement) ||
+          !(crosshair instanceof HTMLElement)
+        ) {
+          resolve({ error: "wave banner markup missing" });
+          return;
+        }
+        const text = (el.textContent ?? "").trim();
+        const sim = canvas.fragSim?.sim;
+        if (!el.hidden && text.startsWith("WAVE ")) {
+          const style = getComputedStyle(el);
+          const box = el.getBoundingClientRect();
+          const cross = crosshair.getBoundingClientRect();
+          const probe = document.createElement("canvas").getContext("2d");
+          const rendered = probe
+            ? (probe.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`,
+              probe.measureText(text).actualBoundingBoxAscent)
+            : 0;
+          const cx = window.innerWidth / 2;
+          const cy = window.innerHeight / 2;
+          const aim = document.elementFromPoint(cx, cy);
+          const onBanner = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+          const wave = document.querySelector("#hud-wave");
+          const shown = (node) => {
+            if (!(node instanceof HTMLElement)) return false;
+            const nodeStyle = getComputedStyle(node);
+            return nodeStyle.display !== "none" && nodeStyle.visibility !== "hidden" && node.getClientRects().length > 0;
+          };
+          const centerY = box.top + box.height / 2;
+          resolve({
+            text,
+            hidden: el.hidden,
+            display: style.display,
+            visibility: style.visibility,
+            pointerEvents: style.pointerEvents,
+            size: Number.parseFloat(style.fontSize),
+            rendered,
+            color: style.color,
+            backing: style.backgroundColor,
+            aimTag: aim?.tagName ?? "",
+            aimId: aim?.id ?? "",
+            aimIsCanvas: aim === canvas,
+            bannerHit: onBanner === el || (onBanner instanceof Node && el.contains(onBanner)),
+            overlaps:
+              box.left < cross.right - 0.5 &&
+              cross.left < box.right - 0.5 &&
+              box.top < cross.bottom - 0.5 &&
+              cross.top < box.bottom - 0.5,
+            centerDx: Math.abs(box.left + box.width / 2 - cx),
+            aboveCenter: box.bottom < cy,
+            centerRatio: window.innerHeight > 0 ? centerY / window.innerHeight : 0,
+            width: window.innerWidth,
+            height: window.innerHeight,
+            waveShown: shown(wave),
+            waveText: wave instanceof HTMLElement ? (wave.textContent ?? "").trim() : "",
+            sim: typeof sim === "number" ? sim : null,
+          });
+          return;
+        }
+        if (typeof sim === "number" && sim !== lastSim) {
+          lastSim = sim;
+          lastMove = performance.now();
+        }
+        // One clamped frame can be the step that both ends the banner and
+        // moves sim. Past that, a banner that never appeared is not late.
+        if (typeof sim === "number" && sim > limit) {
+          resolve({ error: "wave banner did not show on wave start", sim });
+          return;
+        }
+        if (performance.now() - lastMove > 15_000) {
+          resolve({
+            error: "wave banner did not show on wave start",
+            sim: typeof sim === "number" ? sim : null,
+          });
+          return;
+        }
+        setTimeout(tick, 20);
+      };
+      tick();
+    });
+  }, simLimit);
+}
+
 async function assertWaveBanner(page, errors) {
   let banner = null;
   try {
-    // Measure on the frame the banner is up. A second round trip can land
-    // after the 1.5 s sim banner has already been cleared.
-    banner = await page.evaluate(
-      () =>
-        new Promise((resolve) => {
-          const start = performance.now();
-          const tick = () => {
-            const el = document.querySelector("#wave-banner");
-            const canvas = document.querySelector("canvas");
-            const crosshair = document.querySelector("#crosshair");
-            if (
-              !(el instanceof HTMLElement) ||
-              !(canvas instanceof HTMLCanvasElement) ||
-              !(crosshair instanceof HTMLElement)
-            ) {
-              resolve({ error: "wave banner markup missing" });
-              return;
-            }
-            const text = (el.textContent ?? "").trim();
-            if (!el.hidden && text.startsWith("WAVE ")) {
-              const style = getComputedStyle(el);
-              const box = el.getBoundingClientRect();
-              const cross = crosshair.getBoundingClientRect();
-              const probe = document.createElement("canvas").getContext("2d");
-              const rendered = probe
-                ? (probe.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`,
-                  probe.measureText(text).actualBoundingBoxAscent)
-                : 0;
-              const cx = window.innerWidth / 2;
-              const cy = window.innerHeight / 2;
-              const aim = document.elementFromPoint(cx, cy);
-              const onBanner = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
-              const sim = canvas.fragSim?.sim;
-              const wave = document.querySelector("#hud-wave");
-              const shown = (node) => {
-                if (!(node instanceof HTMLElement)) return false;
-                const nodeStyle = getComputedStyle(node);
-                return nodeStyle.display !== "none" && nodeStyle.visibility !== "hidden" && node.getClientRects().length > 0;
-              };
-              const centerY = box.top + box.height / 2;
-              resolve({
-                text,
-                hidden: el.hidden,
-                display: style.display,
-                visibility: style.visibility,
-                pointerEvents: style.pointerEvents,
-                size: Number.parseFloat(style.fontSize),
-                rendered,
-                color: style.color,
-                backing: style.backgroundColor,
-                aimTag: aim?.tagName ?? "",
-                aimId: aim?.id ?? "",
-                aimIsCanvas: aim === canvas,
-                bannerHit: onBanner === el || (onBanner instanceof Node && el.contains(onBanner)),
-                overlaps:
-                  box.left < cross.right - 0.5 &&
-                  cross.left < box.right - 0.5 &&
-                  box.top < cross.bottom - 0.5 &&
-                  cross.top < box.bottom - 0.5,
-                centerDx: Math.abs(box.left + box.width / 2 - cx),
-                aboveCenter: box.bottom < cy,
-                centerRatio: window.innerHeight > 0 ? centerY / window.innerHeight : 0,
-                width: window.innerWidth,
-                height: window.innerHeight,
-                waveShown: shown(wave),
-                waveText: wave instanceof HTMLElement ? (wave.textContent ?? "").trim() : "",
-                sim: typeof sim === "number" ? sim : null,
-              });
-              return;
-            }
-            if (performance.now() - start > 2_000) {
-              resolve({ error: "wave banner did not show on wave start" });
-              return;
-            }
-            setTimeout(tick, 20);
-          };
-          tick();
-        }),
-    );
+    // The sample was taken on the frame the banner was up. Reading it later
+    // is fine: the life is only 1.5s of sim, and this round trip can land
+    // after the plate has already been cleared.
+    banner = await page.evaluate(() => window.__fragBannerWatch ?? { error: "wave banner watch was not armed" });
   } catch (error) {
     const message = error instanceof Error ? error.message.split("\n")[0] : String(error);
     errors.push(`wave banner did not show on wave start: ${message}`);
@@ -756,9 +784,10 @@ async function assertWaveBanner(page, errors) {
   }
 
   const restored = await page.evaluate(
-    () =>
+    (limit) =>
       new Promise((resolve) => {
-        const start = performance.now();
+        let lastSim = Number.NaN;
+        let lastMove = performance.now();
         const shown = (node) => {
           if (!(node instanceof HTMLElement)) return false;
           const nodeStyle = getComputedStyle(node);
@@ -778,7 +807,21 @@ async function assertWaveBanner(page, errors) {
             });
             return;
           }
-          if (performance.now() - start > 15_000) {
+          if (typeof sim === "number" && sim !== lastSim) {
+            lastSim = sim;
+            lastMove = performance.now();
+          }
+          if (typeof sim === "number" && sim > limit) {
+            resolve({
+              error: "wave counter did not return after the banner",
+              bannerUp,
+              waveUp,
+              waveText: wave instanceof HTMLElement ? (wave.textContent ?? "").trim() : "",
+              sim,
+            });
+            return;
+          }
+          if (performance.now() - lastMove > 15_000) {
             resolve({
               error: "wave counter did not return after the banner",
               bannerUp,
@@ -792,6 +835,7 @@ async function assertWaveBanner(page, errors) {
         };
         tick();
       }),
+    BANNER_SECONDS + MAX_FRAME_SECONDS,
   );
   if (!restored || restored.error) {
     errors.push(`wave counter restore failed: ${JSON.stringify(restored)}`);
@@ -1193,6 +1237,123 @@ function readLook() {
   };
 }
 
+// Eight clamped frames. A fresh lock can drop the first delta, so a later
+// nudge still has to fit. After that the view did not turn.
+const LOOK_NUDGE_FRAMES = 8;
+
+function lookLeftSpawn(sample) {
+  return Math.abs(sample?.yaw) > LOOK_YAW_AWAY || Math.abs(sample?.pitch) > LOOK_PITCH_AWAY;
+}
+
+function readLookGate() {
+  const canvas = document.querySelector("canvas");
+  const sim = canvas instanceof HTMLCanvasElement ? canvas.fragSim : null;
+  const view = canvas instanceof HTMLCanvasElement ? canvas.fragView : null;
+  return {
+    sim: typeof sim?.sim === "number" ? sim.sim : Number.NaN,
+    yaw: typeof view?.yaw === "number" ? view.yaw : Number.NaN,
+    pitch: typeof view?.pitch === "number" ? view.pitch : Number.NaN,
+    locked: document.pointerLockElement === canvas,
+    phase: document.querySelector("#app-shell")?.getAttribute("data-phase") ?? "",
+  };
+}
+
+// Headless Chromium answers one CDP mouseMoved, while the pointer is locked,
+// with two events: the position delta, then a warp back by the opposite
+// delta. The movementX field on that command is not what the page sees. A
+// software-GL frame is long enough that both land in one sample, they
+// cancel, and yaw stays 0 while sim still advances. The first move after a
+// fresh lock can also be a zero baseline, and a lock that drops before the
+// next sample clears the delta. One in-page movement is a single delta.
+// Send it again until the view leaves spawn facing or the sim clock runs
+// out. A broken look still fails the spawn-facing judge.
+async function nudgeLookOffSpawn(page) {
+  const started = await page.evaluate(readLookGate);
+  const budget = LOOK_NUDGE_FRAMES * MAX_FRAME_SECONDS;
+  let lastSim = started.sim;
+  let lastAdvanceAt = Date.now();
+  while (true) {
+    const live = await page.evaluate(readLookGate);
+    if (lookLeftSpawn(live)) return;
+    if (Number.isFinite(live.sim) && Number.isFinite(started.sim) && live.sim - started.sim > budget) return;
+    if (Number.isFinite(live.sim) && live.sim > lastSim) {
+      lastSim = live.sim;
+      lastAdvanceAt = Date.now();
+    } else if (Date.now() - lastAdvanceAt > 15_000) return;
+
+    if (live.phase === "paused") {
+      await page.locator("#pause-resume").click();
+      try {
+        await page.waitForFunction(
+          () => document.querySelector("#app-shell")?.getAttribute("data-phase") === "playing",
+          undefined,
+          { timeout: 2_000, polling: 50 },
+        );
+      } catch {
+        // A resume that never returns to play ends on the sim budget.
+      }
+      continue;
+    }
+    if (!live.locked) {
+      await page.locator("canvas").click({ force: true });
+      try {
+        await page.waitForFunction(
+          () => document.pointerLockElement === document.querySelector("canvas"),
+          undefined,
+          { timeout: 2_000, polling: 50 },
+        );
+      } catch {
+        continue;
+      }
+    }
+
+    const stamped = await page.evaluate(() => {
+      const canvas = document.querySelector("canvas");
+      if (document.pointerLockElement !== canvas) return null;
+      window.dispatchEvent(
+        new MouseEvent("mousemove", {
+          bubbles: true,
+          cancelable: true,
+          movementX: 120,
+          movementY: -400,
+        }),
+      );
+      const sim = canvas instanceof HTMLCanvasElement ? canvas.fragSim?.sim : null;
+      return typeof sim === "number" ? sim : null;
+    });
+    if (stamped == null) continue;
+    try {
+      // The delta is sampled on a later frame. A drop before that frame
+      // clears it, so the wait also ends when the lock goes, and the next
+      // pass sends the move again. A long frame must not expire this wait.
+      await waitForSimGoal(
+        page,
+        () =>
+          page.evaluate(() => {
+            const canvas = document.querySelector("canvas");
+            const yaw = canvas instanceof HTMLCanvasElement ? (canvas.fragView?.yaw ?? 0) : 0;
+            const pitch = canvas instanceof HTMLCanvasElement ? (canvas.fragView?.pitch ?? 0) : 0;
+            const sim = canvas instanceof HTMLCanvasElement ? canvas.fragSim?.sim : Number.NaN;
+            return {
+              sim,
+              yaw,
+              pitch,
+              locked: document.pointerLockElement === canvas,
+            };
+          }),
+        (live) =>
+          !live.locked ||
+          Math.abs(live.yaw) > LOOK_YAW_AWAY ||
+          Math.abs(live.pitch) > LOOK_PITCH_AWAY ||
+          (typeof live.sim === "number" && live.sim > stamped),
+        "look nudge",
+      );
+    } catch {
+      // This sample did not land. The next pass sends the move again.
+    }
+  }
+}
+
 function readWave3() {
   const run = window.__fragRun;
   const player = window.__fragPlayer;
@@ -1416,6 +1577,7 @@ async function assertShellFlow(page, errors) {
   if (await lockHeld()) errors.push("pointer locked before click-to-play");
   if ((await hudMode(page)) !== "hidden") errors.push("hud visible on the start overlay");
 
+  await armWaveBannerWatch(page);
   await page.locator("#click-to-play").click();
   await expectPhase(page, errors, "playing", "after click-to-play");
   if (await page.locator("#click-to-play").evaluate((el) => !el.hidden)) {
@@ -1603,21 +1765,25 @@ async function assertShellFlow(page, errors) {
     // Poll on a timer, not requestAnimationFrame. Bloom on software GL can
     // occupy the frame callback for longer than a display tick, and an rAF
     // poll never runs until that callback returns.
-    await page.waitForFunction(
-      () => {
-        const readout = document.querySelector("#fps-readout");
-        const text = readout?.textContent ?? "";
-        return (
-          readout?.hidden === false &&
-          text.includes("fps") &&
-          text.includes("pos") &&
-          text.includes("sens") &&
-          text.includes("m/s") &&
-          text.includes("ground")
-        );
-      },
-      undefined,
-      { timeout: 15_000, polling: 250 },
+    await waitForSimGoal(
+      page,
+      () =>
+        page.evaluate(() => {
+          const readout = document.querySelector("#fps-readout");
+          const text = readout?.textContent ?? "";
+          const canvas = document.querySelector("canvas");
+          const sim = canvas instanceof HTMLCanvasElement ? canvas.fragSim?.sim : Number.NaN;
+          const ready =
+            readout?.hidden === false &&
+            text.includes("fps") &&
+            text.includes("pos") &&
+            text.includes("sens") &&
+            text.includes("m/s") &&
+            text.includes("ground");
+          return { sim, ready };
+        }),
+      (live) => live.ready,
+      "fps readout",
     );
   } catch (error) {
     const message = error instanceof Error ? error.message.split("\n")[0] : String(error);
@@ -1633,15 +1799,26 @@ async function assertShellFlow(page, errors) {
     const match = /yaw (-?\d+\.\d+)/.exec(text ?? "");
     return match ? Number(match[1]) : Number.NaN;
   };
-  const diedBeforeWalk = await resumeLivingLock(page, errors);
-  const beforeText = await page.locator("#fps-readout").innerText();
-  const beforeMove = poseOf(beforeText);
-  const beforeYaw = yawOf(beforeText);
-  if (!beforeMove) {
-    errors.push("debug readout has no position before moving");
-  } else {
+  // The fight keeps running. A death before the meter is not a stuck W: restart
+  // and sample a living body. A walk that never covers the meter still fails.
+  let diedBeforeWalk = false;
+  let walked = null;
+  let walkError = "move sample missing";
+  for (let attempt = 0; attempt < 3 && !walked; attempt += 1) {
+    if (attempt > 0) console.log(`walk interrupted (${walkError}); restarting`);
+    diedBeforeWalk = (await resumeLivingLock(page, errors)) || diedBeforeWalk;
+    const beforeText = await page.locator("#fps-readout").innerText();
+    const beforeMove = poseOf(beforeText);
+    const beforeYaw = yawOf(beforeText);
+    if (!beforeMove) {
+      walkError = "debug readout has no position before moving";
+      break;
+    }
     const locked = await page.evaluate(() => document.pointerLockElement != null);
-    if (!locked) errors.push("pointer did not lock; movement keys are not sampled");
+    if (!locked) {
+      walkError = "pointer did not lock; movement keys are not sampled";
+      break;
+    }
     await page.keyboard.down("KeyW");
     const moveWall = Date.now();
     let moveStartSim = Number.NaN;
@@ -1653,28 +1830,33 @@ async function assertShellFlow(page, errors) {
           return judgeForwardMove({ sim: moveStartSim, z: beforeMove.z, yaw: beforeYaw }, live);
         },
       });
-      if (moved.verdict.state !== "pass") {
-        const reason = moved.verdict.state === "fail" ? moved.verdict.reason : "move sample missing";
-        errors.push(`holding W did not move forward (${reason})`);
-      } else if (moved.sample) {
-        console.log(
-          `holding W: z ${beforeMove.z.toFixed(2)} -> ${moved.sample.z.toFixed(2)} yaw ${beforeYaw.toFixed(1)} in ${Date.now() - moveWall}ms wall (${(moved.sample.sim - moveStartSim).toFixed(3)}s sim)`,
-        );
+      if (moved.verdict.state === "pass" && moved.sample) {
+        walked = { before: beforeMove, sample: moved.sample, yaw: beforeYaw, wall: Date.now() - moveWall, sim: moved.sample.sim - moveStartSim };
+        break;
       }
+      walkError = moved.verdict.state === "fail" ? moved.verdict.reason : "move sample missing";
+      const died = moved.verdict.state === "fail" && moved.verdict.code === "dead";
+      if (!died) break;
     } catch (error) {
-      const message = error instanceof Error ? error.message.split("\n")[0] : String(error);
-      errors.push(`holding W did not move forward (${message})`);
+      walkError = error instanceof Error ? error.message.split("\n")[0] : String(error);
+      break;
     } finally {
       await page.keyboard.up("KeyW");
     }
+  }
+  if (!walked) {
+    errors.push(`holding W did not move forward (${walkError})`);
+  } else {
+    console.log(
+      `holding W: z ${walked.before.z.toFixed(2)} -> ${walked.sample.z.toFixed(2)} yaw ${walked.yaw.toFixed(1)} in ${walked.wall}ms wall (${walked.sim.toFixed(3)}s sim)`,
+    );
     const afterMove = poseOf(await page.locator("#fps-readout").innerText());
     if (!afterMove) errors.push("debug readout has no position after moving");
-    else if (!(beforeMove.z - afterMove.z > 1)) {
+    else if (!(walked.before.z - afterMove.z > 1)) {
       errors.push(
-        `holding W did not move forward (z ${beforeMove.z.toFixed(2)} -> ${afterMove.z.toFixed(2)})`,
+        `holding W did not move forward (z ${walked.before.z.toFixed(2)} -> ${afterMove.z.toFixed(2)})`,
       );
     }
-
   }
 
   await page.keyboard.press("KeyM");
@@ -1690,14 +1872,18 @@ async function assertShellFlow(page, errors) {
     errors.push("M did not clear the mute indicator");
   }
   try {
-    await page.waitForFunction(
-      () => {
-        const hp = Number(document.querySelector("#hud-hp")?.textContent ?? "");
-        const dead = document.querySelector("#hud")?.getAttribute("data-mode") === "dead";
-        return dead || (Number.isFinite(hp) && hp < 100);
-      },
-      undefined,
-      { timeout: 12_000, polling: 100 },
+    await waitForSimGoal(
+      page,
+      () =>
+        page.evaluate(() => {
+          const canvas = document.querySelector("canvas");
+          const sim = canvas instanceof HTMLCanvasElement ? canvas.fragSim?.sim : Number.NaN;
+          const hp = Number(document.querySelector("#hud-hp")?.textContent ?? "");
+          const dead = document.querySelector("#hud")?.getAttribute("data-mode") === "dead";
+          return { sim, hp, hit: dead || (Number.isFinite(hp) && hp < 100) };
+        }),
+      (live) => live.hit,
+      "play damage",
     );
   } catch (error) {
     const message = error instanceof Error ? error.message.split("\n")[0] : String(error);
@@ -1789,13 +1975,19 @@ async function assertShellFlow(page, errors) {
 async function measureWave4(page, errors) {
   try {
     await page.evaluate(() => window.__fragRun.killAlive());
-    await page.waitForFunction(
-      () => {
-        const snap = window.__fragRun?.snapshot;
-        return snap && snap.wave >= 4 && snap.count === 4 && snap.enforcerAlive === 2 && snap.rusherAlive === 2;
-      },
-      undefined,
-      { timeout: 20_000, polling: 100 },
+    await waitForSimGoal(
+      page,
+      () =>
+        page.evaluate(() => {
+          const canvas = document.querySelector("canvas");
+          const snap = window.__fragRun?.snapshot;
+          const sim = canvas instanceof HTMLCanvasElement ? canvas.fragSim?.sim : Number.NaN;
+          const fielded =
+            !!snap && snap.wave >= 4 && snap.count === 4 && snap.enforcerAlive === 2 && snap.rusherAlive === 2;
+          return { sim, fielded };
+        }),
+      (live) => live.fielded,
+      "wave 4",
     );
     const report = await page.evaluate(() => {
       const canvas = document.querySelector("canvas");
@@ -1825,6 +2017,43 @@ async function measureWave4(page, errors) {
     const message = error instanceof Error ? error.message.split("\n")[0] : String(error);
     const snap = await page.evaluate(() => window.__fragRun?.snapshot ?? null);
     errors.push(`wave 4 scene was not fielded (${JSON.stringify(snap)}): ${message}`);
+  }
+}
+
+// A sim goal keeps waiting while the clock moves. It fails when sim stops for
+// this long, or when the wall ceiling is hit. Neither replaces the assertion.
+const SIM_STALL_MS = 15_000;
+const SIM_CEILING_MS = 180_000;
+
+function simOf(sample) {
+  if (typeof sample === "number" && Number.isFinite(sample)) return sample;
+  if (sample && typeof sample.sim === "number" && Number.isFinite(sample.sim)) return sample.sim;
+  if (sample && typeof sample.time === "number" && Number.isFinite(sample.time)) return sample.time;
+  return null;
+}
+
+async function waitForSimGoal(page, read, done, label) {
+  const started = Date.now();
+  let lastSim = Number.NEGATIVE_INFINITY;
+  let lastAdvance = started;
+  let sample = null;
+  for (;;) {
+    sample = await read();
+    if (done(sample)) return sample;
+    const sim = simOf(sample);
+    const now = Date.now();
+    if (sim != null && sim > lastSim) {
+      lastSim = sim;
+      lastAdvance = now;
+    } else if (now - lastAdvance >= SIM_STALL_MS) {
+      throw new Error(`${label}: sim stalled at ${Number.isFinite(lastSim) ? lastSim : "missing"}`);
+    }
+    if (now - started >= SIM_CEILING_MS) {
+      throw new Error(
+        `${label}: wall ceiling ${SIM_CEILING_MS}ms at sim ${Number.isFinite(lastSim) ? lastSim : "missing"}`,
+      );
+    }
+    await new Promise((resolve) => setTimeout(resolve, 50));
   }
 }
 
@@ -2023,11 +2252,20 @@ async function captureCanisterBlast(page, errors) {
             return;
           }
           run.blastCanister();
-          const deadline = performance.now() + 8000;
+          const start = performance.now();
+          let lastAge = -1;
+          let lastMove = start;
           const step = () => {
             const age = typeof run.shockAge === "function" ? run.shockAge() : -1;
+            const now = performance.now();
+            if (age !== lastAge) {
+              lastAge = age;
+              lastMove = now;
+            }
+            const stalled = now - lastMove > 15_000;
+            const ceiling = now - start > 180_000;
             if (!(age >= 0.08 && age < 0.35)) {
-              if (performance.now() > deadline) resolve({ error: "missed the mid blast", age });
+              if (age >= 0.35 || stalled || ceiling) resolve({ error: "missed the mid blast", age });
               else requestAnimationFrame(step);
               return;
             }
@@ -2213,6 +2451,28 @@ async function runDevSmoke(browser, errors) {
     }
     if (!resumedDead.warningHidden) errors.push("warning returned when resuming a paused death");
     await new Promise((resolve) => setTimeout(resolve, 1100));
+    // Snapshot on the recap's own click, after restart resets look and before
+    // the browser can deliver the pointer-lock warp. A later read is already
+    // the warp (yaw 76.8, pitch 43.2) and no longer proves the reset.
+    await page.evaluate(() => {
+      // Restart listens on window during capture and then stops the event, so
+      // a listener on the recap never runs. A later capture listener on the
+      // same window still runs, after look.reset and before the lock warp.
+      window.addEventListener(
+        "click",
+        () => {
+          const canvas = document.querySelector("canvas");
+          const view = canvas instanceof HTMLCanvasElement ? canvas.fragView : null;
+          const sim = canvas instanceof HTMLCanvasElement ? canvas.fragSim : null;
+          window.__fragSpawnPose = {
+            sim: typeof sim?.sim === "number" ? sim.sim : Number.NaN,
+            yaw: typeof view?.yaw === "number" ? view.yaw : Number.NaN,
+            pitch: typeof view?.pitch === "number" ? view.pitch : Number.NaN,
+          };
+        },
+        { capture: true, once: true },
+      );
+    });
     await page.locator("#death-recap").click({ force: true });
     const afterRace = await page.evaluate(() => ({
       hp: document.querySelector("#hud-hp")?.textContent ?? "",
@@ -2235,65 +2495,15 @@ async function runDevSmoke(browser, errors) {
       await page.locator("canvas").click({ force: true });
     }
 
-    const pitched = await page.evaluate(readLook);
-    const session = await page.context().newCDPSession(page);
-    // The game ignores mousemove unless the pointer is locked, and a software-GL
-    // frame can hold the main thread longer than the old 80 ms gap. Those early
-    // moves are dropped, the later pair cancels, and yaw stays at 0 while sim
-    // still advances. Wait until the lock is held, then send the move, then
-    // wait for a sim step. The judge below is unchanged: the view still has to
-    // leave spawn facing.
-    for (let attempt = 0; attempt < 4; attempt += 1) {
-      let locked = await page.evaluate(() => document.pointerLockElement != null);
-      if (!locked) {
-        await page.locator("canvas").click({ force: true });
-        try {
-          await page.waitForFunction(() => document.pointerLockElement != null, undefined, {
-            timeout: 2_000,
-            polling: 50,
-          });
-          locked = true;
-        } catch {
-          locked = false;
-        }
-      }
-      if (!locked) continue;
-      const before = await page.evaluate(readLook);
-      await session.send("Input.dispatchMouseEvent", {
-        type: "mouseMoved",
-        x: 640,
-        y: 400,
-        movementX: 120,
-        movementY: -400,
-      });
-      // CDP movement is dropped when the lock is not the event target yet.
-      // The same deltas, dispatched on the locked page, are what the sim samples.
-      await page.evaluate(() => {
-        window.dispatchEvent(new MouseEvent("mousemove", { bubbles: true, movementX: 120, movementY: -400 }));
-      });
-      try {
-        await page.waitForFunction(
-          (startSim) => {
-            const canvas = document.querySelector("canvas");
-            const yaw = canvas instanceof HTMLCanvasElement ? (canvas.fragView?.yaw ?? 0) : 0;
-            const pitch = canvas instanceof HTMLCanvasElement ? (canvas.fragView?.pitch ?? 0) : 0;
-            const sim = canvas instanceof HTMLCanvasElement ? canvas.fragSim?.sim : 0;
-            return (
-              Math.abs(yaw) > 5 ||
-              Math.abs(pitch) > 5 ||
-              (typeof sim === "number" && typeof startSim === "number" && sim > startSim + 0.2)
-            );
-          },
-          before.sim,
-          { timeout: 8_000, polling: 50 },
-        );
-      } catch {
-        // This attempt's frame did not land. The next one sends the move again.
-      }
-      const turnedYet = await page.evaluate(readLook);
-      if (Math.abs(turnedYet.yaw) > 5 || Math.abs(turnedYet.pitch) > 5) break;
+    const pitched = await page.evaluate(() => window.__fragSpawnPose ?? null);
+    if (
+      !pitched ||
+      !(Math.abs(pitched.yaw) < 1) ||
+      !(Math.abs(pitched.pitch) < 1)
+    ) {
+      errors.push(`restart spawn facing is yaw ${pitched?.yaw} pitch ${pitched?.pitch}`);
     }
-    await session.detach();
+    await nudgeLookOffSpawn(page);
     // The look is sampled on a later sim frame. A software-GL frame can block
     // for longer than 3 s of wall time, so the old deadline expired while the
     // move was still queued.
@@ -2331,10 +2541,16 @@ async function runDevSmoke(browser, errors) {
 
     await page.evaluate(() => window.__fragDamage(500));
     try {
-      await page.waitForFunction(
-        () => document.querySelector("#hud")?.getAttribute("data-mode") === "dead",
-        undefined,
-        { timeout: 2_000, polling: 50 },
+      await waitForSimGoal(
+        page,
+        () =>
+          page.evaluate(() => {
+            const canvas = document.querySelector("canvas");
+            const sim = canvas instanceof HTMLCanvasElement ? canvas.fragSim?.sim : Number.NaN;
+            return { sim, dead: document.querySelector("#hud")?.getAttribute("data-mode") === "dead" };
+          }),
+        (live) => live.dead,
+        "dev fatal damage",
       );
     } catch (error) {
       const message = error instanceof Error ? error.message.split("\n")[0] : String(error);
@@ -2819,13 +3035,17 @@ async function assertJumpPadSpeed(browser, errors) {
       { timeout: 8_000, polling: 50 },
     );
     await page.keyboard.press("Backquote");
-    await page.waitForFunction(
-      () => {
-        const text = document.querySelector("#fps-readout")?.textContent ?? "";
-        return text.includes("pos") && text.includes("m/s");
-      },
-      undefined,
-      { timeout: 8_000, polling: 100 },
+    await waitForSimGoal(
+      page,
+      () =>
+        page.evaluate(() => {
+          const text = document.querySelector("#fps-readout")?.textContent ?? "";
+          const canvas = document.querySelector("canvas");
+          const sim = canvas instanceof HTMLCanvasElement ? canvas.fragSim?.sim : Number.NaN;
+          return { sim, ready: text.includes("pos") && text.includes("m/s") };
+        }),
+      (live) => live.ready,
+      "speed readout",
     );
     let cruiseStart = Number.NaN;
     const cruised = await settleSimVerdict({
@@ -3089,16 +3309,19 @@ async function assertStationaryDamage(browser, errors) {
     });
     const stationaryUntil = WISP_WAVE1_SPAWN_GRACE + 4 * WISP_WAVE1_BURST_GAP;
     try {
-      await page.waitForFunction(
-        ({ grace, until }) => {
-          const canvas = document.querySelector("canvas");
-          const drones = canvas instanceof HTMLCanvasElement ? canvas.fragDrones : null;
-          if (!drones) return false;
-          if (drones.time < grace && (drones.fired !== 0 || drones.enforcerShots !== 0)) window.__graceOk = false;
-          return drones.time >= until;
-        },
-        { grace: WISP_WAVE1_SPAWN_GRACE, until: stationaryUntil },
-        { timeout: 40_000, polling: 50 },
+      await waitForSimGoal(
+        page,
+        () =>
+          page.evaluate((grace) => {
+            const canvas = document.querySelector("canvas");
+            const drones = canvas instanceof HTMLCanvasElement ? canvas.fragDrones : null;
+            const sim = canvas instanceof HTMLCanvasElement ? canvas.fragSim?.sim : Number.NaN;
+            const time = typeof drones?.time === "number" ? drones.time : Number.NaN;
+            if (drones && time < grace && (drones.fired !== 0 || drones.enforcerShots !== 0)) window.__graceOk = false;
+            return { sim: Number.isFinite(time) ? time : sim, time, ready: !!drones };
+          }, WISP_WAVE1_SPAWN_GRACE),
+        (live) => live.ready && live.time >= stationaryUntil,
+        "stationary fight",
       );
     } catch (error) {
       const message = error instanceof Error ? error.message.split("\n")[0] : String(error);
@@ -3246,14 +3469,19 @@ async function assertThrottledFire(browser, errors) {
     // a faster sim refills the magazine it just emptied. The burst has to
     // start from a full magazine, or the later clicks land in the reload and
     // the latch correctly throws them away.
-    await page.waitForFunction(
-      () => {
-        const canvas = document.querySelector("canvas");
-        const sim = canvas instanceof HTMLCanvasElement ? canvas.fragSim : null;
-        return !!sim && sim.reloading === false;
-      },
-      undefined,
-      { timeout: 15_000, polling: 50 },
+    await waitForSimGoal(
+      page,
+      () =>
+        page.evaluate(() => {
+          const canvas = document.querySelector("canvas");
+          const sim = canvas instanceof HTMLCanvasElement ? canvas.fragSim : null;
+          return {
+            sim: typeof sim?.sim === "number" ? sim.sim : Number.NaN,
+            idle: !!sim && sim.reloading === false,
+          };
+        }),
+      (live) => live.idle,
+      "burst reload idle",
     );
     let armed = await page.evaluate(() => {
       const canvas = document.querySelector("canvas");
@@ -3265,14 +3493,19 @@ async function assertThrottledFire(browser, errors) {
         errors.push(`cannot refill ${armed.mag}+${armed.reserve} before the burst`);
       } else {
         await page.keyboard.press("KeyR");
-        await page.waitForFunction(
-          () => {
-            const canvas = document.querySelector("canvas");
-            const sim = canvas instanceof HTMLCanvasElement ? canvas.fragSim : null;
-            return !!sim && sim.reloading === false && sim.mag === 40;
-          },
-          undefined,
-          { timeout: 15_000, polling: 50 },
+        await waitForSimGoal(
+          page,
+          () =>
+            page.evaluate(() => {
+              const canvas = document.querySelector("canvas");
+              const sim = canvas instanceof HTMLCanvasElement ? canvas.fragSim : null;
+              return {
+                sim: typeof sim?.sim === "number" ? sim.sim : Number.NaN,
+                full: !!sim && sim.reloading === false && sim.mag === 40,
+              };
+            }),
+          (live) => live.full,
+          "burst refill",
         );
       }
     }
@@ -3285,30 +3518,64 @@ async function assertThrottledFire(browser, errors) {
     if (ready.mag !== 40 || ready.reloading) {
       errors.push(`burst mag is ${ready.mag}+${ready.reserve} (reloading ${ready.reloading}), expected 40`);
     }
-    // One click per simulated frame. The rAF cap is 200 ms, so the clicks
-    // stay at least 125 ms of sim time apart. A software-GL frame can block
-    // the page for longer than 2 s of wall time, so the deadline is generous
-    // and the condition is the sim clock, not a fixed sleep.
+    // One click per Quill interval (125 ms of sim). A short frame samples the
+    // press and drops it, and a window event does not count while the lock is
+    // down. Dispatch on the canvas, wait until that shot is in the sim or the
+    // interval has passed, and send a dropped press once more. The eight shots
+    // still have to land, each a full interval apart.
     const clicks = 8;
     if (ready.mag === 40 && !ready.reloading) {
       for (let i = 0; i < clicks; i += 1) {
-        const mark = await page.evaluate(() => {
-          window.dispatchEvent(new MouseEvent("mousedown", { button: 0, buttons: 1, bubbles: true }));
-          window.dispatchEvent(new MouseEvent("mouseup", { button: 0, buttons: 0, bubbles: true }));
-          const canvas = document.querySelector("canvas");
-          const sim = canvas instanceof HTMLCanvasElement ? canvas.fragSim : null;
-          return { frames: sim?.frames ?? -1, sim: sim?.sim ?? -1 };
-        });
-        await page.waitForFunction(
-          (seen) => {
+        let landed = false;
+        for (let send = 0; send < 2 && !landed; send += 1) {
+          const mark = await page.evaluate(() => {
             const canvas = document.querySelector("canvas");
+            const target = canvas instanceof HTMLCanvasElement ? canvas : window;
+            target.dispatchEvent(new MouseEvent("mousedown", { button: 0, buttons: 1, bubbles: true }));
+            target.dispatchEvent(new MouseEvent("mouseup", { button: 0, buttons: 0, bubbles: true }));
             const sim = canvas instanceof HTMLCanvasElement ? canvas.fragSim : null;
-            if (!sim || typeof sim.frames !== "number" || typeof sim.sim !== "number") return false;
-            return sim.frames > seen.frames && sim.sim > seen.sim;
-          },
-          mark,
-          { timeout: 15_000, polling: 50 },
-        );
+            return {
+              sim: typeof sim?.sim === "number" ? sim.sim : -1,
+              shots: typeof sim?.shots === "number" ? sim.shots : -1,
+            };
+          });
+          let seen = null;
+          try {
+            seen = await waitForSimGoal(
+              page,
+              () =>
+                page.evaluate(() => {
+                  const canvas = document.querySelector("canvas");
+                  const sim = canvas instanceof HTMLCanvasElement ? canvas.fragSim : null;
+                  return {
+                    sim: typeof sim?.sim === "number" ? sim.sim : Number.NaN,
+                    shots: typeof sim?.shots === "number" ? sim.shots : -1,
+                  };
+                }),
+              (live) => live.shots > mark.shots || (Number.isFinite(live.sim) && live.sim > mark.sim + 0.125 + 0.25),
+              "burst click",
+            );
+          } catch {
+            // The sim did not sample this press. The count below fails the burst.
+          }
+          landed = !!seen && seen.shots > mark.shots;
+          if (!landed) continue;
+          try {
+            await waitForSimGoal(
+              page,
+              () =>
+                page.evaluate(() => {
+                  const canvas = document.querySelector("canvas");
+                  const sim = canvas instanceof HTMLCanvasElement ? canvas.fragSim : null;
+                  return { sim: typeof sim?.sim === "number" ? sim.sim : Number.NaN };
+                }),
+              (live) => Number.isFinite(live.sim) && live.sim >= mark.sim + 0.125,
+              "burst gap",
+            );
+          } catch {
+            // A stalled clock cannot separate the next click. The count fails closed.
+          }
+        }
       }
       const burstAfter = await readFire(page);
       const burstShots = burstAfter.shots - burstBefore.shots;
@@ -3629,6 +3896,8 @@ async function readSteadyDraw(page) {
     return new Promise((resolve) => {
       const startSim = canvas.fragSim.sim;
       const startWall = performance.now();
+      let lastSim = startSim;
+      let lastMove = startWall;
       const samples = [];
       const step = () => {
         const stats = canvas.fragStats;
@@ -3645,7 +3914,13 @@ async function readSteadyDraw(page) {
           sim,
         });
         const elapsed = typeof sim === "number" ? sim - startSim : 0;
-        if (hp > 0 && elapsed < limit && performance.now() - startWall < 45_000) requestAnimationFrame(step);
+        if (typeof sim === "number" && sim > lastSim) {
+          lastSim = sim;
+          lastMove = performance.now();
+        }
+        const stalled = performance.now() - lastMove > 15_000;
+        const ceiling = performance.now() - startWall > 180_000;
+        if (hp > 0 && elapsed < limit && !stalled && !ceiling) requestAnimationFrame(step);
         else resolve(samples);
       };
       requestAnimationFrame(step);
