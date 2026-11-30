@@ -26,6 +26,7 @@ import { CAPSULE_HEIGHT, CAPSULE_RADIUS, EYE_HEIGHT, type BoxSolid, type Hull, t
 import { damagePlayer } from "./player/hurt.ts";
 import type { PlayerStore } from "./player/state.ts";
 import { traceRay, traceSegment, type TraceHit } from "./trace.ts";
+import { orderBySeed } from "./seed.ts";
 import {
   DRONE_CAP,
   createWaveDirector,
@@ -211,6 +212,8 @@ export interface WispOptions {
   openingGrace?: number;
   seeds?: readonly { x: number; z: number }[];
   covers?: readonly { x: number; z: number }[];
+  /** Run seed. 0 keeps the fixed drone-seed order. */
+  seed?: number;
 }
 
 export interface WispSpawnSpace {
@@ -299,28 +302,38 @@ export function sphereHitsHull(position: Vec3, radius: number, hull: Hull): bool
   return false;
 }
 
-export function planWispSpawns(feet: Vec3, hull: Hull, count = WISP_COUNT, space?: WispSpawnSpace): Vec3[] {
+export function planWispSpawns(
+  feet: Vec3,
+  hull: Hull,
+  count = WISP_COUNT,
+  space?: WispSpawnSpace,
+  seed = 0,
+  wave = 1,
+): Vec3[] {
   const wanted = Math.max(0, Math.min(DRONE_CAP, Math.floor(count)));
   const found: Vec3[] = [];
   if (wanted === 0) return found;
   const seeds: { x: number; z: number }[] = [];
   const preferred = space?.seeds;
   if (preferred) {
-    for (let i = 0; i < preferred.length; i += 1) seeds.push(preferred[i]!);
+    const ordered = orderBySeed(preferred, seed, wave, 0x510);
+    for (let i = 0; i < ordered.length; i += 1) seeds.push(ordered[i]!);
   }
-  seeds.push(
+  const tail: { x: number; z: number }[] = [
     { x: feet.x, z: feet.z - 14 },
     { x: feet.x - 10, z: feet.z - 6 },
     { x: feet.x + 10, z: feet.z - 6 },
     { x: feet.x, z: feet.z + 10 },
-  );
+  ];
   for (let ring = 0; ring < 8; ring += 1) {
     const radius = 9 + ring * 1.1;
     for (let i = 0; i < 24; i += 1) {
       const angle = (i / 24) * Math.PI * 2 + ring * 0.17;
-      seeds.push({ x: feet.x + Math.cos(angle) * radius, z: feet.z + Math.sin(angle) * radius });
+      tail.push({ x: feet.x + Math.cos(angle) * radius, z: feet.z + Math.sin(angle) * radius });
     }
   }
+  const orderedTail = orderBySeed(tail, seed, wave, 0x511);
+  for (let i = 0; i < orderedTail.length; i += 1) seeds.push(orderedTail[i]!);
   for (let i = 0; i < seeds.length; i += 1) {
     const seed = seeds[i]!;
     const point = spawnPoint(seed.x, seed.z, feet, hull, space);
@@ -346,6 +359,7 @@ export function createWispSim(options: WispOptions): WispSim {
   const arena = options.bounds ?? ATRIUM_BOUNDS;
   const parapetTop = options.parapetY ?? PARAPET_Y;
   const openingGrace = options.openingGrace;
+  const runSeed = options.seed ?? 0;
   const graceFor = (wave: number): number =>
     wave <= 1 && openingGrace !== undefined ? openingGrace : wispSpawnGrace(wave);
   const spawnSpace: WispSpawnSpace | undefined =
@@ -652,7 +666,7 @@ export function createWispSim(options: WispOptions): WispSim {
 
   function spawnWave(feet: Vec3): void {
     const plan = director.plan();
-    const points = planWispSpawns(feet, hull, plan.drones, spawnSpace);
+    const points = planWispSpawns(feet, hull, plan.drones, spawnSpace, runSeed, director.wave);
     for (let i = 0; i < drones.length; i += 1) {
       const drone = drones[i]!;
       drone.alive = false;

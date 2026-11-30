@@ -28,6 +28,9 @@ import {
 } from "./smoke-fire.ts";
 import { YARD_VIEWS } from "../src/yard.ts";
 import { yardWavePlan } from "../src/yard-waves.ts";
+import { GROUND_Y } from "../src/atrium.ts";
+import { challengeLine } from "../src/challenge.ts";
+import { YARD_DECK_Y } from "../src/yard.ts";
 
 const root = path.resolve(import.meta.dirname, "..");
 const host = "127.0.0.1";
@@ -2867,7 +2870,9 @@ async function runDevSmoke(browser, errors) {
           const label = (document.querySelector("#copy-score")?.textContent ?? "").trim().toLowerCase();
           const line = document.querySelector("#copy-score-line");
           const shown =
-            line instanceof HTMLInputElement && line.hidden === false && line.value.startsWith("FRAG");
+            line instanceof HTMLInputElement &&
+            line.hidden === false &&
+            (line.value.startsWith("FRAG") || line.value.startsWith("https://frag.n6s.ai/"));
           return label === "copied" || shown;
         },
         undefined,
@@ -2888,7 +2893,9 @@ async function runDevSmoke(browser, errors) {
     });
     if (copied.hp !== "0") errors.push(`copy score restarted (hp ${copied.hp})`);
     const confirmed =
-      copied.label.toLowerCase() === "copied" || (!copied.lineHidden && copied.lineValue.startsWith("FRAG"));
+      copied.label.toLowerCase() === "copied" ||
+      (!copied.lineHidden &&
+        (copied.lineValue.startsWith("FRAG") || copied.lineValue.startsWith("https://frag.n6s.ai/")));
     if (!confirmed) errors.push(`copy score did not confirm (${JSON.stringify(copied)})`);
     await page.evaluate(() => {
       const active = document.activeElement;
@@ -3008,6 +3015,27 @@ async function runDevSmoke(browser, errors) {
     if (devLog.trim()) errors.push(devLog.trim().slice(-500));
   } finally {
     if (devReady) {
+      try {
+        await assertChallengeRecap(browser, errors, {
+          search: "?seed=4&beat=0&wave=1",
+          label: "challenge-beaten",
+          line: challengeLine("atrium", 0, 1),
+          y: GROUND_Y,
+          verdict: "Challenge beaten",
+          shot: "challenge-beaten.png",
+        });
+        await assertChallengeRecap(browser, errors, {
+          search: "?level=yard&seed=4&beat=14&wave=5",
+          label: "challenge-missed",
+          line: challengeLine("yard", 14, 5),
+          y: YARD_DECK_Y,
+          verdict: "Challenge missed",
+          shot: "challenge-missed.png",
+        });
+      } catch (error) {
+        const message = error instanceof Error ? error.message.split("\n")[0] : String(error);
+        errors.push(`challenge recap failed: ${message}`);
+      }
       try {
         await measureYardFight(browser, errors);
       } catch (error) {
@@ -4643,6 +4671,7 @@ async function assertTitleSettings(browser, errors) {
   try {
     await page.addInitScript(() => {
       window.__fragBenchHp = 50000;
+      window.__fragSeed = 0;
     });
     await page.goto(`${origin}/`, { waitUntil: "load", timeout: 20_000 });
     await page.waitForSelector("#title-settings", { timeout: 15_000 });
@@ -4824,6 +4853,219 @@ async function assertBestsOnReload(page, errors) {
   }
 }
 
+function copyOgArtifacts() {
+  try {
+    const artifacts = "/opt/cursor/artifacts";
+    fs.mkdirSync(artifacts, { recursive: true });
+    for (const name of ["atrium", "yard"]) {
+      fs.copyFileSync(path.join(root, "public/og", `${name}.png`), path.join(artifacts, `og-${name}.png`));
+    }
+  } catch (error) {
+    const message = error instanceof Error ? error.message.split("\n")[0] : String(error);
+    console.log(`og artifact copy skipped: ${message}`);
+  }
+}
+
+async function readSpots(page) {
+  return page.evaluate(() => {
+    const canvas = document.querySelector("canvas");
+    const drones = canvas instanceof HTMLCanvasElement ? canvas.fragDrones : null;
+    const pose = canvas instanceof HTMLCanvasElement ? canvas.fragPose : null;
+    return {
+      y: typeof pose?.y === "number" ? pose.y : null,
+      count: drones?.count ?? null,
+      spots: (drones?.drones ?? [])
+        .filter((drone) => drone.alive)
+        .map((drone) => [drone.x, drone.y, drone.z]),
+    };
+  });
+}
+
+function sameSpots(a, b) {
+  if (!a || !b || a.spots.length !== b.spots.length || a.spots.length === 0) return false;
+  for (let i = 0; i < a.spots.length; i += 1) {
+    for (let k = 0; k < 3; k += 1) {
+      if (Math.abs(a.spots[i][k] - b.spots[i][k]) > 1e-3) return false;
+    }
+  }
+  return true;
+}
+
+async function openChallenge(browser, url, label) {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+  noteConsole(page, errors, label);
+  page.on("request", (request) => {
+    const req = request.url();
+    if (req.startsWith(`${origin}/`) || req === origin || req.startsWith(`${devOrigin}/`) || req === devOrigin || req.startsWith("data:")) return;
+    errors.push(`${label} unexpected network request: ${req}`);
+  });
+  await page.goto(url, { waitUntil: "load", timeout: 30_000 });
+  await page.waitForFunction(
+    () => {
+      const canvas = document.querySelector("canvas");
+      return canvas instanceof HTMLCanvasElement && !!canvas.fragStats && canvas.fragStats.calls > 0;
+    },
+    undefined,
+    { timeout: 20_000 },
+  );
+  return page;
+}
+
+async function assertChallenge(browser, errors) {
+  copyOgArtifacts();
+  const page = await openChallenge(
+    browser,
+    `${origin}/?level=yard&seed=8&beat=14&wave=5`,
+    "challenge",
+  );
+  try {
+    const title = await page.evaluate(() => {
+      const line = document.querySelector("#challenge-line");
+      return {
+        text: line?.textContent ?? "",
+        hidden: line instanceof HTMLElement ? line.hidden : true,
+        html: line instanceof HTMLElement ? line.innerHTML : "",
+      };
+    });
+    const expected = challengeLine("yard", 14, 5);
+    if (title.hidden || title.text !== expected || title.html !== expected) {
+      errors.push(`challenge title is ${JSON.stringify(title)}`);
+    }
+    await capturePage(page, "challenge-title.png");
+    const first = await readSpots(page);
+    const again = await openChallenge(browser, `${origin}/?level=yard&seed=8&beat=14&wave=5`, "challenge-replay");
+    const second = await readSpots(again);
+    const otherPage = await openChallenge(browser, `${origin}/?level=yard&seed=9&beat=14&wave=5`, "challenge-other");
+    const other = await readSpots(otherPage);
+    await again.close();
+    await otherPage.close();
+    if (!sameSpots(first, second)) errors.push(`seed 8 yard spawns differed ${JSON.stringify(first)} / ${JSON.stringify(second)}`);
+    if (sameSpots(first, other)) errors.push("seed 8 and seed 9 yard spawns matched");
+    await playFromTitle(page);
+    await page.waitForFunction(
+      () => document.querySelector("#app-shell")?.getAttribute("data-phase") === "playing",
+      undefined,
+      { timeout: 5_000 },
+    );
+    const played = await readSpots(page);
+    if (!(Math.abs((played.y ?? 99) - YARD_DECK_Y) < 0.05)) {
+      errors.push(`challenge play was not the yard (y ${played.y})`);
+    }
+  } catch (error) {
+    const message = error instanceof Error ? error.message.split("\n")[0] : String(error);
+    errors.push(`challenge link failed: ${message}`);
+  } finally {
+    await page.close();
+  }
+
+  const malformed = await openChallenge(
+    browser,
+    `${origin}/?level=%3Cscript%3Ealert(1)%3C/script%3E&seed=-1&beat=abc&wave=999999999999999`,
+    "challenge-bad",
+  );
+  try {
+    const bad = await malformed.evaluate(() => {
+      const line = document.querySelector("#challenge-line");
+      return {
+        text: line?.textContent ?? "",
+        hidden: line instanceof HTMLElement ? line.hidden : true,
+        leaked: document.documentElement.innerHTML.includes("alert(1)"),
+        y: document.querySelector("canvas") instanceof HTMLCanvasElement ? document.querySelector("canvas").fragPose?.y : null,
+      };
+    });
+    if (!bad.hidden || bad.text !== "" || bad.leaked) errors.push(`malformed challenge rendered ${JSON.stringify(bad)}`);
+    if (!(Math.abs((bad.y ?? 99) - GROUND_Y) < 0.05)) errors.push(`malformed level was not the atrium (y ${bad.y})`);
+    const huge = await openChallenge(
+      browser,
+      `${origin}/?level=nope&seed=-1&beat=999999999999&wave=-4`,
+      "challenge-huge",
+    );
+    try {
+      const shown = await huge.evaluate(() => {
+        const line = document.querySelector("#challenge-line");
+        return { text: line?.textContent ?? "", html: line instanceof HTMLElement ? line.innerHTML : "" };
+      });
+      const clamped = challengeLine("atrium", 9999, 1);
+      if (shown.text !== clamped || shown.html !== clamped || shown.text.includes("999999999999")) {
+        errors.push(`clamped challenge rendered ${JSON.stringify(shown)}`);
+      }
+      await playFromTitle(huge);
+      await huge.waitForFunction(
+        () => document.querySelector("#app-shell")?.getAttribute("data-phase") === "playing",
+        undefined,
+        { timeout: 5_000 },
+      );
+    } finally {
+      await huge.close();
+    }
+  } catch (error) {
+    const message = error instanceof Error ? error.message.split("\n")[0] : String(error);
+    errors.push(`malformed challenge failed: ${message}`);
+  } finally {
+    await malformed.close();
+  }
+}
+
+async function assertChallengeRecap(browser, errors, spec) {
+  const page = await openChallenge(browser, `${devOrigin}/${spec.search}`, spec.label);
+  try {
+    const title = await page.evaluate(() => document.querySelector("#challenge-line")?.textContent ?? "");
+    if (title !== spec.line) errors.push(`${spec.label} title is ${JSON.stringify(title)}`);
+    await playFromTitle(page);
+    await page.waitForFunction(
+      () => document.querySelector("#app-shell")?.getAttribute("data-phase") === "playing",
+      undefined,
+      { timeout: 5_000 },
+    );
+    const y = await page.evaluate(() => {
+      const canvas = document.querySelector("canvas");
+      return canvas instanceof HTMLCanvasElement ? canvas.fragPose?.y : null;
+    });
+    if (!(Math.abs((y ?? 99) - spec.y) < 0.05)) errors.push(`${spec.label} play y is ${y}`);
+    const killed = await page.evaluate(() => {
+      if (typeof window.__fragDamage !== "function") return false;
+      window.__fragDamage(500);
+      return true;
+    });
+    if (!killed) {
+      errors.push(`${spec.label} damage hook missing`);
+      return;
+    }
+    await waitForSimGoal(
+      page,
+      () =>
+        page.evaluate(() => {
+          const canvas = document.querySelector("canvas");
+          const sim = canvas instanceof HTMLCanvasElement ? canvas.fragSim?.sim : Number.NaN;
+          const verdict = document.querySelector("#recap-challenge");
+          return {
+            sim,
+            dead: document.querySelector("#hud")?.getAttribute("data-mode") === "dead",
+            text: verdict?.textContent ?? "",
+          };
+        }),
+      (live) => live.dead && live.text.length > 0,
+      spec.label,
+    );
+    const recap = await page.evaluate(() => {
+      const verdict = document.querySelector("#recap-challenge");
+      return {
+        text: verdict?.textContent ?? "",
+        html: verdict instanceof HTMLElement ? verdict.innerHTML : "",
+      };
+    });
+    if (recap.text !== spec.verdict || recap.html !== spec.verdict) {
+      errors.push(`${spec.label} recap is ${JSON.stringify(recap)}`);
+    }
+    await capturePage(page, spec.shot);
+  } catch (error) {
+    const message = error instanceof Error ? error.message.split("\n")[0] : String(error);
+    errors.push(`${spec.label} failed: ${message}`);
+  } finally {
+    await page.close();
+  }
+}
+
 try {
   await waitForPort(20_000);
   const browser = await chromium.launch({
@@ -4836,6 +5078,14 @@ try {
       "--enable-precise-memory-info",
     ],
   });
+  const openPage = browser.newPage.bind(browser);
+  browser.newPage = async (options) => {
+    const page = await openPage(options);
+    await page.addInitScript(() => {
+      window.__fragSeed = 0;
+    });
+    return page;
+  };
   try {
     const sample = await sampleOptInFrame(browser, errors);
     if (sample.error) errors.push(sample.error);
@@ -4993,6 +5243,7 @@ try {
 
     await assertTitleSettings(browser, errors);
     await assertLevelMenu(browser, errors);
+    await assertChallenge(browser, errors);
     await runDevSmoke(browser, errors);
     await assertYard(browser, errors);
 

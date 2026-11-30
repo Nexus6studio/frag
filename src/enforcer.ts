@@ -48,6 +48,7 @@ import type { CueListener } from "./cues.ts";
 import { HIT_FLASH_SECONDS } from "./feel.ts";
 import { createBloodGore, type GoreDecal, type GorePart } from "./gore.ts";
 import { applyDamage } from "./pickups.ts";
+import { compareSpawns } from "./seed.ts";
 import { damagePlayer } from "./player/hurt.ts";
 import type { PlayerStore } from "./player/state.ts";
 import { traceSegment, type TraceHit } from "./trace.ts";
@@ -173,6 +174,8 @@ export interface EnforcerOptions {
   blocked?: (x: number, z: number) => boolean;
   /** False on a map with no sunken well. The atrium default refuses the well. */
   forbidCenter?: boolean;
+  /** Run seed. 0 keeps farthest-first spawns. */
+  seed?: number;
 }
 
 interface Unit extends EnforcerUnit {
@@ -236,6 +239,7 @@ export function createEnforcerSim(options: EnforcerOptions): EnforcerSim {
   const spawns = options.spawns ?? SPAWNS;
   const blocked = options.blocked ?? inJumpSlot;
   const forbidCenter = options.forbidCenter !== false;
+  const runSeed = options.seed ?? 0;
 
   const units: Unit[] = [];
   for (let i = 0; i < ENFORCER_CAP; i += 1) {
@@ -285,7 +289,7 @@ export function createEnforcerSim(options: EnforcerOptions): EnforcerSim {
 
   function spawnCount(count: number, feet: Vec3): void {
     const wanted = Math.max(0, Math.min(ENFORCER_CAP, Math.floor(count)));
-    const points = planSpawns(feet, hull, wanted, spawns, bounds, forbidCenter);
+    const points = planSpawns(feet, hull, wanted, spawns, bounds, forbidCenter, runSeed, director?.wave ?? 1);
     for (let i = 0; i < units.length; i += 1) deactivate(units[i]!);
     for (let i = 0; i < sparks.length; i += 1) sparks[i]!.alive = false;
     for (let i = 0; i < flashes.length; i += 1) flashes[i]!.alive = false;
@@ -650,6 +654,8 @@ function planSpawns(
   spawns: readonly NavNode[] = SPAWNS,
   bounds: ArenaBounds = ATRIUM_BOUNDS,
   forbidCenter = true,
+  runSeed = 0,
+  wave = 1,
 ): Vec3[] {
   if (count === 0) return [];
   const ranked: { x: number; y: number; z: number; d: number; i: number }[] = [];
@@ -665,7 +671,7 @@ function planSpawns(
       i,
     });
   }
-  ranked.sort((a, b) => b.d - a.d || a.i - b.i);
+  ranked.sort((a, b) => compareSpawns(a, b, runSeed, wave));
   const found: Vec3[] = [];
   for (let i = 0; i < ranked.length; i += 1) {
     const point = ranked[i]!;

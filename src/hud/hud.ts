@@ -5,6 +5,7 @@ import type { DeathRecap } from "../waves.ts";
 import { acceptRestartClick, bindHud, recapAcceptsInput, recapClickAction, recapEnterAction, recapTargetAt, type HudElements } from "./model";
 import { announcementView, type CalloutSample } from "./callouts";
 import { speedReadout, type PlanarVelocity } from "./speed";
+import { challengeVerdict, shareText, type ChallengeTarget, type RunShare } from "../challenge.ts";
 import { COPY_LABEL, COPIED_LABEL, applyCopyFeedback, createScoreBook, readClipboard, scoreFromRecap, scoreLine, writeScoreLine } from "../scores.ts";
 import { isPauseResume } from "../shell";
 
@@ -13,6 +14,8 @@ export function mountHud(
   hooks?: {
     onRestart?: () => void;
     getRecap?: () => DeathRecap;
+    share?: () => RunShare;
+    challenge?: ChallengeTarget | null;
     /** One window mousedown already exists for fire. Death tracking uses that. */
     trackPointer?: (down: () => void, up: () => void) => void;
   },
@@ -97,6 +100,9 @@ export function mountHud(
   const hint = document.createElement("p");
   hint.className = "recap-hint";
   hint.textContent = "click to restart";
+  const verdict = document.createElement("p");
+  verdict.id = "recap-challenge";
+  verdict.hidden = true;
   const copy = document.createElement("button");
   copy.type = "button";
   copy.id = "copy-score";
@@ -109,7 +115,7 @@ export function mountHud(
   fallback.spellcheck = false;
   fallback.autocomplete = "off";
   fallback.setAttribute("aria-label", "Score");
-  death.append(waveStat.row, fragsStat.row, timeStat.row, hint, copy, fallback);
+  death.append(waveStat.row, fragsStat.row, timeStat.row, verdict, hint, copy, fallback);
 
   const mute = document.createElement("p");
   mute.id = "hud-mute";
@@ -202,6 +208,13 @@ export function mountHud(
       copy.textContent = COPY_LABEL;
       fallback.hidden = true;
       fallback.value = "";
+      verdict.hidden = true;
+      verdict.textContent = "";
+    } else {
+      const recap = hooks?.getRecap?.();
+      const text = challengeVerdict(recap ?? { frags: 0, wave: 1 }, hooks?.challenge ?? null);
+      verdict.hidden = text === null;
+      verdict.textContent = text ?? "";
     }
   });
 
@@ -239,7 +252,9 @@ export function mountHud(
     if (!copyReady() || player.get().hp > 0) return;
     const recap = hooks?.getRecap?.();
     if (!recap) return;
-    const line = scoreLine(scoreFromRecap(recap));
+    const scored = scoreFromRecap(recap);
+    const shared = hooks?.share?.();
+    const line = shared ? shareText(shared.level, shared.seed, scored) : scoreLine(scored);
     const ticket = ++copyTicket;
     void writeScoreLine(line, readClipboard(navigator)).then(
       (result) => {

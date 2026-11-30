@@ -15,7 +15,9 @@ import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { ATRIUM_JUMP_PADS, ATRIUM_PADS, ATRIUM_RAMPS, ATRIUM_SPAWN, createAtriumHull, createAtriumMover, needsRespawn } from "./atrium.ts";
-import { levelId } from "./level.ts";
+import { applyShareMeta, harnessSeed, randomSeed, resolveRun } from "./challenge.ts";
+import { rollWavePlan } from "./seed.ts";
+import { waveSpawnCounts } from "./waves.ts";
 import { createYardNav } from "./yard-nav.ts";
 import { addYard } from "./yard-view.ts";
 import { YARD_OPENING_GRACE, yardWavePlan } from "./yard-waves.ts";
@@ -85,6 +87,11 @@ function harnessFrozen(): boolean {
   return (window as Window & { __fragFreeze?: unknown }).__fragFreeze === true;
 }
 
+function bootSeed(): number {
+  const forced = harnessSeed((window as Window & { __fragSeed?: unknown }).__fragSeed);
+  return forced ?? randomSeed();
+}
+
 function harnessFlag(name: "__fragKeepDrawingBuffer"): boolean {
   const host = globalThis as unknown as Record<string, unknown>;
   return host[name] === true;
@@ -126,6 +133,8 @@ const hear = (event: SimEvent): void => {
   else if (event.type === "enemy-kill") feedback.noteHit(true);
 };
 let playerDead = (): boolean => false;
+const run = resolveRun(window.location.search, bootSeed());
+applyShareMeta(run.level);
 mountTitleMenu();
 const shell = mountShell(renderer.domElement, {
   onGesture() {
@@ -164,7 +173,7 @@ player.subscribe((state) => {
 });
 audio.setHp(heardHp);
 
-const yardMode = levelId(window.location.search) === "yard";
+const yardMode = run.level === "yard";
 const spawn = yardMode ? YARD_SPAWN : ATRIUM_SPAWN;
 const levelPads = yardMode ? YARD_PADS : ATRIUM_PADS;
 const hull = yardMode ? createYardHull() : createAtriumHull();
@@ -216,6 +225,8 @@ const fight = createFight({
   hitboxes: playerHitboxes,
   origin: spawn,
   onEvent: hear,
+  seed: run.seed,
+  compose: (wave) => rollWavePlan(yardMode ? yardWavePlan(wave) : waveSpawnCounts(wave), run.seed, wave),
   ...(yardMode
     ? {
         bounds: YARD_BOUNDS,
@@ -223,7 +234,6 @@ const fight = createFight({
         spawns: YARD_SPAWNS,
         blocked: () => false,
         forbidCenter: false,
-        compose: yardWavePlan,
         canisterPlacements: [],
         parapetY: YARD_PARAPET_TOP,
         openingGrace: YARD_OPENING_GRACE,
@@ -276,6 +286,8 @@ function restartRun(): void {
 const hud = mountHud(player, {
   onRestart: restartRun,
   getRecap: () => wisps.recap(),
+  share: () => ({ level: run.level, seed: run.seed }),
+  challenge: run.beat !== null && run.wave !== null ? { beat: run.beat, wave: run.wave } : null,
   trackPointer(down, up) {
     onPointerDown = down;
     onPointerUp = up;

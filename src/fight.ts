@@ -120,11 +120,14 @@ export function createFight(options: {
   openingGrace?: number;
   wispSeeds?: readonly { x: number; z: number }[];
   wispCovers?: readonly { x: number; z: number }[];
+  /** Run seed. 0 keeps the original spawn order. */
+  seed?: number;
 }): Fight {
   const director = createWaveDirector({
     enforcersEnabled: options.enforcersEnabled,
     compose: options.compose,
   });
+  const runSeed = options.seed ?? 0;
   let blastTargets: () => readonly BlastTarget[] = () => [];
   const canisters = createCanisterSim({
     hitboxes: options.hitboxes,
@@ -146,6 +149,7 @@ export function createFight(options: {
     spawns: options.spawns,
     blocked: options.blocked,
     forbidCenter: options.forbidCenter,
+    seed: runSeed,
   });
   const rushers = createRusherSim({
     hull: options.hull,
@@ -159,6 +163,7 @@ export function createFight(options: {
     spawns: options.spawns,
     blocked: options.blocked,
     forbidCenter: options.forbidCenter,
+    seed: runSeed,
   });
   const wisps = createWispSim({
     hull: options.hull,
@@ -171,6 +176,7 @@ export function createFight(options: {
     openingGrace: options.openingGrace,
     seeds: options.wispSeeds,
     covers: options.wispCovers,
+    seed: runSeed,
     alliesAlive: () => enforcers.aliveCount() + rushers.aliveCount(),
     onWaveSpawn: (plan, feet) => {
       enforcers.spawnCount(plan.enforcers, feet);
