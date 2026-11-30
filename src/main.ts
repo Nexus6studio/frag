@@ -359,6 +359,9 @@ if (import.meta.env.DEV) {
     killAlive(): void {
       fight.killAll();
     },
+    spillGore(): boolean {
+      return fight.spillGore();
+    },
     snapshot() {
       return fight.snapshot();
     },

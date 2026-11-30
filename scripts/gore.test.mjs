@@ -271,6 +271,28 @@ test("the visor slit is amber-red and a shot draws a muzzle flash plus a tracer"
   assert.equal(tracers.count, 2);
 });
 
+test("spillGore puts blood on a living rusher and leaves the roster up", () => {
+  const hull = createAtriumHull();
+  const player = createPlayerState({ hp: 500 });
+  const fight = createFight({
+    hull,
+    player,
+    hitboxes: createHitboxWorld(),
+    origin: ATRIUM_SPAWN,
+  });
+  const feet = { x: ATRIUM_SPAWN.x, y: ATRIUM_SPAWN.y, z: ATRIUM_SPAWN.z };
+  fight.rushers.place(0, { x: feet.x + 3, y: feet.y, z: feet.z });
+  fight.enforcers.place(0, { x: feet.x - 3, y: feet.y, z: feet.z });
+  const drones = fight.wisps.aliveCount();
+  assert.equal(fight.snapshot().gore, 0);
+  assert.equal(fight.spillGore(), true);
+  const snap = fight.snapshot();
+  assert.ok(snap.gore > 0, `gore ${snap.gore}`);
+  assert.equal(snap.rusherAlive, 1);
+  assert.equal(fight.enforcers.aliveCount(), 1);
+  assert.equal(fight.wisps.aliveCount(), drones);
+});
+
 function census(scene) {
   const geometries = new Set();
   const textures = new Set();

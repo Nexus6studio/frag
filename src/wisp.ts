@@ -912,6 +912,7 @@ export function exposeRunDebug(
   target: object,
   sim: {
     killAlive(): void;
+    spillGore?: () => boolean;
     snapshot(): object;
     poseLunge?: () => void;
     poseWindup?: (ahead?: number) => void;
@@ -937,6 +938,9 @@ export function exposeRunDebug(
     value: {
       killAlive(): void {
         sim.killAlive();
+      },
+      spillGore(): boolean {
+        return sim.spillGore?.() ?? false;
       },
       get snapshot(): object {
         return sim.snapshot();

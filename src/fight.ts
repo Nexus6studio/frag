@@ -23,6 +23,8 @@ export interface Fight {
   /** Age enemy hit flashes without stepping the fight. */
   tickFlash(dt: number): void;
   killAll(): void;
+  /** Drop blood on one living rusher, or an enforcer if no rusher is up. The roster stays. */
+  spillGore(): boolean;
   snapshot(): WispSnapshot & {
     enforcerAlive: number;
     enforcerShots: number;
@@ -31,7 +33,17 @@ export interface Fight {
     enforcerUnits: { x: number; y: number; z: number; alive: boolean; hp: number }[];
     rusherAlive: number;
     rusherLunges: number;
+    /** Live blood spray, gibs, and decals from enforcers and rushers. */
+    gore: number;
+    /** Armed canisters. The yard's empty placement list stays at zero. */
+    canisters: number;
   };
+}
+
+function liveParts(parts: readonly { alive: boolean }[]): number {
+  let count = 0;
+  for (let i = 0; i < parts.length; i += 1) if (parts[i]!.alive) count += 1;
+  return count;
 }
 
 function blastList(wisps: WispSim, enforcers: EnforcerSim, rushers: RusherSim): BlastTarget[] {
@@ -196,6 +208,9 @@ export function createFight(options: {
       rushers.killAlive();
       wisps.killAlive();
     },
+    spillGore(): boolean {
+      return rushers.spillBlood() || enforcers.spillBlood();
+    },
     snapshot() {
       const drones = wisps.snapshot();
       const hounds = enforcers.snapshot();
@@ -209,6 +224,14 @@ export function createFight(options: {
         enforcerUnits: hounds.units,
         rusherAlive: flankers.alive,
         rusherLunges: flankers.lunges,
+        gore:
+          liveParts(enforcers.spray) +
+          liveParts(enforcers.gibs) +
+          liveParts(enforcers.decals) +
+          liveParts(rushers.spray) +
+          liveParts(rushers.gibs) +
+          liveParts(rushers.decals),
+        canisters: canisters.armedCount(),
       };
     },
   };

@@ -113,6 +113,8 @@ export interface RusherSim {
   update(dt: number, feet: Vec3): void;
   aliveCount(): number;
   hurt(index: number, amount: number): void;
+  /** Drop blood at one living rusher. The unit stays up so a draw sample can include both. */
+  spillBlood(): boolean;
   tickFlash(dt: number): void;
   killAlive(): void;
   spawnCount(count: number, feet: Vec3, occupied?: readonly Vec3[]): void;
@@ -494,6 +496,15 @@ export function createRusherSim(options: RusherOptions): RusherSim {
       const unit = units[index];
       if (!unit) return;
       applyHit(unit, amount);
+    },
+    spillBlood(): boolean {
+      for (let i = 0; i < units.length; i += 1) {
+        const unit = units[i]!;
+        if (!unit.alive) continue;
+        gore.burst(unit.position, hull);
+        return true;
+      }
+      return false;
     },
     tickFlash(dt: number): void {
       if (!(dt > 0)) return;

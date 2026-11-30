@@ -143,6 +143,8 @@ export interface EnforcerSim {
   update(dt: number, feet: Vec3): void;
   aliveCount(): number;
   hurt(index: number, amount: number): void;
+  /** Drop blood at one living enforcer. The unit stays up so a draw sample can include both. */
+  spillBlood(): boolean;
   /** Age the hit flash. Safe to call when the rest of the sim is paused. */
   tickFlash(dt: number): void;
   killAlive(): void;
@@ -461,6 +463,15 @@ export function createEnforcerSim(options: EnforcerOptions): EnforcerSim {
       const unit = units[index];
       if (!unit) return;
       applyHit(unit, amount);
+    },
+    spillBlood(): boolean {
+      for (let i = 0; i < units.length; i += 1) {
+        const unit = units[i]!;
+        if (!unit.alive) continue;
+        gore.burst(unit.position, hull);
+        return true;
+      }
+      return false;
     },
     tickFlash(dt: number): void {
       if (!(dt > 0)) return;
