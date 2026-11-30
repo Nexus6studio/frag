@@ -1,16 +1,18 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ATRIUM_SPAWN, createAtriumHull, createAtriumMover } from "../src/atrium.ts";
+import { BANNER_SECONDS } from "../src/hud/callouts.ts";
 import { createFight } from "../src/fight.ts";
 import { createHitboxWorld } from "../src/hitbox.ts";
 import { GROUND_ACCEL, MAX_FRAME_SECONDS, createMoveState } from "../src/move.ts";
 import { createPlayerState } from "../src/player/state.ts";
 import { QUILL_INTERVAL, QUILL_MAG, QUILL_RELOAD, createQuill } from "../src/quill.ts";
 import { WAVE_GAP_SECONDS } from "../src/waves.ts";
-import { WISP_BOLT_GAP, WISP_TELEGRAPH, WISP_WAVE1_BURST_GAP, wispSpawnGrace } from "../src/wisp.ts";
+import { WISP_BOLT_GAP, WISP_TELEGRAPH, WISP_WAVE1_BURST_GAP, createWispSim, wispSpawnGrace } from "../src/wisp.ts";
 import {
   FORWARD_MOVE_METERS,
   HELD_FIRE_ROUNDS,
+  bannerWatchBudgetSeconds,
   forwardMoveBudgetSeconds,
   heldFireBudgetSeconds,
   LOOK_PITCH_AWAY,
@@ -20,8 +22,11 @@ import {
   judgeLookLeftSpawn,
   judgeReload,
   judgeWave3Bolts,
+  lookAttemptExpired,
   lookLeaveBudgetSeconds,
+  lookLockBudgetSeconds,
   quieterDraw,
+  retryChallengeNavigation,
   releaseHeldFire,
   reloadBudgetSeconds,
   steadyDrawWindowSeconds,
@@ -67,6 +72,46 @@ test("the steady draw window is one wave-1 gun cycle plus a clamped frame", () =
     WISP_TELEGRAPH + WISP_BOLT_GAP + WISP_WAVE1_BURST_GAP + MAX_FRAME_SECONDS,
   );
   assert.ok(steadyDrawWindowSeconds() > WISP_WAVE1_BURST_GAP);
+});
+
+test("every steady draw window of a living wave 1 includes a quiet frame", () => {
+  const player = createPlayerState();
+  const sim = createWispSim({
+    hull: createAtriumHull(),
+    player,
+    hitboxes: createHitboxWorld(),
+    origin: ATRIUM_SPAWN,
+  });
+  const dt = 1 / 60;
+  const budget = steadyDrawWindowSeconds();
+  const frames = [];
+  let t = 0;
+  while (t < 25) {
+    player.set({ hp: 100 });
+    sim.update(dt, ATRIUM_SPAWN);
+    t += dt;
+    const telegraph = sim.drones.some((drone) => drone.alive && drone.phase === "telegraph");
+    frames.push({ t, quiet: sim.snapshot().bolts === 0 && !telegraph });
+  }
+  let misses = 0;
+  for (let i = 0; i < frames.length; i += 1) {
+    const start = frames[i].t;
+    if (start < 8) continue;
+    let saw = false;
+    let end = start;
+    for (let j = i; j < frames.length && frames[j].t < start + budget; j += 1) {
+      end = frames[j].t;
+      if (frames[j].quiet) saw = true;
+    }
+    if (end - start < budget - dt) break;
+    if (!saw) misses += 1;
+  }
+  assert.equal(misses, 0);
+});
+
+test("the banner watch budget is the plate plus one clamped frame, not a 2s wall timeout", () => {
+  assert.equal(bannerWatchBudgetSeconds(), BANNER_SECONDS + MAX_FRAME_SECONDS);
+  assert.ok(bannerWatchBudgetSeconds() < 2);
 });
 
 test("the steady draw keeps a living frame with no bolt and the fewer draws", () => {
@@ -423,20 +468,60 @@ function lookSample(overrides) {
   return { sim: 0, yaw: 0, pitch: 0, ...overrides };
 }
 
-test("the look budget is two clamped frames, not a 3 s wall timeout", () => {
+test("the look budget is eight clamped frames after the lock, not a 3 s wall timeout", () => {
   assert.equal(LOOK_YAW_AWAY, 5);
   assert.equal(LOOK_PITCH_AWAY, 15);
-  assert.equal(lookLeaveBudgetSeconds(), 2 * MAX_FRAME_SECONDS);
-  assert.ok(lookLeaveBudgetSeconds() < 1);
+  assert.equal(lookLeaveBudgetSeconds(), 8 * MAX_FRAME_SECONDS);
+  assert.equal(lookLockBudgetSeconds(), 16 * MAX_FRAME_SECONDS);
+  assert.ok(lookLeaveBudgetSeconds() > 0.517);
+  assert.ok(lookLeaveBudgetSeconds() < 3);
 });
 
-test("a look that stays on spawn facing fails once two clamped frames have elapsed", () => {
+test("a look still on spawn facing at 0.517s is pending, and fails only after the nudge budget", () => {
   const start = { sim: 2 };
+  const flake = judgeLookLeftSpawn(start, lookSample({ sim: 2.517 }));
+  assert.equal(flake.state, "pending");
   const early = judgeLookLeftSpawn(start, lookSample({ sim: 2.2 }));
   assert.equal(early.state, "pending");
   const late = judgeLookLeftSpawn(start, lookSample({ sim: 2 + lookLeaveBudgetSeconds() + 0.01 }));
   assert.equal(late.state, "fail");
   assert.equal(late.code, "not-turned");
+});
+
+test("lock time does not spend the look sample budget, and one retry is only a navigation timeout", () => {
+  const startSim = 4.8;
+  assert.equal(
+    lookAttemptExpired({ sim: startSim + 0.517, startSim, dispatchedSim: null }),
+    false,
+  );
+  assert.equal(
+    lookAttemptExpired({ sim: startSim + lookLockBudgetSeconds() + 0.01, startSim, dispatchedSim: null }),
+    true,
+  );
+  const dispatchedSim = startSim + 1.5;
+  assert.equal(lookAttemptExpired({ sim: dispatchedSim + 0.517, startSim, dispatchedSim }), false);
+  assert.equal(
+    lookAttemptExpired({
+      sim: dispatchedSim + lookLeaveBudgetSeconds() + 0.01,
+      startSim,
+      dispatchedSim,
+    }),
+    true,
+  );
+  const navigationTimeout = {
+    name: "TimeoutError",
+    message: 'page.goto: Timeout 60000ms exceeded.\nCall log:\n  - navigating to "http://127.0.0.1:4173/", waiting until "domcontentloaded"',
+  };
+  const bootStall = new Error("challenge: boot stalled at canvas");
+  const otherTimeout = {
+    name: "TimeoutError",
+    message: "page.waitForSelector: Timeout 30000ms exceeded.",
+  };
+  assert.equal(retryChallengeNavigation(0, navigationTimeout), true);
+  assert.equal(retryChallengeNavigation(1, navigationTimeout), false);
+  assert.equal(retryChallengeNavigation(0, bootStall), false);
+  assert.equal(retryChallengeNavigation(0, otherTimeout), false);
+  assert.equal(retryChallengeNavigation(0, new Error("net::ERR_CONNECTION_REFUSED")), false);
 });
 
 test("pitch or yaw past the spawn facing passes before the budget", () => {
