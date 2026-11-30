@@ -1789,15 +1789,26 @@ async function assertShellFlow(page, errors) {
     const match = /yaw (-?\d+\.\d+)/.exec(text ?? "");
     return match ? Number(match[1]) : Number.NaN;
   };
-  const diedBeforeWalk = await resumeLivingLock(page, errors);
-  const beforeText = await page.locator("#fps-readout").innerText();
-  const beforeMove = poseOf(beforeText);
-  const beforeYaw = yawOf(beforeText);
-  if (!beforeMove) {
-    errors.push("debug readout has no position before moving");
-  } else {
+  // The fight keeps running. A death before the meter is not a stuck W: restart
+  // and sample a living body. A walk that never covers the meter still fails.
+  let diedBeforeWalk = false;
+  let walked = null;
+  let walkError = "move sample missing";
+  for (let attempt = 0; attempt < 3 && !walked; attempt += 1) {
+    if (attempt > 0) console.log(`walk interrupted (${walkError}); restarting`);
+    diedBeforeWalk = (await resumeLivingLock(page, errors)) || diedBeforeWalk;
+    const beforeText = await page.locator("#fps-readout").innerText();
+    const beforeMove = poseOf(beforeText);
+    const beforeYaw = yawOf(beforeText);
+    if (!beforeMove) {
+      walkError = "debug readout has no position before moving";
+      break;
+    }
     const locked = await page.evaluate(() => document.pointerLockElement != null);
-    if (!locked) errors.push("pointer did not lock; movement keys are not sampled");
+    if (!locked) {
+      walkError = "pointer did not lock; movement keys are not sampled";
+      break;
+    }
     await page.keyboard.down("KeyW");
     const moveWall = Date.now();
     let moveStartSim = Number.NaN;
@@ -1809,28 +1820,33 @@ async function assertShellFlow(page, errors) {
           return judgeForwardMove({ sim: moveStartSim, z: beforeMove.z, yaw: beforeYaw }, live);
         },
       });
-      if (moved.verdict.state !== "pass") {
-        const reason = moved.verdict.state === "fail" ? moved.verdict.reason : "move sample missing";
-        errors.push(`holding W did not move forward (${reason})`);
-      } else if (moved.sample) {
-        console.log(
-          `holding W: z ${beforeMove.z.toFixed(2)} -> ${moved.sample.z.toFixed(2)} yaw ${beforeYaw.toFixed(1)} in ${Date.now() - moveWall}ms wall (${(moved.sample.sim - moveStartSim).toFixed(3)}s sim)`,
-        );
+      if (moved.verdict.state === "pass" && moved.sample) {
+        walked = { before: beforeMove, sample: moved.sample, yaw: beforeYaw, wall: Date.now() - moveWall, sim: moved.sample.sim - moveStartSim };
+        break;
       }
+      walkError = moved.verdict.state === "fail" ? moved.verdict.reason : "move sample missing";
+      const died = moved.verdict.state === "fail" && moved.verdict.code === "dead";
+      if (!died) break;
     } catch (error) {
-      const message = error instanceof Error ? error.message.split("\n")[0] : String(error);
-      errors.push(`holding W did not move forward (${message})`);
+      walkError = error instanceof Error ? error.message.split("\n")[0] : String(error);
+      break;
     } finally {
       await page.keyboard.up("KeyW");
     }
+  }
+  if (!walked) {
+    errors.push(`holding W did not move forward (${walkError})`);
+  } else {
+    console.log(
+      `holding W: z ${walked.before.z.toFixed(2)} -> ${walked.sample.z.toFixed(2)} yaw ${walked.yaw.toFixed(1)} in ${walked.wall}ms wall (${walked.sim.toFixed(3)}s sim)`,
+    );
     const afterMove = poseOf(await page.locator("#fps-readout").innerText());
     if (!afterMove) errors.push("debug readout has no position after moving");
-    else if (!(beforeMove.z - afterMove.z > 1)) {
+    else if (!(walked.before.z - afterMove.z > 1)) {
       errors.push(
-        `holding W did not move forward (z ${beforeMove.z.toFixed(2)} -> ${afterMove.z.toFixed(2)})`,
+        `holding W did not move forward (z ${walked.before.z.toFixed(2)} -> ${afterMove.z.toFixed(2)})`,
       );
     }
-
   }
 
   await page.keyboard.press("KeyM");
