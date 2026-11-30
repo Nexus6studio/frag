@@ -2455,8 +2455,10 @@ async function runDevSmoke(browser, errors) {
     // the browser can deliver the pointer-lock warp. A later read is already
     // the warp (yaw 76.8, pitch 43.2) and no longer proves the reset.
     await page.evaluate(() => {
-      const recap = document.querySelector("#death-recap");
-      recap?.addEventListener(
+      // Restart listens on window during capture and then stops the event, so
+      // a listener on the recap never runs. A later capture listener on the
+      // same window still runs, after look.reset and before the lock warp.
+      window.addEventListener(
         "click",
         () => {
           const canvas = document.querySelector("canvas");
@@ -2468,7 +2470,7 @@ async function runDevSmoke(browser, errors) {
             pitch: typeof view?.pitch === "number" ? view.pitch : Number.NaN,
           };
         },
-        { once: true },
+        { capture: true, once: true },
       );
     });
     await page.locator("#death-recap").click({ force: true });
