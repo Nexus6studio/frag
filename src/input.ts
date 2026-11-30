@@ -6,7 +6,7 @@
 // that is already up still counts. `sample` reads that count and clears it.
 // `sample(true)` while play is active, with or without the pointer lock.
 // Mouse-look deltas are reported only while the pointer is locked. A false
-// sample (warning, click-to-play, pause, or death) returns an empty state:
+// sample (title, pause, or death) returns an empty state:
 // edges are cleared, not turned into releases, the click count is dropped,
 // and look deltas are dropped. Sampling again adopts keys that are already
 // held as `down` without a new `pressed`. Death and restart call `discard`

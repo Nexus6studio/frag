@@ -1,5 +1,5 @@
 /**
- * Seven-character build id for the content-warning card.
+ * Seven-character build id for the title footer.
  *
  * `GITHUB_SHA` wins when it is set. On a GitHub Actions pull request that
  * value is the merge commit of the head into the base branch, not the branch

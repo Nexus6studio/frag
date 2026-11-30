@@ -273,6 +273,7 @@ test("a death click does not restart from pause or a blur", () => {
 });
 
 test("hud mode hides non-play phases and dims pause", () => {
+  assert.equal(hudMode("title", 100), "hidden");
   assert.equal(hudMode("warning", 100), "hidden");
   assert.equal(hudMode("ready", 100), "hidden");
   assert.equal(hudMode(null, 100), "hidden");

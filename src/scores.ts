@@ -96,6 +96,29 @@ export function scoreFromRecap(recap: ScoreSource): RunScore {
   };
 }
 
+/** Shown for a best that has never been stored. */
+export const BEST_PLACEHOLDER = "—";
+
+export function formatBestReadout(bests: PersonalBests | null): {
+  wave: string;
+  frags: string;
+  time: string;
+} {
+  if (!bests) {
+    return { wave: BEST_PLACEHOLDER, frags: BEST_PLACEHOLDER, time: BEST_PLACEHOLDER };
+  }
+  return {
+    wave: String(bests.wave),
+    frags: String(bests.frags),
+    time: formatClock(bests.time),
+  };
+}
+
+/** Read the stored bests. Does not write, including when the record is missing. */
+export function loadBests(store: ScoreHost = window): PersonalBests | null {
+  return readBests(store);
+}
+
 export function scoreLine(run: RunScore): string {
   const frags = Math.floor(run.frags);
   const shown = Number.isFinite(frags) && frags >= 0 ? frags : 0;

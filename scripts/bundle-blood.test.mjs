@@ -5,8 +5,7 @@ import path from "node:path";
 import test from "node:test";
 import { WISP_FLUID_COLOR, WISP_GIB_METAL, WISP_GIB_PLASTIC } from "../src/wisp.ts";
 
-const WARNING =
-  "Contains fast-paced combat against fictional enemies, with blood, gibs, explosions, sparks and debris. Includes flashing lights and rapid motion.";
+const WARNING = "Contains blood and gibs on fictional enemies.";
 
 test("the shipped bundle warns about blood and keeps drone gore mechanical", { timeout: 180_000 }, () => {
   assert.equal(readsAsBlood(WISP_FLUID_COLOR), false);
@@ -21,9 +20,11 @@ test("the shipped bundle warns about blood and keeps drone gore mechanical", { t
   assert.equal(build.status, 0, `${build.stdout}\n${build.stderr}`);
   const dist = path.join(root, "dist");
   const html = fs.readFileSync(path.join(dist, "index.html"), "utf8");
-  assert.ok(html.includes("Content warning"), "warning title missing");
+  assert.ok(html.includes(">FRAG<"), "wordmark missing");
+  assert.ok(html.includes('id="title-play"'), "play button missing");
   assert.ok(html.includes('id="build-hash"'), "build hash missing");
   assert.ok(html.includes(WARNING), `warning copy missing from dist/index.html`);
+  assert.equal(html.includes("content-warning-continue"), false);
 
   const js = walk(dist)
     .filter((file) => file.endsWith(".js"))

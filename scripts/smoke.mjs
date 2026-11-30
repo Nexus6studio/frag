@@ -5,6 +5,7 @@ import path from "node:path";
 import process from "node:process";
 import { chromium } from "playwright";
 import { BANNER_SECONDS } from "../src/hud/callouts.ts";
+import { formatClock } from "../src/waves.ts";
 import { MAX_FRAME_SECONDS } from "../src/move.ts";
 import {
   WISP_BOLT_DAMAGE,
@@ -127,9 +128,7 @@ async function visibleText(page, selector) {
   return page.locator(selector).innerText();
 }
 
-const WARNING_TITLE = "Content warning";
-const WARNING_BODY =
-  "Contains fast-paced combat against fictional enemies, with blood, gibs, explosions, sparks and debris. Includes flashing lights and rapid motion.";
+const TITLE_WARNING = "Contains blood and gibs on fictional enemies.";
 
 function expectedBuildId() {
   const env = process.env.GITHUB_SHA?.trim() ?? "";
@@ -243,63 +242,246 @@ function contrastRatio(foreground, background) {
   return (lighter + 0.05) / (darker + 0.05);
 }
 
-async function assertWarningCopy(page, errors, label) {
+async function playFromTitle(page) {
+  await page.locator("#title-play").click();
+}
+
+async function readTitleTiming(page) {
+  return page.evaluate(() => {
+    const nav = performance.getEntriesByType("navigation")[0];
+    const title = document.querySelector("#title");
+    const play = document.querySelector("#title-play");
+    const shown =
+      title instanceof HTMLElement &&
+      play instanceof HTMLElement &&
+      title.hidden !== true &&
+      play.getClientRects().length > 0;
+    return { shown, ms: nav ? nav.domInteractive : null };
+  });
+}
+
+async function readTitleDraw(page) {
+  return page.evaluate(
+    () =>
+      new Promise((resolve) => {
+        const canvas = document.querySelector("canvas");
+        if (!(canvas instanceof HTMLCanvasElement) || canvas.fragStats == null) {
+          resolve({ error: "fragStats missing" });
+          return;
+        }
+        let frames = 0;
+        let maxCalls = 0;
+        let last = null;
+        const step = () => {
+          const stats = canvas.fragStats;
+          if (stats && stats.calls > maxCalls) maxCalls = stats.calls;
+          last = stats ? { calls: stats.calls, triangles: stats.triangles } : null;
+          frames += 1;
+          if (frames < 8) requestAnimationFrame(step);
+          else {
+            resolve({
+              maxCalls,
+              last,
+              frames,
+              phase: document.querySelector("#app-shell")?.getAttribute("data-phase") ?? "",
+            });
+          }
+        };
+        requestAnimationFrame(step);
+      }),
+  );
+}
+
+function assertTitleDraw(report, errors, label) {
+  if (!report || report.error || !report.last) {
+    errors.push(`${label}: ${report?.error ?? "no title frame"}`);
+    return;
+  }
+  console.log(
+    `title draw calls ${report.maxCalls} (${label}), triangles ${report.last.triangles}, phase ${report.phase}`,
+  );
+  if (report.phase !== "title") errors.push(`${label}: title draw sampled during ${report.phase}`);
+  if (!(report.maxCalls > 0 && report.maxCalls <= 33)) {
+    errors.push(`${label}: title draw calls ${report.maxCalls} outside 1..33`);
+  }
+}
+
+async function capturePage(page, filename) {
+  const target = path.join("/opt/cursor/artifacts", filename);
+  fs.mkdirSync("/opt/cursor/artifacts", { recursive: true });
+  let session = null;
+  try {
+    session = await page.context().newCDPSession(page);
+    const shot = await Promise.race([
+      session.send("Page.captureScreenshot", { format: "png" }),
+      new Promise((_, reject) => setTimeout(() => reject(new Error("cdp timeout")), 8_000)),
+    ]);
+    fs.writeFileSync(target, Buffer.from(shot.data, "base64"));
+    console.log(`title capture ${target}`);
+  } catch (error) {
+    const message = error instanceof Error ? error.message.split("\n")[0] : String(error);
+    console.log(`title capture ${filename} skipped: ${message}`);
+  } finally {
+    if (session) await session.detach().catch(() => {});
+  }
+}
+
+function outsideViewport(box, width, height) {
+  if (!box || !(box.width > 0) || !(box.height > 0)) return true;
+  return box.left < -1 || box.top < -1 || box.right > width + 1 || box.bottom > height + 1;
+}
+
+async function assertTitleMenu(page, errors, label, panels) {
   const measured = await page.evaluate(() => {
-    const title = document.querySelector("#content-warning-title");
-    const body = document.querySelector("#content-warning .copy");
-    const panel = document.querySelector("#content-warning .panel");
-    const button = document.querySelector("#content-warning-continue");
+    const card = document.querySelector("#title-card");
+    const word = document.querySelector("#title-wordmark");
+    const warning = document.querySelector("#title-warning");
+    const play = document.querySelector("#title-play");
+    const hash = document.querySelector("#build-hash");
+    const credits = document.querySelector(".title-credits");
     const px = (el) => (el instanceof HTMLElement ? Number.parseFloat(getComputedStyle(el).fontSize) : null);
     const style = (el) => (el instanceof HTMLElement ? getComputedStyle(el) : null);
+    const box = (el) => {
+      if (!(el instanceof HTMLElement)) return null;
+      const rect = el.getBoundingClientRect();
+      return { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom, width: rect.width, height: rect.height };
+    };
+    const rows = [];
+    const root = document.querySelector("#title");
+    if (root) {
+      for (const node of root.querySelectorAll("h1, p, button, a, span")) {
+        if (!(node instanceof HTMLElement) || node.closest("[hidden]")) continue;
+        const text = (node.innerText ?? "").trim();
+        if (!text || node.children.length > 0) continue;
+        rows.push({ text: text.slice(0, 80), px: px(node), color: style(node)?.color ?? "", bg: style(node)?.backgroundColor ?? "" });
+      }
+    }
     return {
-      title: title?.textContent ?? "",
-      body: body?.textContent ?? "",
-      button: button?.textContent ?? "",
-      hash: document.querySelector("#build-hash")?.textContent ?? "",
-      hashPx: px(document.querySelector("#build-hash")),
-      eyebrow: document.querySelector("#content-warning .eyebrow") !== null,
-      titlePx: px(title),
-      bodyPx: px(body),
-      titleColor: style(title)?.color ?? "",
-      bodyColor: style(body)?.color ?? "",
-      panel: style(panel)?.backgroundColor ?? "",
-      height: window.innerHeight,
+      word: (word?.textContent ?? "").trim(),
+      warning: (warning?.textContent ?? "").trim(),
+      play: (play?.textContent ?? "").trim(),
+      hash: hash?.textContent ?? "",
+      hashPx: px(hash),
+      hashColor: style(hash)?.color ?? "",
+      hashBg: style(hash)?.backgroundColor ?? "",
+      card: style(card)?.backgroundColor ?? "",
+      credits: (credits?.textContent ?? "").replace(/\s+/g, " ").trim(),
+      cardBox: box(card),
+      hashBox: box(hash),
       width: window.innerWidth,
+      height: window.innerHeight,
+      rows,
+      oldDialog:
+        document.querySelector("#content-warning-continue") !== null ||
+        document.querySelector("#click-to-play") !== null,
     };
   });
-  if (measured.title !== WARNING_TITLE) {
-    errors.push(`${label}: warning title is ${JSON.stringify(measured.title)}`);
-  }
-  if (measured.body.trim() !== WARNING_BODY) {
-    errors.push(`${label}: warning body is ${JSON.stringify(measured.body)}`);
-  }
-  if (measured.button.trim() !== "Continue") {
-    errors.push(`${label}: warning button is ${JSON.stringify(measured.button)}`);
-  }
+  if (measured.word !== "FRAG") errors.push(`${label}: wordmark is ${JSON.stringify(measured.word)}`);
+  if (measured.warning !== TITLE_WARNING) errors.push(`${label}: warning line is ${JSON.stringify(measured.warning)}`);
+  if (measured.play !== "Play") errors.push(`${label}: play button is ${JSON.stringify(measured.play)}`);
   const buildId = expectedBuildId();
   if (measured.hash !== `build ${buildId}`) {
     errors.push(`${label}: build id is ${JSON.stringify(measured.hash)}, expected build ${buildId}`);
   }
-  if (!(measured.hashPx > 0) || measured.hashPx > 14) {
-    errors.push(`${label}: build id is ${measured.hashPx}px`);
+  if (!(measured.hashPx >= 14)) errors.push(`${label}: build id is ${measured.hashPx}px`);
+  if (measured.warning.includes(buildId)) errors.push(`${label}: build id was written into the warning`);
+  if (measured.oldDialog) errors.push(`${label}: the continue dialog is still in the page`);
+  if (!measured.credits.includes("Assets") || !measured.credits.toLowerCase().includes("mit")) {
+    errors.push(`${label}: credits are ${JSON.stringify(measured.credits)}`);
   }
-  if (measured.body.includes(buildId)) {
-    errors.push(`${label}: build id was written into the warning body`);
+  const hashContrast = contrastRatio(measured.hashColor, measured.hashBg);
+  if (!(hashContrast >= 4.5)) {
+    errors.push(`${label}: build id contrast ${hashContrast} (${measured.hashColor} on ${measured.hashBg})`);
   }
-  if (measured.eyebrow) errors.push(`${label}: content warning eyebrow is still shown`);
-  if (!(measured.titlePx >= 16)) errors.push(`${label}: warning title is ${measured.titlePx}px`);
-  if (!(measured.bodyPx >= 16)) errors.push(`${label}: warning body is ${measured.bodyPx}px`);
-  const titleContrast = contrastRatio(measured.titleColor, measured.panel);
-  const bodyContrast = contrastRatio(measured.bodyColor, measured.panel);
-  if (!(titleContrast >= 4.5)) {
-    errors.push(`${label}: warning title contrast ${titleContrast} (${measured.titleColor} on ${measured.panel})`);
+  if (!Array.isArray(measured.rows) || measured.rows.length < 4) {
+    errors.push(`${label}: title text missing`);
+  } else {
+    for (const row of measured.rows) {
+      if (!(row.px >= 14)) errors.push(`${label}: ${JSON.stringify(row.text)} is ${row.px}px`);
+      const bg = opaqueColor(row.bg) ? row.bg : measured.card;
+      const ratio = contrastRatio(row.color, bg);
+      if (!(ratio >= 4.5)) {
+        errors.push(`${label}: ${JSON.stringify(row.text)} contrast ${ratio} (${row.color} on ${bg})`);
+      }
+    }
   }
-  if (!(bodyContrast >= 4.5)) {
-    errors.push(`${label}: warning body contrast ${bodyContrast} (${measured.bodyColor} on ${measured.panel})`);
+  const wide = measured.width >= 1280 && measured.height >= 720;
+  if (wide && (outsideViewport(measured.cardBox, measured.width, measured.height) || outsideViewport(measured.hashBox, measured.width, measured.height))) {
+    errors.push(`${label}: title overflows at ${measured.width}x${measured.height}`);
   }
   console.log(
-    `warning ${label}: title ${measured.titlePx}px contrast ${titleContrast?.toFixed(2) ?? "?"} (${measured.titleColor} on ${measured.panel}), body ${measured.bodyPx}px contrast ${bodyContrast?.toFixed(2) ?? "?"} (${measured.bodyColor} on ${measured.panel}) at ${measured.width}x${measured.height}`,
+    `title ${label}: ${measured.rows?.length ?? 0} text rows, build ${measured.hashPx}px contrast ${hashContrast?.toFixed(2) ?? "?"} at ${measured.width}x${measured.height}`,
   );
+  if (!panels) return;
+  for (const name of ["settings", "bests", "level"]) {
+    await page.locator(`#title-${name}`).click();
+    const open = await page.evaluate((panel) => {
+      const card = document.querySelector("#title-card");
+      const node = document.querySelector(panel);
+      const rect = card instanceof HTMLElement ? card.getBoundingClientRect() : null;
+      const shown = node instanceof HTMLElement && node.hidden !== true;
+      const cardBg = card instanceof HTMLElement ? getComputedStyle(card).backgroundColor : "";
+      const rows = [];
+      if (node instanceof HTMLElement) {
+        for (const child of node.querySelectorAll("span, button, label")) {
+          if (!(child instanceof HTMLElement) || child.closest("[hidden]") !== node && child.closest("[hidden]")) continue;
+          const text = (child.innerText ?? "").trim();
+          if (!text || child.children.length > 0) continue;
+          const style = getComputedStyle(child);
+          rows.push({
+            text: text.slice(0, 40),
+            px: Number.parseFloat(style.fontSize),
+            color: style.color,
+            bg: style.backgroundColor,
+          });
+        }
+      }
+      return {
+        shown,
+        left: rect?.left ?? -1,
+        top: rect?.top ?? -1,
+        right: rect?.right ?? 9999,
+        bottom: rect?.bottom ?? 9999,
+        width: window.innerWidth,
+        height: window.innerHeight,
+        cardBg,
+        rows,
+      };
+    }, `#title-${name}-panel`);
+    if (!open.shown) errors.push(`${label}: ${name} panel stayed closed`);
+    for (const row of open.rows ?? []) {
+      if (!(row.px >= 14)) errors.push(`${label}: ${name} ${JSON.stringify(row.text)} is ${row.px}px`);
+      const bg = opaqueColor(row.bg) ? row.bg : open.cardBg;
+      const ratio = contrastRatio(row.color, bg);
+      if (!(ratio >= 4.5)) {
+        errors.push(`${label}: ${name} ${JSON.stringify(row.text)} contrast ${ratio} (${row.color} on ${bg})`);
+      }
+    }
+    if (wide && outsideViewport(open, open.width, open.height)) {
+      errors.push(`${label}: ${name} panel overflows at ${open.width}x${open.height}`);
+    }
+    if (name === "bests") {
+      const bests = await page.evaluate(() => ({
+        wave: document.querySelector("#best-wave")?.textContent ?? "",
+        frags: document.querySelector("#best-frags")?.textContent ?? "",
+        time: document.querySelector("#best-time")?.textContent ?? "",
+      }));
+      if (bests.wave !== "—" || bests.frags !== "—" || bests.time !== "—") {
+        errors.push(`${label}: empty bests are ${JSON.stringify(bests)}`);
+      }
+    }
+    if (name === "level") {
+      const pressed = await page.locator("#title-level-atrium").getAttribute("aria-pressed");
+      if (pressed !== "true") errors.push(`${label}: atrium was not selected (${pressed})`);
+    }
+    await page.locator(`#title-${name}`).click();
+  }
+}
+
+function opaqueColor(color) {
+  const match = /rgba?\(\s*\d+\s*,\s*\d+\s*,\s*\d+\s*(?:,\s*([0-9.]+)\s*)?\)/.exec(color ?? "");
+  if (!match) return false;
+  return match[1] === undefined || Number(match[1]) >= 0.9;
 }
 
 async function assertCanvasAspect(page, errors, label) {
@@ -633,7 +815,7 @@ async function assertLabelGlyphs(page, errors) {
 }
 
 // The banner is up for BANNER_SECONDS of sim time from the first playing
-// frame, then the counter comes back. Arm this before click-to-play. The
+// frame, then the counter comes back. Arm this before Play. The
 // HUD wait after that click can burn the whole life on a software-GL frame,
 // and a 2s wall poll then either starts too late or gives up while sim has
 // not reached the banner yet.
@@ -1003,7 +1185,7 @@ async function hudMode(page) {
   return page.locator("#hud").evaluate((el) => el.getAttribute("data-mode"));
 }
 
-// Warning, then acknowledge, then click-to-play. Pointer lock may be denied
+// Title, then Play. Pointer lock may be denied
 // headless, so this asserts overlay phases rather than document.pointerLockElement.
 async function dispatchMouse(page, type) {
   await page.evaluate((eventType) => {
@@ -1547,46 +1729,41 @@ async function resumeLivingLock(page, errors) {
 async function assertShellFlow(page, errors) {
   const lockHeld = () => page.evaluate(() => document.pointerLockElement != null);
 
-  await expectPhase(page, errors, "warning", "fresh load");
-  await assertWarningCopy(page, errors, "shell");
-  if (await page.locator("#click-to-play").evaluate((el) => !el.hidden)) {
-    errors.push("click-to-play visible before the warning is acknowledged");
-  }
+  await expectPhase(page, errors, "title", "fresh load");
+  await assertTitleMenu(page, errors, "shell", false);
   if (await page.locator("#fps-readout").evaluate((el) => !el.hidden)) {
     errors.push("fps readout is visible by default");
   }
   if (await lockHeld()) errors.push("pointer locked on fresh load");
-  if ((await hudMode(page)) !== "hidden") errors.push("hud visible during the warning");
+  if ((await hudMode(page)) !== "hidden") errors.push("hud visible during the title");
 
-  await page.locator("#content-warning").click({ position: { x: 12, y: 12 } });
+  await page.locator("#title-card").click({ position: { x: 12, y: 12 } });
   await page.locator("canvas").click({ force: true });
   await page.keyboard.press("KeyF");
-  await expectPhase(page, errors, "warning", "after canvas click and scrim click");
-  if (await lockHeld()) errors.push("pointer locked without acknowledging the warning");
+  await expectPhase(page, errors, "title", "after canvas click and card click");
+  if (await lockHeld()) errors.push("pointer locked without Play");
 
-  await page.locator("#content-warning-continue").click();
-  await expectPhase(page, errors, "ready", "after continue");
-  if (await page.locator("#content-warning").evaluate((el) => !el.hidden)) {
-    errors.push("warning still visible after continue");
-  }
-  if (await page.locator("#click-to-play").evaluate((el) => el.hidden)) {
-    errors.push("click-to-play hidden after continue");
-  }
-  const startText = (await visibleText(page, "#click-to-play")).toLowerCase();
-  if (!startText.includes("frag") || !startText.includes("prototype")) {
-    errors.push(`click-to-play copy missing title or prototype line: ${startText}`);
-  }
-  if (await lockHeld()) errors.push("pointer locked before click-to-play");
-  if ((await hudMode(page)) !== "hidden") errors.push("hud visible on the start overlay");
+  await page.locator("#title-play").focus();
+  await page.keyboard.press("ArrowDown");
+  const focused = await page.evaluate(() => document.activeElement?.id ?? "");
+  if (focused !== "title-settings") errors.push(`arrow down focused ${focused}`);
+  await page.keyboard.press("ArrowUp");
+  await page.locator("#title-settings").click();
+  await expectPhase(page, errors, "title", "after opening settings");
+  if (await lockHeld()) errors.push("settings asked for the pointer");
+  await page.locator("#title-settings").click();
 
   await armWaveBannerWatch(page);
-  await page.locator("#click-to-play").click();
-  await expectPhase(page, errors, "playing", "after click-to-play");
-  if (await page.locator("#click-to-play").evaluate((el) => !el.hidden)) {
-    errors.push("click-to-play still visible after start");
+  await playFromTitle(page);
+  await expectPhase(page, errors, "playing", "after play");
+  if (await page.locator("#title").evaluate((el) => !el.hidden)) {
+    errors.push("title still visible after play");
   }
-  if (await page.locator("#content-warning").evaluate((el) => !el.hidden)) {
-    errors.push("warning visible after start");
+  try {
+    await page.waitForFunction(() => document.pointerLockElement != null, undefined, { timeout: 2_000, polling: 50 });
+  } catch (error) {
+    const message = error instanceof Error ? error.message.split("\n")[0] : String(error);
+    errors.push(`play did not lock the pointer in one click: ${message}`);
   }
 
   try {
@@ -1920,8 +2097,8 @@ async function assertShellFlow(page, errors) {
       errors.push(`escape did not pause and release the pointer: ${message}`);
     }
     await expectPhase(page, errors, "paused", "after escape");
-    if (await page.locator("#content-warning").evaluate((el) => !el.hidden)) {
-      errors.push("warning returned when pausing");
+    if (await page.locator("#title").evaluate((el) => !el.hidden)) {
+      errors.push("title returned when pausing");
     }
     if (await lockHeld()) errors.push("pointer still locked while paused");
     const pausedHud = await page.locator("#hud").evaluate((el) => ({
@@ -1933,8 +2110,8 @@ async function assertShellFlow(page, errors) {
 
     await page.locator("#pause-resume").click();
     await expectPhase(page, errors, "playing", "after resume");
-    if (await page.locator("#content-warning").evaluate((el) => !el.hidden)) {
-      errors.push("warning returned when resuming");
+    if (await page.locator("#title").evaluate((el) => !el.hidden)) {
+      errors.push("title returned when resuming");
     }
     if (await page.locator("#pause").evaluate((el) => !el.hidden)) {
       errors.push("pause overlay still visible after resume");
@@ -1962,16 +2139,20 @@ async function assertShellFlow(page, errors) {
 
   await page.reload({ waitUntil: "load", timeout: 15_000 });
   await page.waitForSelector("canvas", { timeout: 5_000 });
-  await expectPhase(page, errors, "warning", "after reload");
-  if (await page.locator("#content-warning").evaluate((el) => el.hidden)) {
-    errors.push("warning hidden after reload");
+  await expectPhase(page, errors, "title", "after reload");
+  if (await page.locator("#title").evaluate((el) => el.hidden)) {
+    errors.push("title hidden after reload");
   }
+  if (await lockHeld()) errors.push("pointer locked on the reloaded title");
 
   await page.keyboard.press("Enter");
-  await expectPhase(page, errors, "ready", "after enter on the reloaded warning");
-  if (await lockHeld()) errors.push("enter locked the pointer from the warning");
-  await page.keyboard.press("Space");
-  await expectPhase(page, errors, "playing", "after space on click-to-play");
+  await expectPhase(page, errors, "playing", "after enter on the title");
+  try {
+    await page.waitForFunction(() => document.pointerLockElement != null, undefined, { timeout: 2_000, polling: 50 });
+  } catch (error) {
+    const message = error instanceof Error ? error.message.split("\n")[0] : String(error);
+    errors.push(`enter did not lock the pointer from the title: ${message}`);
+  }
 }
 
 async function measureWave4(page, errors) {
@@ -2383,8 +2564,7 @@ async function runDevSmoke(browser, errors) {
     const hook = await page.evaluate(() => typeof window.__fragDamage === "function" && !!window.__fragRun);
     if (!hook) errors.push("dev damage hook is missing");
 
-    await page.locator("#content-warning-continue").click();
-    await page.locator("#click-to-play").click();
+    await playFromTitle(page);
     try {
       await page.waitForFunction(
         () => document.querySelector("#hud")?.getAttribute("data-mode") === "play",
@@ -2417,7 +2597,7 @@ async function runDevSmoke(browser, errors) {
         text: document.querySelector("#death-recap")?.textContent ?? "",
         before,
         count: document.querySelectorAll("#death-recap").length,
-        warningHidden: document.querySelector("#content-warning")?.hidden ?? false,
+        warningHidden: document.querySelector("#title")?.hidden ?? false,
         pauseHidden: pause instanceof HTMLElement ? pause.hidden : null,
         deathHidden: death instanceof HTMLElement ? death.hidden : null,
         beforeStore,
@@ -2447,7 +2627,7 @@ async function runDevSmoke(browser, errors) {
         mode: document.querySelector("#hud")?.getAttribute("data-mode") ?? "",
         hidden: death instanceof HTMLElement ? death.hidden : true,
         count: document.querySelectorAll("#death-recap").length,
-        warningHidden: document.querySelector("#content-warning")?.hidden ?? false,
+        warningHidden: document.querySelector("#title")?.hidden ?? false,
       };
     });
     if (resumedDead.hp !== "0" || resumedDead.mode !== "dead" || resumedDead.hidden || resumedDead.count !== 1) {
@@ -2481,12 +2661,12 @@ async function runDevSmoke(browser, errors) {
     const afterRace = await page.evaluate(() => ({
       hp: document.querySelector("#hud-hp")?.textContent ?? "",
       armor: document.querySelector("#hud-armor")?.textContent ?? "",
-      warningHidden: document.querySelector("#content-warning")?.hidden ?? false,
+      warningHidden: document.querySelector("#title")?.hidden ?? false,
       phase: document.querySelector("#app-shell")?.getAttribute("data-phase") ?? "",
     }));
     if (afterRace.hp !== "100") errors.push(`restart after a paused death hp is ${afterRace.hp}`);
     if (afterRace.armor !== "0") errors.push(`restart after a paused death armor is ${afterRace.armor}`);
-    if (!afterRace.warningHidden || afterRace.phase === "warning") {
+    if (!afterRace.warningHidden || afterRace.phase === "title") {
       errors.push(`warning returned after restart from a paused death (${afterRace.phase})`);
     }
     if (afterRace.phase === "paused") await page.locator("#pause-resume").click();
@@ -2564,7 +2744,7 @@ async function runDevSmoke(browser, errors) {
     const recap = await page.evaluate(() => {
       const death = document.querySelector("#death-recap");
       const bar = document.querySelector("#hud-bar");
-      const warning = document.querySelector("#content-warning");
+      const warning = document.querySelector("#title");
       const text = (death?.textContent ?? "").replace(/\s+/g, " ").trim().toLowerCase();
       return {
         hidden: death instanceof HTMLElement ? death.hidden : true,
@@ -2581,7 +2761,7 @@ async function runDevSmoke(browser, errors) {
     if (!/\d{2}:\d{2}/.test(recap.text)) errors.push(`dev recap missing time: ${recap.text}`);
     if (!recap.text.includes("click to restart")) errors.push(`dev recap missing restart hint: ${recap.text}`);
     if (recap.bar !== "hidden") errors.push(`dev combat hud stayed visible (${recap.bar})`);
-    if (!recap.warningHidden || recap.phase === "warning") {
+    if (!recap.warningHidden || recap.phase === "title") {
       errors.push(`dev warning returned on death (${recap.phase})`);
     }
 
@@ -2631,7 +2811,7 @@ async function runDevSmoke(browser, errors) {
     });
     await page.keyboard.press("Enter");
     const restarted = await page.evaluate(() => {
-      const warning = document.querySelector("#content-warning");
+      const warning = document.querySelector("#title");
       const canvas = document.querySelector("canvas");
       const run = window.__fragRun?.snapshot;
       return {
@@ -2656,7 +2836,7 @@ async function runDevSmoke(browser, errors) {
     if (restarted.hp !== "100") errors.push(`dev restart hp is ${restarted.hp}`);
     if (restarted.ammo !== "40+40") errors.push(`dev restart ammo is ${restarted.ammo}`);
     if (restarted.armor !== "0") errors.push(`dev restart armor is ${restarted.armor}`);
-    if (!restarted.warningHidden || restarted.phase === "warning") {
+    if (!restarted.warningHidden || restarted.phase === "title") {
       errors.push(`dev warning returned on restart (${restarted.phase})`);
     }
     if (
@@ -2736,6 +2916,7 @@ async function runDevSmoke(browser, errors) {
     await captureRusherLunge(page, errors);
     await captureRusherWindup(page, errors);
     await captureCanisterBlast(page, errors);
+    await assertBestsOnReload(page, errors);
   } catch (error) {
     const message = error instanceof Error ? error.message.split("\n")[0] : String(error);
     errors.push(`dev smoke failed: ${message}`);
@@ -3038,8 +3219,7 @@ async function assertJumpPadSpeed(browser, errors) {
     });
     await page.goto(`${origin}/`, { waitUntil: "load", timeout: 20_000 });
     await page.waitForSelector("canvas", { timeout: 30_000 });
-    await page.locator("#content-warning-continue").click();
-    await page.locator("#click-to-play").click();
+    await playFromTitle(page);
     await page.waitForFunction(
       () =>
         document.querySelector("#hud")?.getAttribute("data-mode") === "play" && document.pointerLockElement != null,
@@ -3126,8 +3306,7 @@ async function assertPauseResume(browser, errors) {
     // play starts and before fragSim exists. This is page load, not sim
     // progress, so the bound stays a wall stall guard.
     await page.waitForSelector("canvas", { timeout: 30_000 });
-    await page.locator("#content-warning-continue").click();
-    await page.locator("#click-to-play").click();
+    await playFromTitle(page);
     await page.waitForFunction(
       () => document.querySelector("#app-shell")?.getAttribute("data-phase") === "playing",
       undefined,
@@ -3280,8 +3459,7 @@ async function assertStationaryDamage(browser, errors) {
     await installSlowFrames(page);
     await page.goto(`${origin}/`, { waitUntil: "load", timeout: 20_000 });
     await page.waitForSelector("canvas", { timeout: 10_000 });
-    await page.locator("#content-warning-continue").click();
-    await page.locator("#click-to-play").click();
+    await playFromTitle(page);
     await page.waitForFunction(
       () =>
         document.querySelector("#hud")?.getAttribute("data-mode") === "play" && document.pointerLockElement != null,
@@ -3408,8 +3586,7 @@ async function assertThrottledFire(browser, errors) {
     await installFireProbe(page);
     await page.goto(`${origin}/`, { waitUntil: "load", timeout: 20_000 });
     await page.waitForSelector("canvas", { timeout: 10_000 });
-    await page.locator("#content-warning-continue").click();
-    await page.locator("#click-to-play").click();
+    await playFromTitle(page);
     await page.waitForFunction(
       () => document.querySelector("#hud")?.getAttribute("data-mode") === "play" && document.pointerLockElement != null,
       undefined,
@@ -3641,8 +3818,7 @@ async function assertChargeGlow(browser, errors) {
 
     // A background tab drops the sim clock, so the charge never advances.
     await page.bringToFront();
-    await page.locator("#content-warning-continue").click();
-    await page.locator("#click-to-play").click();
+    await playFromTitle(page);
     await page.waitForFunction(
       () => document.querySelector("#app-shell")?.getAttribute("data-phase") === "playing",
       undefined,
@@ -4183,8 +4359,7 @@ async function measureYardFight(browser, errors) {
       errors.push("yard fight debug hook is missing");
       return;
     }
-    await page.locator("#content-warning-continue").click();
-    await page.locator("#click-to-play").click();
+    await playFromTitle(page);
     await page.waitForFunction(
       () => document.querySelector("#app-shell")?.getAttribute("data-phase") === "playing",
       undefined,
@@ -4271,8 +4446,8 @@ async function assertYard(browser, errors) {
     });
     await page.goto(`${origin}/?level=yard`, { waitUntil: "load", timeout: 20_000 });
     await page.waitForSelector("canvas", { timeout: 15_000 });
-    await page.locator("#content-warning-continue").click();
-    await page.locator("#click-to-play").click();
+    assertTitleDraw(await readTitleDraw(page), errors, "yard");
+    await playFromTitle(page);
     await page.waitForFunction(
       () => document.querySelector("#app-shell")?.getAttribute("data-phase") === "playing",
       undefined,
@@ -4371,6 +4546,199 @@ async function readSteadyDraw(page) {
   return best;
 }
 
+async function assertTitleSettings(browser, errors) {
+  const context = await browser.newContext();
+  const page = await context.newPage({ viewport: { width: 1280, height: 720 } });
+  noteConsole(page, errors, "title-settings");
+  page.on("request", (request) => {
+    const url = request.url();
+    if (url.startsWith(`${origin}/`) || url === origin || url.startsWith("data:")) return;
+    errors.push(`title-settings unexpected network request: ${url}`);
+  });
+  try {
+    await page.addInitScript(() => {
+      window.__fragBenchHp = 50000;
+    });
+    await page.goto(`${origin}/`, { waitUntil: "load", timeout: 20_000 });
+    await page.waitForSelector("#title-settings", { timeout: 15_000 });
+    await page.locator("#title-settings").click();
+    const opened = await page.locator("#title-settings-panel").evaluate((el) => el.hidden === false);
+    if (!opened) errors.push("title settings panel did not open");
+    const setControl = (selector, kind, value) =>
+      page.locator(selector).evaluate(
+        (el, spec) => {
+          if (spec.kind === "check") el.checked = spec.value;
+          else el.value = spec.value;
+          el.dispatchEvent(new Event(spec.kind === "check" ? "change" : "input", { bubbles: true }));
+        },
+        { kind, value },
+      );
+    await setControl("#title-settings-form [data-setting='sensitivity']", "range", "0.20");
+    await setControl("#title-settings-form [data-setting='fov']", "range", "90");
+    await setControl("#title-settings-form [data-setting='mute']", "check", true);
+    await setControl("#title-settings-form [data-setting='invert-y']", "check", true);
+    await setControl("#title-settings-form [data-setting='speedometer']", "check", false);
+    const stored = await page.evaluate(() => localStorage.getItem("frag:settings:v1"));
+    const record = stored ? JSON.parse(stored) : null;
+    if (
+      !record ||
+      record.sensitivity !== 0.2 ||
+      record.fov !== 90 ||
+      record.muted !== true ||
+      record.invertY !== true ||
+      record.speedometer !== false
+    ) {
+      errors.push(`title settings stored ${stored}`);
+    }
+    await playFromTitle(page);
+    const played = await page.evaluate(
+      () => document.querySelector("#app-shell")?.getAttribute("data-phase") ?? "",
+    );
+    if (played !== "playing") errors.push(`title settings play left phase ${played}`);
+    const view = await readView(page);
+    if (!view || view.error) errors.push(`title settings view ${view?.error ?? "missing"}`);
+    else {
+      const horizontal = horizontalFov(view.verticalFov, view.aspect);
+      if (Math.abs(horizontal - 90) > 0.05) errors.push(`title fov did not apply (${horizontal.toFixed(3)})`);
+    }
+    const muted = await page.locator("#hud-mute").evaluate((el) => ({
+      hidden: el.hidden,
+      text: (el.textContent ?? "").trim(),
+    }));
+    if (muted.hidden || muted.text !== "MUTE") errors.push(`title mute did not apply (${JSON.stringify(muted)})`);
+    if (!(await page.locator("#hud-speed").evaluate((el) => el.hidden))) {
+      errors.push("title speedometer toggle did not apply");
+    }
+    await page.keyboard.press("Backquote");
+    await waitForSimGoal(
+      page,
+      () =>
+        page.evaluate(() => {
+          const canvas = document.querySelector("canvas");
+          const sim = canvas instanceof HTMLCanvasElement ? canvas.fragSim?.sim : Number.NaN;
+          const text = document.querySelector("#fps-readout")?.textContent ?? "";
+          return { sim, ready: text.includes("sens 0.20") };
+        }),
+      (live) => live.ready,
+      "title sensitivity",
+    );
+    await page.keyboard.press("Escape");
+    const paused = await page.evaluate(
+      () => document.querySelector("#app-shell")?.getAttribute("data-phase") ?? "",
+    );
+    if (paused !== "paused") errors.push(`title settings escape left phase ${paused}`);
+    const pause = await page.evaluate(() => ({
+      sens: Number(document.querySelector("#setting-sensitivity")?.value),
+      fov: Number(document.querySelector("#setting-fov")?.value),
+      mute: document.querySelector("#setting-mute")?.checked ?? null,
+      invert: document.querySelector("#setting-invert-y")?.checked ?? null,
+      speed: document.querySelector("#setting-speedometer")?.checked ?? null,
+    }));
+    if (pause.sens !== 0.2 || pause.fov !== 90 || pause.mute !== true || pause.invert !== true || pause.speed !== false) {
+      errors.push(`pause drawer did not match the title (${JSON.stringify(pause)})`);
+    }
+  } catch (error) {
+    const message = error instanceof Error ? error.message.split("\n")[0] : String(error);
+    errors.push(`title settings failed: ${message}`);
+  } finally {
+    await context.close();
+  }
+}
+
+async function assertLevelMenu(browser, errors) {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+  noteConsole(page, errors, "level");
+  page.on("request", (request) => {
+    const url = request.url();
+    if (url.startsWith(`${origin}/`) || url === origin || url.startsWith("data:")) return;
+    errors.push(`level unexpected network request: ${url}`);
+  });
+  let step = "open";
+  try {
+    step = "load atrium";
+    await page.goto(`${origin}/`, { waitUntil: "load", timeout: 20_000 });
+    await page.waitForSelector("#title-play", { timeout: 15_000 });
+    if ((await page.locator("#title-level-atrium").getAttribute("aria-pressed")) !== "true") {
+      errors.push("atrium was not the default level");
+    }
+    step = "choose yard";
+    await page.locator("#title-level").click();
+    await Promise.all([
+      page.waitForURL(/[?&]level=yard(?:&|$)/, { timeout: 20_000, waitUntil: "load" }),
+      page.locator("#title-level-yard").click(),
+    ]);
+    await page.waitForSelector("canvas", { timeout: 20_000 });
+    await expectPhase(page, errors, "title", "yard from the menu");
+    if ((await page.locator("#title-level-yard").getAttribute("aria-pressed")) !== "true") {
+      errors.push("yard choice did not select the yard");
+    }
+    const keys = await page.evaluate(() => Object.keys(localStorage));
+    if (keys.length > 0) errors.push(`level menu wrote storage: ${keys.join(", ")}`);
+    step = "choose atrium";
+    await page.locator("#title-level").click();
+    await Promise.all([
+      page.waitForURL((url) => !url.searchParams.has("level"), { timeout: 20_000, waitUntil: "load" }),
+      page.locator("#title-level-atrium").click(),
+    ]);
+    await page.waitForSelector("#title-play", { timeout: 20_000 });
+    if ((await page.locator("#title-level-atrium").getAttribute("aria-pressed")) !== "true") {
+      errors.push("atrium choice did not clear the url");
+    }
+    step = "url param";
+    await page.goto(`${origin}/?level=yard`, { waitUntil: "load", timeout: 20_000 });
+    await page.waitForFunction(
+      () => document.querySelector("#title-level-yard")?.getAttribute("aria-pressed") === "true",
+      undefined,
+      { timeout: 20_000 },
+    );
+    console.log("level menu atrium default, yard choice, url param wins");
+  } catch (error) {
+    const message = error instanceof Error ? error.message.split("\n").slice(0, 4).join(" | ") : String(error);
+    let url = "";
+    try {
+      url = page.url();
+    } catch {
+      url = "unavailable";
+    }
+    errors.push(`level menu failed at ${step} (${url}): ${message}`);
+  } finally {
+    await page.close();
+  }
+}
+
+async function assertBestsOnReload(page, errors) {
+  try {
+    const before = await page.evaluate(() => localStorage.getItem("frag:scores:v1"));
+    if (!before) {
+      errors.push("bests reload had no stored run");
+      return;
+    }
+    const stored = JSON.parse(before);
+    await page.reload({ waitUntil: "load", timeout: 30_000 });
+    await page.waitForSelector("#title-bests", { timeout: 20_000 });
+    await expectPhase(page, errors, "title", "reload after a run");
+    await page.locator("#title-bests").click();
+    const shown = await page.evaluate(() => ({
+      wave: document.querySelector("#best-wave")?.textContent ?? "",
+      frags: document.querySelector("#best-frags")?.textContent ?? "",
+      time: document.querySelector("#best-time")?.textContent ?? "",
+    }));
+    const expected = {
+      wave: String(stored.wave),
+      frags: String(stored.frags),
+      time: formatClock(stored.time),
+    };
+    if (shown.wave !== expected.wave || shown.frags !== expected.frags || shown.time !== expected.time) {
+      errors.push(`bests after a run ${JSON.stringify(shown)} expected ${JSON.stringify(expected)}`);
+    } else {
+      console.log(`bests after a run wave ${shown.wave} frags ${shown.frags} time ${shown.time}`);
+    }
+  } catch (error) {
+    const message = error instanceof Error ? error.message.split("\n")[0] : String(error);
+    errors.push(`bests after a run failed: ${message}`);
+  }
+}
+
 try {
   await waitForPort(20_000);
   const browser = await chromium.launch({
@@ -4416,14 +4784,25 @@ try {
         }),
     );
 
+    const cold = await readTitleTiming(page);
+    console.log(`cold load to title ${cold.ms}ms`);
+    if (!cold.shown || !(typeof cold.ms === "number" && cold.ms >= 0 && cold.ms < 2000)) {
+      errors.push(`cold load to title ${cold.ms}ms (shown ${cold.shown})`);
+    }
+    assertTitleDraw(await readTitleDraw(page), errors, "atrium");
+    await capturePage(page, "title.png");
+    await page.locator("#title-settings").click();
+    await capturePage(page, "title-settings.png");
+    await page.locator("#title-settings").click();
+
     assertHorizontalFov(await readView(page), errors, "initial viewport");
     await assertCanvasAspect(page, errors, "initial viewport");
     await assertReadableType(page, errors, "720p");
-    await assertWarningCopy(page, errors, "720p");
+    await assertTitleMenu(page, errors, "720p", true);
     await page.setViewportSize({ width: 1920, height: 1080 });
-    await assertWarningCopy(page, errors, "1080p");
+    await assertTitleMenu(page, errors, "1080p", true);
     await page.setViewportSize({ width: 1280, height: 480 });
-    await assertWarningCopy(page, errors, "480p");
+    await assertTitleMenu(page, errors, "480p", false);
     await page.setViewportSize({ width: 1280, height: 720 });
 
     await assertShellFlow(page, errors);
@@ -4518,6 +4897,8 @@ try {
     await assertStationaryDamage(browser, errors);
     await assertThrottledFire(browser, errors);
 
+    await assertTitleSettings(browser, errors);
+    await assertLevelMenu(browser, errors);
     await runDevSmoke(browser, errors);
     await assertYard(browser, errors);
 
@@ -4527,7 +4908,7 @@ try {
       process.exitCode = 1;
     } else {
       console.log(
-        `smoke passed: canvas ${sample.width}x${sample.height}, ${sample.colored} non-background samples, draw calls ${stats.calls}, triangles ${stats.triangles}, lines ${stats.lines}, points ${stats.points}, 105° horizontal fov, warning -> continue -> click-to-play -> hud 100 / 0 armor / 40+40 -> W moves forward -> fire drops ammo -> R reloads -> M mutes -> damage arcs -> pause -> resume -> reload, readable type at 480p, 720p, 1280x800, and 1080p, death recap -> click restart -> 100/0/40+40 wave 1, hitmarker mounted, no console warnings, no ReadPixels stall, no third-party requests, local scores only`,
+        `smoke passed: canvas ${sample.width}x${sample.height}, ${sample.colored} non-background samples, draw calls ${stats.calls}, triangles ${stats.triangles}, lines ${stats.lines}, points ${stats.points}, 105° horizontal fov, title -> play -> hud 100 / 0 armor / 40+40 -> W moves forward -> fire drops ammo -> R reloads -> M mutes -> damage arcs -> pause -> resume -> reload, readable type at 480p, 720p, 1280x800, and 1080p, death recap -> click restart -> 100/0/40+40 wave 1, hitmarker mounted, no console warnings, no ReadPixels stall, no third-party requests, local scores only`,
       );
     }
   } finally {

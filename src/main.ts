@@ -44,7 +44,7 @@ import { createCallouts } from "./hud/callouts";
 import { mountHud } from "./hud/hud";
 import { createInput } from "./input";
 import { createLook } from "./look";
-import { mountPauseSettings } from "./pause-settings.ts";
+import { mountSettingsControls, type SettingsForm } from "./pause-settings.ts";
 import { loadSettings, saveSettings } from "./settings.ts";
 import {
   CAMERA_NEAR,
@@ -65,6 +65,8 @@ import { applyDamage, createPickupSim, exposeDamageDebug } from "./pickups.ts";
 import { subscribePlayerHurt } from "./player/hurt.ts";
 import { createPlayerState, exposePlayerDebug } from "./player/state";
 import { mountShell } from "./shell";
+import { driftPose } from "./title-drift.ts";
+import { mountTitleMenu } from "./title-menu.ts";
 import { exposeRunDebug } from "./wisp.ts";
 import { mountWispView } from "./wisp-view.ts";
 import { mountEnforcerView } from "./enforcer-view.ts";
@@ -111,9 +113,11 @@ let showMute = (muted: boolean): void => {
 };
 let muteShown = false;
 if (settings.muted) showMute(true);
+const settingsForms: SettingsForm[] = [];
 let pauseSettings: { setMuted(muted: boolean): void } = {
   setMuted(muted: boolean): void {
     settings.muted = muted;
+    for (const form of settingsForms) form.setMuted(muted);
   },
 };
 const hear = (event: SimEvent): void => {
@@ -122,6 +126,7 @@ const hear = (event: SimEvent): void => {
   else if (event.type === "enemy-kill") feedback.noteHit(true);
 };
 let playerDead = (): boolean => false;
+mountTitleMenu();
 const shell = mountShell(renderer.domElement, {
   onGesture() {
     audio.prime();
@@ -278,7 +283,13 @@ const hud = mountHud(player, {
 });
 showMute = (muted) => hud.setMuted(muted);
 if (muteShown) hud.setMuted(true);
-pauseSettings = mountPauseSettings(settings, (next) => {
+const publishSettings = (next: {
+  sensitivity: number;
+  fov: number;
+  muted: boolean;
+  invertY: boolean;
+  speedometer: boolean;
+}): void => {
   settings.sensitivity = next.sensitivity;
   settings.fov = next.fov;
   settings.muted = next.muted;
@@ -290,7 +301,18 @@ pauseSettings = mountPauseSettings(settings, (next) => {
   hud.setSpeedometer(next.speedometer);
   showMute(audio.setMuted(next.muted));
   saveSettings(settings);
-});
+  for (const form of settingsForms) form.paint(settings);
+};
+const pauseForm = document.querySelector<HTMLElement>("#pause-settings");
+const titleForm = document.querySelector<HTMLElement>("#title-settings-form");
+if (!pauseForm || !titleForm) throw new Error("missing settings form");
+settingsForms.push(mountSettingsControls(pauseForm, settings, publishSettings));
+settingsForms.push(mountSettingsControls(titleForm, settings, publishSettings));
+pauseSettings = {
+  setMuted(muted: boolean): void {
+    for (const form of settingsForms) form.setMuted(muted);
+  },
+};
 hud.setSpeedometer(settings.speedometer);
 const aim = { x: 0, y: 0, z: -1 };
 const muzzle = { x: 0, y: 0, z: 0 };
@@ -637,8 +659,8 @@ function frame(time: number): void {
   const simStart = performance.now();
   const playing = shell.phase === "playing";
   const pointerLocked = document.pointerLockElement === renderer.domElement;
-  // The sim clock follows play, not the pointer. Pause, the warning, and
-  // click-to-play must not advance it. A rejected lock still plays.
+  // The sim clock follows play, not the pointer. Pause and the title must
+  // not advance it. A rejected lock still plays.
   if (playing) {
     simSeconds += simDt;
     simFrames += 1;
@@ -693,8 +715,8 @@ function frame(time: number): void {
       fight.canisters.setFocus(bodyCenter);
       quill.update(simDt, quillCommand);
       // Grace, bursts, and bolts run whenever play is running, even if the
-      // pointer lock was rejected. The warning, click-to-play, and pause must
-      // not burn the spawn grace or leave a burst to land on resume.
+      // pointer lock was rejected. The title and pause must not burn the
+      // spawn grace or leave a burst to land on resume.
       wisps.update(simDt, body.position);
       enforcers.update(simDt, body.position);
       rushers.update(simDt, body.position);
@@ -730,6 +752,17 @@ function frame(time: number): void {
   const speed = planarSpeedOf(body.velocity);
   if (playing && living) walkPhase = stepWalkPhase(walkPhase, simDt, speed);
   look.setViewPunch(quill.punchDeg);
+  // The title camera is a wall-clock sway. It does not write the aim the
+  // player spawns with, and the next playing frame puts the eye back.
+  if (shell.phase === "title") {
+    const pose = driftPose(yardMode ? "yard" : "atrium", time / 1000);
+    const deg = Math.PI / 180;
+    camera.position.set(pose.x, pose.y, pose.z);
+    camera.rotation.order = "YXZ";
+    camera.rotation.y = pose.yaw * deg;
+    camera.rotation.x = pose.pitch * deg;
+    camera.rotation.z = 0;
+  }
   quillView.setPose(
     viewmodelOffset({
       kick: quill.kick,

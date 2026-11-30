@@ -1,14 +1,15 @@
-// Click-to-play shell for the prototype.
-// Flow on every fresh load: content warning, then click-to-play, then pointer lock.
+// Title shell for the prototype.
+// A fresh load shows the title. Play, or Enter, acknowledges the one-line
+// warning and asks for the pointer lock. That acknowledgement is not stored.
 // Esc pauses. So does any later loss of the pointer lock. Enter or the Resume
 // button continues. A click on the settings block stays in the card and does
 // not ask for the pointer. A death recap does not open the pause card.
 // Play does not wait on the lock: a rejected request leaves the sim running,
 // and a later canvas click asks for the lock again.
-// Resuming stays in the session and does not show the warning again.
+// Resuming stays in the session and does not show the title again.
 // M is mute. It does not start play. This module does not touch localStorage.
 
-type Phase = "warning" | "ready" | "playing" | "paused";
+type Phase = "title" | "playing" | "paused";
 
 const FPS_SAMPLE_MS = 250;
 
@@ -68,20 +69,19 @@ export function mountShell(
   /** True while the FPS readout (and the dev target volume) is showing. */
   readonly debug: boolean;
   onFrame(time: number, pose?: DebugPose): void;
-  /** Keep playing across the unlock a restart click causes. Does not show the warning. */
+  /** Keep playing across the unlock a restart click causes. Does not show the title. */
   holdLock(): void;
 } {
   const root = required<HTMLElement>("#app-shell");
-  const warning = required<HTMLElement>("#content-warning");
-  const ready = required<HTMLElement>("#click-to-play");
+  const title = required<HTMLElement>("#title");
+  const playButton = required<HTMLButtonElement>("#title-play");
   const pauseOverlay = required<HTMLElement>("#pause");
   const resumeButton = required<HTMLButtonElement>("#pause-resume");
-  const continueButton = required<HTMLButtonElement>("#content-warning-continue");
   const buildHash = required<HTMLElement>("#build-hash");
   const fps = required<HTMLElement>("#fps-readout");
   buildHash.textContent = `build ${__FRAG_BUILD__}`;
 
-  let phase: Phase = "warning";
+  let phase: Phase = "title";
   let showFps = false;
   let restartHold = false;
   let lockRequest = 0;
@@ -93,18 +93,10 @@ export function mountShell(
   function setPhase(next: Phase): void {
     phase = next;
     root.dataset.phase = next;
-    warning.hidden = next !== "warning";
-    ready.hidden = next !== "ready";
+    title.hidden = next !== "title";
     pauseOverlay.hidden = next !== "paused";
-    if (next === "warning") continueButton.focus();
-    else if (next === "ready") ready.focus();
+    if (next === "title") playButton.focus();
     else if (next === "paused") pauseOverlay.focus();
-  }
-
-  function acknowledge(): void {
-    if (phase !== "warning") return;
-    hooks?.onGesture?.();
-    setPhase("ready");
   }
 
   function requestLock(): void {
@@ -127,7 +119,7 @@ export function mountShell(
   }
 
   function beginPlay(): void {
-    if (phase !== "ready" && phase !== "paused") return;
+    if (phase !== "title" && phase !== "paused") return;
     hooks?.onGesture?.();
     setPhase("playing");
     requestLock();
@@ -181,11 +173,14 @@ export function mountShell(
       return;
     }
 
-    if (phase === "warning" && (event.code === "Enter" || event.code === "Space")) {
-      if (event.target instanceof Node && warning.contains(event.target)) {
-        event.preventDefault();
-        acknowledge();
-      }
+    if (phase === "title" && event.code === "Enter") {
+      // A credits link keeps Enter. Every other focus plays. The tag check
+      // avoids DOM globals so the shell test can run without a document.
+      const target = event.target;
+      if (target !== null && typeof target === "object" && "tagName" in target && target.tagName === "A") return;
+      event.preventDefault();
+      event.stopPropagation();
+      beginPlay();
       return;
     }
 
@@ -198,25 +193,11 @@ export function mountShell(
       beginPlay();
       return;
     }
-
-    if (phase === "ready" && !isModifier(event)) {
-      event.preventDefault();
-      beginPlay();
-    }
   }
 
-  continueButton.addEventListener("click", (event) => {
+  playButton.addEventListener("click", (event) => {
     event.preventDefault();
     event.stopPropagation();
-    acknowledge();
-  });
-
-  warning.addEventListener("click", (event) => {
-    event.preventDefault();
-  });
-
-  ready.addEventListener("click", (event) => {
-    event.preventDefault();
     beginPlay();
   });
 
@@ -241,7 +222,7 @@ export function mountShell(
     const locked = document.pointerLockElement === canvas;
     if (locked) {
       // Play is entered by the click or key that asked for the lock. A lock
-      // that arrives after Esc, or during the warning, must not undo that.
+      // that arrives after Esc, or during the title, must not undo that.
       if (phase !== "playing") {
         document.exitPointerLock();
         return;
@@ -270,7 +251,7 @@ export function mountShell(
     }
   });
 
-  setPhase("warning");
+  setPhase("title");
 
   return {
     get phase() {
@@ -280,7 +261,7 @@ export function mountShell(
       return showFps;
     },
     holdLock(): void {
-      if (phase === "warning" || phase === "ready") return;
+      if (phase === "title") return;
       // A death already released the lock so the recap can be clicked. Do not
       // grab it again from this click: the next canvas press asks, the same
       // way a rejected lock does. If the pointer is still held, this click
@@ -318,19 +299,6 @@ export function mountShell(
       }
     },
   };
-}
-
-function isModifier(event: KeyboardEvent): boolean {
-  return (
-    event.code === "ShiftLeft" ||
-    event.code === "ShiftRight" ||
-    event.code === "ControlLeft" ||
-    event.code === "ControlRight" ||
-    event.code === "AltLeft" ||
-    event.code === "AltRight" ||
-    event.code === "MetaLeft" ||
-    event.code === "MetaRight"
-  );
 }
 
 function required<T extends Element>(selector: string): T {

@@ -1,6 +1,6 @@
 // Procedural Web Audio cues. No samples, no files, no network.
 //
-// The context is created on the first gesture (Continue, click-to-play, or M).
+// The context is created on the first gesture (Play, or M).
 // A missing, suspended, or throwing AudioContext stays silent and does not log.
 // Mute is a master gain held in memory. One-shots share a cap of eight.
 // Oscillator fundamentals stay at or under 900 Hz, and tones pass a soft lowpass,
