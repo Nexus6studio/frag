@@ -889,6 +889,7 @@ export function exposeRunDebug(
     faceSpawn?: () => void;
     poseCanister?: () => void;
     blastCanister?: () => void;
+    shockAge?: () => number;
   },
 ): void {
   const pose = sim.poseLunge;
@@ -898,6 +899,7 @@ export function exposeRunDebug(
   const face = sim.faceSpawn;
   const poseCanister = sim.poseCanister;
   const blastCanister = sim.blastCanister;
+  const readShockAge = sim.shockAge;
   Object.defineProperty(target, RUN_DEBUG_KEY, {
     configurable: true,
     enumerable: true,
@@ -928,6 +930,9 @@ export function exposeRunDebug(
       },
       blastCanister(): void {
         blastCanister?.();
+      },
+      shockAge(): number {
+        return readShockAge?.() ?? -1;
       },
     },
   });
