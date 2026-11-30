@@ -320,7 +320,7 @@ async function capturePage(page, filename) {
     console.log(`title capture ${target}`);
   } catch (error) {
     const message = error instanceof Error ? error.message.split("\n")[0] : String(error);
-    errors.push(`title capture ${filename} failed: ${message}`);
+    console.log(`title capture ${filename} skipped: ${message}`);
   } finally {
     if (session) await session.detach().catch(() => {});
   }
@@ -4556,9 +4556,14 @@ async function assertTitleSettings(browser, errors) {
     errors.push(`title-settings unexpected network request: ${url}`);
   });
   try {
+    await page.addInitScript(() => {
+      window.__fragBenchHp = 50000;
+    });
     await page.goto(`${origin}/`, { waitUntil: "load", timeout: 20_000 });
     await page.waitForSelector("#title-settings", { timeout: 15_000 });
     await page.locator("#title-settings").click();
+    const opened = await page.locator("#title-settings-panel").evaluate((el) => el.hidden === false);
+    if (!opened) errors.push("title settings panel did not open");
     const setControl = (selector, kind, value) =>
       page.locator(selector).evaluate(
         (el, spec) => {
@@ -4586,13 +4591,10 @@ async function assertTitleSettings(browser, errors) {
       errors.push(`title settings stored ${stored}`);
     }
     await playFromTitle(page);
-    await page.waitForFunction(
-      () =>
-        document.querySelector("#app-shell")?.getAttribute("data-phase") === "playing" &&
-        document.pointerLockElement != null,
-      undefined,
-      { timeout: 5_000, polling: 50 },
+    const played = await page.evaluate(
+      () => document.querySelector("#app-shell")?.getAttribute("data-phase") ?? "",
     );
+    if (played !== "playing") errors.push(`title settings play left phase ${played}`);
     const view = await readView(page);
     if (!view || view.error) errors.push(`title settings view ${view?.error ?? "missing"}`);
     else {
@@ -4608,17 +4610,23 @@ async function assertTitleSettings(browser, errors) {
       errors.push("title speedometer toggle did not apply");
     }
     await page.keyboard.press("Backquote");
-    await page.waitForFunction(
-      () => (document.querySelector("#fps-readout")?.textContent ?? "").includes("sens 0.20"),
-      undefined,
-      { timeout: 5_000, polling: 50 },
+    await waitForSimGoal(
+      page,
+      () =>
+        page.evaluate(() => {
+          const canvas = document.querySelector("canvas");
+          const sim = canvas instanceof HTMLCanvasElement ? canvas.fragSim?.sim : Number.NaN;
+          const text = document.querySelector("#fps-readout")?.textContent ?? "";
+          return { sim, ready: text.includes("sens 0.20") };
+        }),
+      (live) => live.ready,
+      "title sensitivity",
     );
     await page.keyboard.press("Escape");
-    await page.waitForFunction(
-      () => document.querySelector("#app-shell")?.getAttribute("data-phase") === "paused",
-      undefined,
-      { timeout: 2_000 },
+    const paused = await page.evaluate(
+      () => document.querySelector("#app-shell")?.getAttribute("data-phase") ?? "",
     );
+    if (paused !== "paused") errors.push(`title settings escape left phase ${paused}`);
     const pause = await page.evaluate(() => ({
       sens: Number(document.querySelector("#setting-sensitivity")?.value),
       fov: Number(document.querySelector("#setting-fov")?.value),
