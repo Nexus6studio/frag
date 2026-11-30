@@ -56,10 +56,6 @@
         outline: none;
       }
 
-      #click-to-play {
-        cursor: pointer;
-      }
-
       #pause {
         overflow: auto;
       }
@@ -84,15 +80,6 @@
         background: linear-gradient(90deg, #00e5ff, #ff2e9f);
       }
 
-      #content-warning .panel {
-        border-color: rgba(245, 166, 35, 0.9);
-        box-shadow: 0 0 32px rgba(245, 166, 35, 0.16);
-      }
-
-      #content-warning .panel::before {
-        background: #f5a623;
-      }
-
       .eyebrow {
         margin: 0 0 8px;
         color: #f5a623;
@@ -108,13 +95,6 @@
         letter-spacing: 0.08em;
         line-height: 1;
         text-transform: uppercase;
-      }
-
-      #content-warning-title {
-        font-size: clamp(28px, 4vh, 44px);
-        letter-spacing: 0.02em;
-        line-height: 1.15;
-        text-transform: none;
       }
 
       .copy {
@@ -154,7 +134,7 @@
         text-transform: none;
       }
 
-      #pause .settings {
+      .settings {
         display: flex;
         flex-direction: column;
         gap: 12px;
@@ -164,7 +144,7 @@
         line-height: 1.3;
       }
 
-      #pause .setting {
+      .setting {
         display: grid;
         grid-template-columns: 1fr auto;
         column-gap: 12px;
@@ -172,19 +152,19 @@
         align-items: center;
       }
 
-      #pause .setting-label,
-      #pause .setting-value {
+      .setting-label,
+      .setting-value {
         color: #d5d8e2;
         font-size: 14px;
         line-height: 1.3;
       }
 
-      #pause .setting-value {
+      .setting-value {
         color: #f4f6fb;
         font-variant-numeric: tabular-nums;
       }
 
-      #pause .setting input[type="range"] {
+      .setting input[type="range"] {
         grid-column: 1 / -1;
         width: 100%;
         height: 16px;
@@ -192,7 +172,7 @@
         accent-color: #00e5ff;
       }
 
-      #pause .setting-check {
+      .setting-check {
         display: flex;
         align-items: center;
         gap: 10px;
@@ -201,11 +181,155 @@
         line-height: 1.3;
       }
 
-      #pause .setting-check input {
+      .setting-check input {
         width: 16px;
         height: 16px;
         margin: 0;
         accent-color: #00e5ff;
+      }
+
+      .title-screen {
+        position: absolute;
+        inset: 0;
+        box-sizing: border-box;
+        display: flex;
+        align-items: center;
+        padding: 28px 32px 48px;
+        pointer-events: none;
+        background: transparent;
+      }
+
+      .title-screen[hidden] {
+        display: none;
+      }
+
+      .title-card {
+        pointer-events: auto;
+        width: min(400px, 100%);
+        padding: 22px 22px 18px;
+      }
+
+      .wordmark {
+        margin: 0 0 14px;
+        color: #f4f6fb;
+        font-family: ui-sans-serif, system-ui, sans-serif;
+        font-size: 64px;
+        font-weight: 800;
+        letter-spacing: 0.18em;
+        line-height: 0.9;
+        text-indent: 0.18em;
+        text-transform: uppercase;
+      }
+
+      .wordmark::after {
+        content: "";
+        display: block;
+        height: 4px;
+        margin-top: 12px;
+        background: linear-gradient(90deg, #00e5ff 0 68%, #ff2e9f 68% 100%);
+      }
+
+      .title-warning {
+        margin: 0;
+        color: #f4f6fb;
+        font-size: 16px;
+        font-weight: 400;
+        letter-spacing: 0;
+        line-height: 1.4;
+        text-transform: none;
+      }
+
+      .title-menu {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        margin-top: 18px;
+      }
+
+      .title-menu button,
+      .title-choice button {
+        width: 100%;
+        margin-top: 0;
+        padding: 8px 14px;
+        border: 1px solid rgba(0, 229, 255, 0.85);
+        background: transparent;
+        color: #f4f6fb;
+        font-size: 16px;
+        letter-spacing: 0.04em;
+        text-align: left;
+      }
+
+      #title-play {
+        border: 0;
+        background: #f5a623;
+        color: #111118;
+      }
+
+      .title-panel {
+        margin-top: 14px;
+      }
+
+      .title-panel[hidden] {
+        display: none;
+      }
+
+      .title-choice {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+
+      .title-choice button[aria-pressed="true"] {
+        border-color: #ff2e9f;
+        box-shadow: inset 3px 0 0 #ff2e9f;
+      }
+
+      .bests {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        margin: 0;
+        color: #f4f6fb;
+        font-size: 16px;
+        line-height: 1.35;
+      }
+
+      .bests div {
+        display: flex;
+        justify-content: space-between;
+        gap: 16px;
+      }
+
+      .title-credits {
+        margin: 16px 0 0;
+        color: #d5d8e2;
+        font-size: 16px;
+        font-weight: 400;
+        letter-spacing: 0;
+        line-height: 1.4;
+        text-transform: none;
+      }
+
+      .title-credits a {
+        color: #d5d8e2;
+        margin-right: 16px;
+      }
+
+      .title-credits a:focus-visible {
+        outline: 2px solid #00e5ff;
+        outline-offset: 3px;
+      }
+
+      #build-hash {
+        position: absolute;
+        right: 16px;
+        bottom: 12px;
+        margin: 0;
+        padding: 2px 6px;
+        background: #0a0b10;
+        color: #d5d8e2;
+        font-size: 14px;
+        pointer-events: none;
       }
 
       #fps-readout {
@@ -228,35 +352,90 @@
     </style>
   </head>
   <body>
-    <div id="app-shell" data-phase="warning">
-      <section
-        id="content-warning"
-        class="overlay"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="content-warning-title"
-      >
-        <div class="panel">
-          <h1 id="content-warning-title">Content warning</h1>
-          <p class="copy">Contains fast-paced combat against fictional enemies, with blood, gibs, explosions, sparks and debris. Includes flashing lights and rapid motion.</p>
-          <button id="content-warning-continue" type="button" autofocus>Continue</button>
-          <p id="build-hash" class="build-hash"></p>
+    <div id="app-shell" data-phase="title">
+      <section id="title" class="title-screen" aria-labelledby="title-wordmark">
+        <div id="title-card" class="panel title-card">
+          <h1 id="title-wordmark" class="wordmark">FRAG</h1>
+          <p id="title-warning" class="title-warning">Contains blood and gibs on fictional enemies.</p>
+          <nav class="title-menu" aria-label="Title">
+            <button id="title-play" type="button" data-title-focus autofocus>Play</button>
+            <button
+              id="title-settings"
+              type="button"
+              data-title-focus
+              aria-expanded="false"
+              aria-controls="title-settings-panel"
+            >
+              Settings
+            </button>
+            <button
+              id="title-bests"
+              type="button"
+              data-title-focus
+              aria-expanded="false"
+              aria-controls="title-bests-panel"
+            >
+              Bests
+            </button>
+            <button
+              id="title-level"
+              type="button"
+              data-title-focus
+              aria-expanded="false"
+              aria-controls="title-level-panel"
+            >
+              Level
+            </button>
+          </nav>
+          <div id="title-settings-panel" class="title-panel" hidden>
+            <div id="title-settings-form" class="settings">
+              <label class="setting">
+                <span class="setting-label">Mouse sensitivity</span>
+                <span class="setting-value" data-for="sensitivity">0.12</span>
+                <input data-setting="sensitivity" type="range" min="0.05" max="0.30" step="0.01" value="0.12" />
+              </label>
+              <label class="setting">
+                <span class="setting-label">Field of view</span>
+                <span class="setting-value" data-for="fov">105</span>
+                <input data-setting="fov" type="range" min="90" max="115" step="1" value="105" />
+              </label>
+              <label class="setting-check">
+                <input data-setting="mute" type="checkbox" />
+                <span class="setting-label">Mute</span>
+              </label>
+              <label class="setting-check">
+                <input data-setting="invert-y" type="checkbox" />
+                <span class="setting-label">Invert Y</span>
+              </label>
+              <label class="setting-check">
+                <input data-setting="speedometer" type="checkbox" checked />
+                <span class="setting-label">Speedometer</span>
+              </label>
+            </div>
+          </div>
+          <div id="title-bests-panel" class="title-panel" hidden>
+            <div class="bests">
+              <div><span class="setting-label">Wave</span> <span id="best-wave">—</span></div>
+              <div><span class="setting-label">Frags</span> <span id="best-frags">—</span></div>
+              <div><span class="setting-label">Time</span> <span id="best-time">—</span></div>
+            </div>
+          </div>
+          <div id="title-level-panel" class="title-panel" hidden>
+            <div class="title-choice">
+              <button id="title-level-atrium" type="button" data-title-focus data-level="atrium" aria-pressed="true">
+                Atrium
+              </button>
+              <button id="title-level-yard" type="button" data-title-focus data-level="yard" aria-pressed="false">
+                Yard
+              </button>
+            </div>
+          </div>
+          <p class="title-credits">
+            <a data-title-focus href="https://github.com/Nexus6studio/frag/blob/main/ASSETS.md">Assets</a>
+            <a data-title-focus href="https://github.com/Nexus6studio/frag/blob/main/LICENSE">MIT license</a>
+          </p>
         </div>
-      </section>
-
-      <section
-        id="click-to-play"
-        class="overlay"
-        hidden
-        tabindex="0"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="click-to-play-title"
-      >
-        <div class="panel">
-          <h1 id="click-to-play-title">Frag</h1>
-          <p class="copy">This is a prototype. Click or press Enter to play.</p>
-        </div>
+        <p id="build-hash" class="build-hash"></p>
       </section>
 
       <section
@@ -274,9 +453,10 @@
           <div id="pause-settings" class="settings">
             <label class="setting">
               <span class="setting-label">Mouse sensitivity</span>
-              <span id="setting-sensitivity-value" class="setting-value">0.12</span>
+              <span id="setting-sensitivity-value" class="setting-value" data-for="sensitivity">0.12</span>
               <input
                 id="setting-sensitivity"
+                data-setting="sensitivity"
                 type="range"
                 min="0.05"
                 max="0.30"
@@ -286,19 +466,19 @@
             </label>
             <label class="setting">
               <span class="setting-label">Field of view</span>
-              <span id="setting-fov-value" class="setting-value">105</span>
-              <input id="setting-fov" type="range" min="90" max="115" step="1" value="105" />
+              <span id="setting-fov-value" class="setting-value" data-for="fov">105</span>
+              <input id="setting-fov" data-setting="fov" type="range" min="90" max="115" step="1" value="105" />
             </label>
             <label class="setting-check">
-              <input id="setting-mute" type="checkbox" />
+              <input id="setting-mute" data-setting="mute" type="checkbox" />
               <span class="setting-label">Mute</span>
             </label>
             <label class="setting-check">
-              <input id="setting-invert-y" type="checkbox" />
+              <input id="setting-invert-y" data-setting="invert-y" type="checkbox" />
               <span class="setting-label">Invert Y</span>
             </label>
             <label class="setting-check">
-              <input id="setting-speedometer" type="checkbox" checked />
+              <input id="setting-speedometer" data-setting="speedometer" type="checkbox" checked />
               <span class="setting-label">Speedometer</span>
             </label>
           </div>

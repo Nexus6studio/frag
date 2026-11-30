@@ -1,0 +1,123 @@
+// Title panels: Settings, Bests, and Level. Play and the pointer lock stay
+// in the shell. Arrow keys move focus among the visible title controls.
+// Enter is the shell's Play key, except on a credits link.
+
+import { applyLevelChoice, levelId, type LevelId, type LevelLocation } from "./level.ts";
+import { formatBestReadout, loadBests } from "./scores.ts";
+
+const PANEL_NAMES = ["settings", "bests", "level"] as const;
+type PanelName = (typeof PANEL_NAMES)[number];
+
+export function nextTitleFocus(
+  items: readonly HTMLElement[],
+  current: Element | null,
+  direction: 1 | -1,
+): HTMLElement | null {
+  if (items.length === 0) return null;
+  const index = items.indexOf(current as HTMLElement);
+  const start = index === -1 ? (direction > 0 ? -1 : 0) : index;
+  return items[(start + direction + items.length) % items.length] ?? null;
+}
+
+export function visibleTitleFocus(): HTMLElement[] {
+  const nodes = document.querySelectorAll<HTMLElement>("#title [data-title-focus]");
+  const visible: HTMLElement[] = [];
+  for (const node of nodes) {
+    if (node.closest("[hidden]")) continue;
+    visible.push(node);
+  }
+  return visible;
+}
+
+export function mountTitleMenu(location: LevelLocation = window.location): void {
+  const panels = {
+    settings: required<HTMLElement>("#title-settings-panel"),
+    bests: required<HTMLElement>("#title-bests-panel"),
+    level: required<HTMLElement>("#title-level-panel"),
+  };
+  const buttons = {
+    settings: required<HTMLButtonElement>("#title-settings"),
+    bests: required<HTMLButtonElement>("#title-bests"),
+    level: required<HTMLButtonElement>("#title-level"),
+  };
+  const bestWave = required<HTMLElement>("#best-wave");
+  const bestFrags = required<HTMLElement>("#best-frags");
+  const bestTime = required<HTMLElement>("#best-time");
+  const atrium = required<HTMLButtonElement>("#title-level-atrium");
+  const yard = required<HTMLButtonElement>("#title-level-yard");
+
+  function paintBests(): void {
+    const readout = formatBestReadout(loadBests());
+    bestWave.textContent = readout.wave;
+    bestFrags.textContent = readout.frags;
+    bestTime.textContent = readout.time;
+  }
+
+  function paintLevel(): void {
+    const current = levelId(location.search);
+    atrium.setAttribute("aria-pressed", current === "atrium" ? "true" : "false");
+    yard.setAttribute("aria-pressed", current === "yard" ? "true" : "false");
+  }
+
+  function toggle(name: PanelName): void {
+    const opening = panels[name].hidden;
+    for (const key of PANEL_NAMES) {
+      const show = opening && key === name;
+      panels[key].hidden = !show;
+      buttons[key].setAttribute("aria-expanded", show ? "true" : "false");
+    }
+    if (name === "bests" && opening) paintBests();
+  }
+
+  function choose(next: LevelId): void {
+    applyLevelChoice(next, location);
+    paintLevel();
+  }
+
+  function onArrow(event: KeyboardEvent): void {
+    if (document.querySelector("#app-shell")?.getAttribute("data-phase") !== "title") return;
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const target = event.target;
+    if (target instanceof HTMLInputElement && target.type === "range") return;
+    const direction = arrowDirection(event.code);
+    if (direction === 0) return;
+    const items = visibleTitleFocus();
+    const next = nextTitleFocus(items, target instanceof Element ? target : null, direction);
+    if (!next) return;
+    event.preventDefault();
+    next.focus();
+  }
+
+  for (const name of PANEL_NAMES) {
+    buttons[name].addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      toggle(name);
+    });
+  }
+  atrium.addEventListener("click", (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    choose("atrium");
+  });
+  yard.addEventListener("click", (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    choose("yard");
+  });
+  window.addEventListener("keydown", onArrow);
+  paintBests();
+  paintLevel();
+}
+
+function arrowDirection(code: string): 1 | -1 | 0 {
+  if (code === "ArrowDown" || code === "ArrowRight") return 1;
+  if (code === "ArrowUp" || code === "ArrowLeft") return -1;
+  return 0;
+}
+
+function required<T extends Element>(selector: string): T {
+  const element = document.querySelector<T>(selector);
+  if (!element) throw new Error(`missing ${selector}`);
+  return element;
+}

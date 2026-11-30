@@ -8,6 +8,7 @@ test("a pointer-lock release pauses play unless that request is still in flight"
   assert.equal(unlockShouldPause({ phase: "playing", requestOpen: true }), false);
   assert.equal(unlockShouldPause({ phase: "playing", requestOpen: false }), true);
   assert.equal(unlockShouldPause({ phase: "paused", requestOpen: false }), false);
+  assert.equal(unlockShouldPause({ phase: "title", requestOpen: false }), false);
   assert.equal(unlockShouldPause({ phase: "warning", requestOpen: false }), false);
   assert.equal(unlockShouldPause({ phase: "ready", requestOpen: false }), false);
   assert.equal(unlockShouldPause({ phase: "playing", requestOpen: false, hold: true }), false);
@@ -15,12 +16,11 @@ test("a pointer-lock release pauses play unless that request is still in flight"
 
 const IDS = [
   "app-shell",
-  "content-warning",
-  "click-to-play",
+  "title",
+  "title-play",
   "pause",
   "pause-resume",
   "pause-settings",
-  "content-warning-continue",
   "build-hash",
   "fps-readout",
 ];
@@ -147,13 +147,29 @@ async function settle() {
 
 function play(h, hooks) {
   const shell = mountShell(h.canvas, hooks);
-  h.elements.get("content-warning-continue").dispatch("click", clickEvent());
-  assert.equal(shell.phase, "ready");
-  h.elements.get("click-to-play").dispatch("click", clickEvent());
+  assert.equal(shell.phase, "title");
+  h.elements.get("title-play").dispatch("click", clickEvent());
   assert.equal(shell.phase, "playing");
+  assert.equal(h.elements.get("title").hidden, true);
   assert.equal(h.elements.get("pause").hidden, true);
   return shell;
 }
+
+test("enter plays from the title and a canvas click does not lock", (t) => {
+  const h = createHarness();
+  t.after(() => h.restore());
+  const shell = mountShell(h.canvas);
+  assert.equal(shell.phase, "title");
+  h.canvas.dispatch("mousedown", clickEvent());
+  h.key("Space");
+  h.key("ArrowDown");
+  assert.equal(shell.phase, "title");
+  assert.equal(h.canvas.lockRequests, 0, "the title asked for the pointer");
+  h.key("Enter");
+  assert.equal(shell.phase, "playing");
+  assert.equal(h.elements.get("title").hidden, true);
+  assert.equal(h.canvas.lockRequests, 1);
+});
 
 test("escape pauses with and without the pointer lock", async (t) => {
   const h = createHarness();

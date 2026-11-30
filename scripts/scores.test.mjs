@@ -3,9 +3,12 @@ import test from "node:test";
 import { bindHud } from "../src/hud/model.ts";
 import { createPlayerState } from "../src/player/state.ts";
 import {
+  BEST_PLACEHOLDER,
   SCORES_KEY,
   applyCopyFeedback,
   createScoreBook,
+  formatBestReadout,
+  loadBests,
   readClipboard,
   scoreFromRecap,
   scoreLine,
@@ -298,4 +301,38 @@ test("clipboard writes one score line, and a miss shows that line without an err
     console.warn = originalWarn;
   }
   assert.deepEqual(errors, []);
+});
+
+test("bests read an em dash with no record and the stored run after one", () => {
+  const storage = memory();
+  let writes = 0;
+  const watched = {
+    getItem(key) {
+      return storage.getItem(key);
+    },
+    setItem(key, value) {
+      writes += 1;
+      storage.setItem(key, value);
+    },
+    removeItem(key) {
+      writes += 1;
+      storage.removeItem(key);
+    },
+  };
+  assert.equal(loadBests(host(watched)), null);
+  assert.deepEqual(formatBestReadout(null), {
+    wave: BEST_PLACEHOLDER,
+    frags: BEST_PLACEHOLDER,
+    time: BEST_PLACEHOLDER,
+  });
+  assert.equal(BEST_PLACEHOLDER, "—");
+  assert.equal(writes, 0);
+
+  const book = createScoreBook(host(storage));
+  book.record({ wave: 4, frags: 19, time: 158 });
+  assert.deepEqual(formatBestReadout(loadBests(host(storage))), {
+    wave: "4",
+    frags: "19",
+    time: "02:38",
+  });
 });

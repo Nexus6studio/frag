@@ -146,7 +146,7 @@ export interface WispSnapshot {
   timeAlive: number;
   phase: WavePhase;
   enforcers: number;
-  /** Seconds since spawn. Stays 0 until the sim is stepped, so a warning or pause does not burn grace. */
+  /** Seconds since spawn. Stays 0 until the sim is stepped, so the title or a pause does not burn grace. */
   time: number;
   fired: number;
   hits: number;

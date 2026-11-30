@@ -1,5 +1,5 @@
-// One restart for a death click. The content warning is a shell phase and is
-// not touched here, so the same page load does not show it again.
+// One restart for a death click. The title is a shell phase and is not
+// touched here, so the same page load does not show it again.
 
 import type { Vec3 } from "./move.ts";
 import type { PlayerStore } from "./player/state.ts";

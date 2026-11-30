@@ -10,12 +10,11 @@ import { mountShell, unlockShouldPause } from "../src/shell.ts";
 
 const IDS = [
   "app-shell",
-  "content-warning",
-  "click-to-play",
+  "title",
+  "title-play",
   "pause",
   "pause-resume",
   "pause-settings",
-  "content-warning-continue",
   "build-hash",
   "fps-readout",
 ];
@@ -132,8 +131,7 @@ async function settle() {
 
 function play(h, hooks) {
   const shell = mountShell(h.canvas, hooks);
-  h.elements.get("content-warning-continue").dispatch("click", clickEvent());
-  h.elements.get("click-to-play").dispatch("click", clickEvent());
+  h.elements.get("title-play").dispatch("click", clickEvent());
   assert.equal(shell.phase, "playing");
   return shell;
 }

@@ -1,20 +1,25 @@
-// DOM controls on the pause card. Reads and paints the settings record.
-// Does not resume play, and does not touch localStorage itself.
+// DOM controls shared by the pause card and the title. Reads and paints one
+// settings record. Does not resume play, and does not touch localStorage.
 
 import { sanitizeSettings, type PlayerSettings } from "./settings.ts";
 
-export function mountPauseSettings(
+export interface SettingsForm {
+  setMuted(muted: boolean): void;
+  paint(settings: PlayerSettings): void;
+}
+
+export function mountSettingsControls(
+  root: HTMLElement,
   initial: PlayerSettings,
   onChange: (next: PlayerSettings) => void,
-): { setMuted(muted: boolean): void } {
-  const root = required<HTMLElement>("#pause-settings");
-  const sensitivity = required<HTMLInputElement>("#setting-sensitivity");
-  const sensitivityValue = required<HTMLElement>("#setting-sensitivity-value");
-  const fov = required<HTMLInputElement>("#setting-fov");
-  const fovValue = required<HTMLElement>("#setting-fov-value");
-  const mute = required<HTMLInputElement>("#setting-mute");
-  const invert = required<HTMLInputElement>("#setting-invert-y");
-  const speedometer = required<HTMLInputElement>("#setting-speedometer");
+): SettingsForm {
+  const sensitivity = control<HTMLInputElement>(root, "sensitivity");
+  const sensitivityValue = valueOf(root, "sensitivity");
+  const fov = control<HTMLInputElement>(root, "fov");
+  const fovValue = valueOf(root, "fov");
+  const mute = control<HTMLInputElement>(root, "mute");
+  const invert = control<HTMLInputElement>(root, "invert-y");
+  const speedometer = control<HTMLInputElement>(root, "speedometer");
 
   function paint(settings: PlayerSettings): void {
     sensitivity.value = settings.sensitivity.toFixed(2);
@@ -57,11 +62,18 @@ export function mountPauseSettings(
     setMuted(muted: boolean): void {
       mute.checked = muted;
     },
+    paint,
   };
 }
 
-function required<T extends Element>(selector: string): T {
-  const element = document.querySelector<T>(selector);
-  if (!element) throw new Error(`missing ${selector}`);
+function control<T extends Element>(root: HTMLElement, name: string): T {
+  const element = root.querySelector<T>(`[data-setting="${name}"]`);
+  if (!element) throw new Error(`missing setting ${name}`);
+  return element;
+}
+
+function valueOf(root: HTMLElement, name: string): HTMLElement {
+  const element = root.querySelector<HTMLElement>(`[data-for="${name}"]`);
+  if (!element) throw new Error(`missing setting value ${name}`);
   return element;
 }
