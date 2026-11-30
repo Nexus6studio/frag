@@ -163,7 +163,7 @@ export function inJumpSlot(x: number, z: number): boolean {
 }
 
 export interface AtriumJumpPad {
-  id: "east" | "west";
+  id: "east" | "west" | "north";
   /** Drawn center, on the well floor. */
   x: number;
   z: number;
@@ -384,35 +384,40 @@ export function createAtriumMover(initial?: MoveState, onLaunch?: () => void) {
   return createMover(HULL, initial, (state, intent, dt) => stepAtrium(state, intent, dt, onLaunch));
 }
 
-function padUnder(feet: Vec3): AtriumJumpPad | null {
-  // The catwalk shares no xz with these pads, but a high body must not relaunch.
-  if (feet.y > 0.45) return null;
-  for (const pad of ATRIUM_JUMP_PADS) {
-    if (feet.x < pad.minX || feet.x > pad.maxX || feet.z < pad.minZ || feet.z > pad.maxZ) continue;
-    return pad;
+/**
+ * A grounded step whose feet are on a pad replaces the velocity with one
+ * fixed arc: JUMP_PAD_RUN along the pad direction, plus the lift. The next
+ * step is airborne, so standing on the pad does not fire again until a landing.
+ * `maxFeetY` keeps a higher deck that shares the pad's xz from relaunching.
+ * The atrium passes 0.45, which is above the well floor and below the concourse.
+ */
+export function launchFromPads(
+  before: MoveState,
+  after: MoveState,
+  pads: readonly AtriumJumpPad[],
+  maxFeetY: number,
+): MoveState | null {
+  if (!before.grounded) return null;
+  if (after.position.y > maxFeetY) return null;
+  for (const pad of pads) {
+    if (after.position.x < pad.minX || after.position.x > pad.maxX) continue;
+    if (after.position.z < pad.minZ || after.position.z > pad.maxZ) continue;
+    return {
+      position: { x: after.position.x, y: after.position.y, z: after.position.z },
+      velocity: {
+        x: pad.dirX * JUMP_PAD_RUN,
+        y: JUMP_PAD_LIFT,
+        z: pad.dirZ * JUMP_PAD_RUN,
+      },
+      grounded: false,
+      timeOnGround: 0,
+    };
   }
   return null;
 }
 
-/**
- * A grounded step whose feet are on a pad replaces the velocity with one
- * fixed arc: JUMP_PAD_RUN toward the near catwalk, plus the lift. The next
- * step is airborne, so standing on the pad does not fire again until a landing.
- */
 function launchFromPad(before: MoveState, after: MoveState): MoveState | null {
-  if (!before.grounded) return null;
-  const pad = padUnder(after.position);
-  if (!pad) return null;
-  return {
-    position: { x: after.position.x, y: after.position.y, z: after.position.z },
-    velocity: {
-      x: pad.dirX * JUMP_PAD_RUN,
-      y: JUMP_PAD_LIFT,
-      z: pad.dirZ * JUMP_PAD_RUN,
-    },
-    grounded: false,
-    timeOnGround: 0,
-  };
+  return launchFromPads(before, after, ATRIUM_JUMP_PADS, 0.45);
 }
 
 /** True when the capsule at `feet` is not inside a wall, rail, stair, or prop. */

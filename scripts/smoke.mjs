@@ -25,6 +25,7 @@ import {
   settleSimVerdict,
   steadyDrawWindowSeconds,
 } from "./smoke-fire.ts";
+import { YARD_VIEWS } from "../src/yard.ts";
 
 const root = path.resolve(import.meta.dirname, "..");
 const host = "127.0.0.1";
@@ -3887,6 +3888,158 @@ async function reviveForDrawCheckpoint(page, errors) {
   }
 }
 
+async function readYardDraw(page) {
+  const frames = await page.evaluate((limit) => {
+    const canvas = document.querySelector("canvas");
+    if (!(canvas instanceof HTMLCanvasElement) || canvas.fragStats == null || canvas.fragSim == null) {
+      return Promise.resolve({ error: "fragStats missing" });
+    }
+    return new Promise((resolve) => {
+      const startSim = canvas.fragSim.sim;
+      const startWall = performance.now();
+      let lastSim = startSim;
+      let lastMove = startWall;
+      const samples = [];
+      const step = () => {
+        const stats = canvas.fragStats;
+        const drones = canvas.fragDrones;
+        const sim = canvas.fragSim?.sim;
+        const hp = Number(document.querySelector("#hud-hp")?.textContent ?? "NaN");
+        samples.push({
+          calls: stats?.calls ?? 0,
+          triangles: stats?.triangles ?? 0,
+          lines: stats?.lines ?? 0,
+          points: stats?.points ?? 0,
+          bolts: typeof drones?.bolts === "number" ? drones.bolts : -1,
+          hp,
+          sim,
+        });
+        const elapsed = typeof sim === "number" ? sim - startSim : 0;
+        if (typeof sim === "number" && sim > lastSim) {
+          lastSim = sim;
+          lastMove = performance.now();
+        }
+        const stalled = performance.now() - lastMove > 15_000;
+        const ceiling = performance.now() - startWall > 180_000;
+        if (hp > 0 && elapsed < limit && !stalled && !ceiling) requestAnimationFrame(step);
+        else resolve(samples);
+      };
+      requestAnimationFrame(step);
+    });
+  }, steadyDrawWindowSeconds());
+  if (frames?.error) return frames;
+  if (!Array.isArray(frames) || frames.length === 0) return { error: "yard draw checkpoint took no frames" };
+  let quiet = null;
+  let peakCalls = 0;
+  let peakTriangles = 0;
+  for (const frame of frames) {
+    quiet = quieterDraw(quiet, frame);
+    if (frame.hp > 0) {
+      if (frame.calls > peakCalls) peakCalls = frame.calls;
+      if (frame.triangles > peakTriangles) peakTriangles = frame.triangles;
+    }
+  }
+  if (!quiet) {
+    const last = frames[frames.length - 1];
+    return {
+      error: `no steady yard wave-1 frame (last calls ${last.calls}, triangles ${last.triangles}, bolts ${last.bolts}, hp ${last.hp})`,
+    };
+  }
+  return { quiet, peakCalls, peakTriangles };
+}
+
+async function grabYard(page, pose) {
+  await page.evaluate((next) => {
+    window.__fragFreeze = true;
+    window.__fragViewProbe = next;
+  }, pose);
+  await page.evaluate(
+    () =>
+      new Promise((resolve) => {
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve(undefined)));
+      }),
+  );
+  return page.evaluate(() => {
+    const canvas = document.querySelector("canvas");
+    if (!(canvas instanceof HTMLCanvasElement)) return { error: "canvas missing" };
+    const probe = document.createElement("canvas");
+    probe.width = canvas.width;
+    probe.height = canvas.height;
+    const context = probe.getContext("2d", { willReadFrequently: true });
+    if (!context) return { error: "2d context missing" };
+    context.drawImage(canvas, 0, 0);
+    return { png: probe.toDataURL("image/png") };
+  });
+}
+
+async function assertYard(browser, errors) {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+  noteConsole(page, errors, "yard");
+  page.on("request", (request) => {
+    const url = request.url();
+    if (url.startsWith(`${origin}/`) || url === origin || url.startsWith("data:")) return;
+    errors.push(`yard unexpected network request: ${url}`);
+  });
+  try {
+    await page.addInitScript(() => {
+      window.__fragKeepDrawingBuffer = true;
+    });
+    await page.goto(`${origin}/?level=yard`, { waitUntil: "load", timeout: 20_000 });
+    await page.waitForSelector("canvas", { timeout: 15_000 });
+    await page.locator("#content-warning-continue").click();
+    await page.locator("#click-to-play").click();
+    await page.waitForFunction(
+      () => document.querySelector("#app-shell")?.getAttribute("data-phase") === "playing",
+      undefined,
+      { timeout: 5_000 },
+    );
+    await assertDrones(page, errors, "yard wave 1");
+    let report = await readYardDraw(page);
+    if (report.error) {
+      const revived = await reviveForDrawCheckpoint(page, errors);
+      if (revived) report = await readYardDraw(page);
+    }
+    if (report.error) {
+      errors.push(`yard ${report.error}`);
+      return;
+    }
+    const quiet = report.quiet;
+    console.log(
+      `yard checkpoint draw calls ${quiet.calls}, triangles ${quiet.triangles}, peak calls ${report.peakCalls}, peak triangles ${report.peakTriangles}`,
+    );
+    if (!(quiet.calls > 0 && quiet.calls <= 33)) {
+      errors.push(`yard wave-1 draw calls ${quiet.calls} outside 1..33`);
+    }
+    if (!(report.peakCalls > 0 && report.peakCalls <= 37)) {
+      errors.push(`yard peak draw calls ${report.peakCalls} outside 1..37`);
+    }
+    if (!(quiet.triangles > 0 && quiet.triangles <= 3655)) {
+      errors.push(`yard triangles ${quiet.triangles} outside 1..3655`);
+    }
+    if (!(report.peakTriangles > 0 && report.peakTriangles <= 3655)) {
+      errors.push(`yard peak triangles ${report.peakTriangles} outside 1..3655`);
+    }
+    const shots = [
+      ["yard-spawn.png", YARD_VIEWS.spawn],
+      ["yard-booth.png", YARD_VIEWS.booth],
+      ["yard-trench.png", YARD_VIEWS.trench],
+    ];
+    const artifacts = "/opt/cursor/artifacts";
+    fs.mkdirSync(artifacts, { recursive: true });
+    for (const [filename, pose] of shots) {
+      const shot = await grabYard(page, pose);
+      if (shot.error || !writePng(shot.png, path.join(artifacts, filename))) {
+        errors.push(`yard capture ${filename} failed: ${shot.error ?? "not a png"}`);
+      }
+    }
+  } catch (error) {
+    const message = error instanceof Error ? error.message.split("\n")[0] : String(error);
+    errors.push(`yard smoke failed: ${message}`);
+  } finally {
+    await page.close();
+  }
+}
+
 async function readSteadyDraw(page) {
   const frames = await page.evaluate((limit) => {
     const canvas = document.querySelector("canvas");
@@ -4087,6 +4240,7 @@ try {
     await assertThrottledFire(browser, errors);
 
     await runDevSmoke(browser, errors);
+    await assertYard(browser, errors);
 
     if (errors.length > 0) {
       console.error(errors.join("\n"));

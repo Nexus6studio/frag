@@ -16,7 +16,8 @@
 // Death is sparks, small metal and plastic scraps, and dark hydraulic fluid.
 // Those particles, and the bolts, are fixed pools.
 
-import { CEILING_Y, KILL_Y, MAP_HALF, PARAPET_Y } from "./atrium.ts";
+import { CEILING_Y, MAP_HALF, PARAPET_Y } from "./atrium.ts";
+import { ATRIUM_BOUNDS, type ArenaBounds } from "./bounds.ts";
 import type { CueListener } from "./cues.ts";
 import { HIT_FLASH_SECONDS } from "./feel.ts";
 import type { HitboxHandle, HitboxWorld } from "./hitbox.ts";
@@ -200,6 +201,22 @@ export interface WispOptions {
   onWaveSpawn?: (plan: WavePlan, feet: Vec3) => void;
   /** Shots, hits, and kills. The view plays these. The sim does not. */
   onEvent?: CueListener;
+  bounds?: ArenaBounds;
+  /** Top of the wall a drone climbs when the player is on a higher deck. */
+  parapetY?: number;
+  /**
+   * Wave-1 quiet start, seconds. Omitted keeps WISP_WAVE1_SPAWN_GRACE.
+   * The yard passes a longer opening so an idle player dies on the atrium's clock.
+   */
+  openingGrace?: number;
+  seeds?: readonly { x: number; z: number }[];
+  covers?: readonly { x: number; z: number }[];
+}
+
+export interface WispSpawnSpace {
+  bounds?: ArenaBounds;
+  seeds?: readonly { x: number; z: number }[];
+  covers?: readonly { x: number; z: number }[];
 }
 
 interface Drone extends WispDrone {
@@ -282,16 +299,21 @@ export function sphereHitsHull(position: Vec3, radius: number, hull: Hull): bool
   return false;
 }
 
-export function planWispSpawns(feet: Vec3, hull: Hull, count = WISP_COUNT): Vec3[] {
+export function planWispSpawns(feet: Vec3, hull: Hull, count = WISP_COUNT, space?: WispSpawnSpace): Vec3[] {
   const wanted = Math.max(0, Math.min(DRONE_CAP, Math.floor(count)));
   const found: Vec3[] = [];
   if (wanted === 0) return found;
-  const seeds: { x: number; z: number }[] = [
+  const seeds: { x: number; z: number }[] = [];
+  const preferred = space?.seeds;
+  if (preferred) {
+    for (let i = 0; i < preferred.length; i += 1) seeds.push(preferred[i]!);
+  }
+  seeds.push(
     { x: feet.x, z: feet.z - 14 },
     { x: feet.x - 10, z: feet.z - 6 },
     { x: feet.x + 10, z: feet.z - 6 },
     { x: feet.x, z: feet.z + 10 },
-  ];
+  );
   for (let ring = 0; ring < 8; ring += 1) {
     const radius = 9 + ring * 1.1;
     for (let i = 0; i < 24; i += 1) {
@@ -301,7 +323,7 @@ export function planWispSpawns(feet: Vec3, hull: Hull, count = WISP_COUNT): Vec3
   }
   for (let i = 0; i < seeds.length; i += 1) {
     const seed = seeds[i]!;
-    const point = spawnPoint(seed.x, seed.z, feet, hull);
+    const point = spawnPoint(seed.x, seed.z, feet, hull, space);
     if (!point) continue;
     let spaced = true;
     for (let j = 0; j < found.length; j += 1) {
@@ -321,6 +343,15 @@ export function createWispSim(options: WispOptions): WispSim {
   const hitboxes = options.hitboxes ?? playerHitboxes;
   const origin = options.origin ?? { x: 0, y: 0, z: 0 };
   const director = options.director ?? createWaveDirector({ enforcersEnabled: options.enforcersEnabled });
+  const arena = options.bounds ?? ATRIUM_BOUNDS;
+  const parapetTop = options.parapetY ?? PARAPET_Y;
+  const openingGrace = options.openingGrace;
+  const graceFor = (wave: number): number =>
+    wave <= 1 && openingGrace !== undefined ? openingGrace : wispSpawnGrace(wave);
+  const spawnSpace: WispSpawnSpace | undefined =
+    options.bounds || options.seeds || options.covers
+      ? { bounds: arena, seeds: options.seeds, covers: options.covers }
+      : undefined;
   const parked: Vec3 = { x: 0, y: -20, z: 0 };
   const drones: Drone[] = [];
   for (let i = 0; i < DRONE_CAP; i += 1) {
@@ -435,7 +466,7 @@ export function createWispSim(options: WispOptions): WispSim {
   }
 
   function soonest(): number {
-    const grace = wispSpawnGrace(director.wave);
+    const grace = graceFor(director.wave);
     const burst = wispBurstGap(director.wave);
     let need = Infinity;
     for (let i = 0; i < drones.length; i += 1) {
@@ -448,7 +479,7 @@ export function createWispSim(options: WispOptions): WispSim {
   }
 
   function due(drone: Drone): boolean {
-    const grace = wispSpawnGrace(director.wave);
+    const grace = graceFor(director.wave);
     const burst = wispBurstGap(director.wave);
     return drone.alive && drone.timer >= phaseDuration(drone.phase, grace, burst) - 1e-8;
   }
@@ -464,10 +495,10 @@ export function createWispSim(options: WispOptions): WispSim {
     // A deck above us is a catwalk. Climb over the parapet, then the floor
     // sample on the far side drops the target back into the peek band.
     if (focus.y > floorY + 1.5) {
-      targetY = Math.max(targetY, focus.y + band, PARAPET_Y + WISP_RADIUS + 0.15);
+      targetY = Math.max(targetY, focus.y + band, parapetTop + WISP_RADIUS + 0.15);
     }
     const yLo = WISP_RADIUS + VOLUME_PAD;
-    const yHi = CEILING_Y - WISP_RADIUS - VOLUME_PAD;
+    const yHi = arena.ceilingY - WISP_RADIUS - VOLUME_PAD;
     if (targetY < yLo) targetY = yLo;
     if (targetY > yHi) targetY = yHi;
 
@@ -516,9 +547,9 @@ export function createWispSim(options: WispOptions): WispSim {
     pos.y += yNorm * scale;
     pos.z += hz * scale;
     resolveSphere(pos, WISP_RADIUS, hull);
-    clampVolume(pos);
+    clampVolume(pos, arena);
     resolveSphere(pos, WISP_RADIUS, hull);
-    clampVolume(pos);
+    clampVolume(pos, arena);
   }
 
   function stepBolt(bolt: WispBolt, dt: number): void {
@@ -604,9 +635,9 @@ export function createWispSim(options: WispOptions): WispSim {
   }
 
   function stepPools(dt: number): void {
-    stepPool(sparks, dt, 3);
-    stepPool(gibs, dt, 9);
-    stepPool(fluid, dt, 14);
+    stepPool(sparks, dt, 3, arena);
+    stepPool(gibs, dt, 9, arena);
+    stepPool(fluid, dt, 14, arena);
   }
 
   function silence(pool: WispParticle[]): void {
@@ -621,7 +652,7 @@ export function createWispSim(options: WispOptions): WispSim {
 
   function spawnWave(feet: Vec3): void {
     const plan = director.plan();
-    const points = planWispSpawns(feet, hull, plan.drones);
+    const points = planWispSpawns(feet, hull, plan.drones, spawnSpace);
     for (let i = 0; i < drones.length; i += 1) {
       const drone = drones[i]!;
       drone.alive = false;
@@ -1045,7 +1076,7 @@ function takeParticle(pool: WispParticle[]): WispParticle {
   return oldest ?? pool[0]!;
 }
 
-function stepPool(pool: WispParticle[], dt: number, gravity: number): void {
+function stepPool(pool: WispParticle[], dt: number, gravity: number, bounds: ArenaBounds = ATRIUM_BOUNDS): void {
   for (let i = 0; i < pool.length; i += 1) {
     const slot = pool[i]!;
     if (!slot.alive) continue;
@@ -1054,26 +1085,38 @@ function stepPool(pool: WispParticle[], dt: number, gravity: number): void {
     slot.y += slot.vy * dt;
     slot.z += slot.vz * dt;
     slot.age += dt;
-    // The kill plane and the outer walls retire scraps that leave the atrium.
+    // The kill plane and the outer walls retire scraps that leave the arena.
     // Otherwise a falling droplet stays alive below the map until its timer.
     if (
       slot.age >= slot.life ||
-      slot.y < KILL_Y ||
-      slot.y > CEILING_Y ||
-      Math.abs(slot.x) > MAP_HALF ||
-      Math.abs(slot.z) > MAP_HALF
+      slot.y < bounds.killY ||
+      slot.y > bounds.ceilingY ||
+      slot.x < bounds.minX ||
+      slot.x > bounds.maxX ||
+      slot.z < bounds.minZ ||
+      slot.z > bounds.maxZ
     ) {
       slot.alive = false;
     }
   }
 }
 
-function spawnPoint(x: number, z: number, feet: Vec3, hull: Hull): Vec3 | null {
-  if (Math.abs(x) > MAP_HALF - 1 || Math.abs(z) > MAP_HALF - 1) return null;
-  const floorY = wispFloorY(x, CEILING_Y - 0.2, z, hull);
+function spawnPoint(x: number, z: number, feet: Vec3, hull: Hull, space?: WispSpawnSpace): Vec3 | null {
+  const bounds = space?.bounds ?? ATRIUM_BOUNDS;
+  const custom = space?.bounds !== undefined || (space?.covers !== undefined && space.covers.length > 0);
+  if (!custom) {
+    if (Math.abs(x) > MAP_HALF - 1 || Math.abs(z) > MAP_HALF - 1) return null;
+  } else if (x < bounds.minX + 1 || x > bounds.maxX - 1 || z < bounds.minZ + 1 || z > bounds.maxZ - 1) {
+    return null;
+  }
+  if (custom && space?.covers && !nearCover(x, z, space.covers)) return null;
+  const ceiling = custom ? bounds.ceilingY : CEILING_Y;
+  const floorY = wispFloorY(x, ceiling - 0.2, z, hull);
   const y = floorY + (WISP_ALTITUDE_MIN + WISP_ALTITUDE_MAX) * 0.5;
   const point = { x, y, z };
-  if (!wispInsideVolume(point)) return null;
+  if (!custom) {
+    if (!wispInsideVolume(point)) return null;
+  } else if (!insideArena(point, WISP_RADIUS, bounds)) return null;
   const horizontal = Math.hypot(x - feet.x, z - feet.z);
   const apart = Math.hypot(x - feet.x, y - feet.y, z - feet.z);
   if (horizontal < WISP_SEPARATION || apart < WISP_SEPARATION) return null;
@@ -1081,13 +1124,30 @@ function spawnPoint(x: number, z: number, feet: Vec3, hull: Hull): Vec3 | null {
   return point;
 }
 
-function clampVolume(pos: Vec3): void {
-  const lo = WISP_RADIUS + VOLUME_PAD;
-  const hiX = MAP_HALF - WISP_RADIUS - VOLUME_PAD;
-  const hiY = CEILING_Y - WISP_RADIUS - VOLUME_PAD;
-  pos.x = clamp(pos.x, -hiX, hiX);
-  pos.y = clamp(pos.y, lo, hiY);
-  pos.z = clamp(pos.z, -hiX, hiX);
+function nearCover(x: number, z: number, covers: readonly { x: number; z: number }[]): boolean {
+  for (let i = 0; i < covers.length; i += 1) {
+    const cover = covers[i]!;
+    if (Math.hypot(cover.x - x, cover.z - z) <= 6) return true;
+  }
+  return false;
+}
+
+function insideArena(position: Vec3, radius: number, bounds: ArenaBounds): boolean {
+  return (
+    position.x - radius >= bounds.minX - 1e-3 &&
+    position.x + radius <= bounds.maxX + 1e-3 &&
+    position.z - radius >= bounds.minZ - 1e-3 &&
+    position.z + radius <= bounds.maxZ + 1e-3 &&
+    position.y - radius >= -1e-3 &&
+    position.y + radius <= bounds.ceilingY + 1e-3
+  );
+}
+
+function clampVolume(pos: Vec3, bounds: ArenaBounds = ATRIUM_BOUNDS): void {
+  const pad = WISP_RADIUS + VOLUME_PAD;
+  pos.x = clamp(pos.x, bounds.minX + pad, bounds.maxX - pad);
+  pos.y = clamp(pos.y, pad, bounds.ceilingY - pad);
+  pos.z = clamp(pos.z, bounds.minZ + pad, bounds.maxZ - pad);
 }
 
 function resolveSphere(pos: Vec3, radius: number, hull: Hull): void {

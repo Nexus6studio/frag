@@ -12,7 +12,8 @@
 // Death uses the same fictional blood, gibs, and decals as the enforcer.
 // The player, the pads, and the props do not gib.
 
-import { clearNavMemory, createAtriumNav, navFloorY, navWaypoint } from "./atrium-nav.ts";
+import { ATRIUM_BOUNDS, feetInside, type ArenaBounds } from "./bounds.ts";
+import { clearNavMemory, createAtriumNav, navFloorY, navWaypoint, type AtriumNav, type NavNode } from "./atrium-nav.ts";
 import {
   CATWALK_Y,
   CEILING_Y,
@@ -136,6 +137,11 @@ export interface RusherOptions {
   /** Override the 2 s spawn grace. Melee tests pass 0. */
   grace?: number;
   onEvent?: CueListener;
+  bounds?: ArenaBounds;
+  nav?: AtriumNav;
+  spawns?: readonly NavNode[];
+  blocked?: (x: number, z: number) => boolean;
+  forbidCenter?: boolean;
 }
 
 interface Unit extends RusherUnit {
@@ -185,14 +191,18 @@ export function createRusherSim(options: RusherOptions): RusherSim {
   const hitboxes = options.hitboxes ?? playerHitboxes;
   const director = options.director;
   const graceTime = options.grace ?? RUSHER_GRACE;
-  const nav = createAtriumNav();
+  const nav = options.nav ?? createAtriumNav();
+  const bounds = options.bounds ?? ATRIUM_BOUNDS;
+  const spawns = options.spawns ?? SPAWNS;
+  const blocked = options.blocked ?? inJumpSlot;
+  const forbidCenter = options.forbidCenter !== false;
 
   const units: Unit[] = [];
   for (let i = 0; i < RUSHER_CAP; i += 1) {
     units.push(makeUnit(i, hitboxes, (unit, amount) => applyHit(unit, amount)));
   }
   const trails = makeTrails(RUSHER_TRAIL_CAP);
-  const gore = createBloodGore();
+  const gore = createBloodGore(bounds);
   const lungeTimes = new Float64Array(LUNGE_RECORD);
   let time = 0;
   let lunges = 0;
@@ -246,7 +256,7 @@ export function createRusherSim(options: RusherOptions): RusherSim {
     token = -1;
     lungeGate = 0;
     const wanted = Math.max(0, Math.min(RUSHER_CAP, Math.floor(count)));
-    const points = planSpawns(feet, hull, wanted, occupied ?? []);
+    const points = planSpawns(feet, hull, wanted, occupied ?? [], spawns, bounds, forbidCenter);
     for (let i = 0; i < units.length; i += 1) deactivate(units[i]!);
     for (let i = 0; i < trails.length; i += 1) trails[i]!.alive = false;
     gore.reset();
@@ -339,7 +349,7 @@ export function createRusherSim(options: RusherOptions): RusherSim {
       remember(unit, feet, hull);
       const intent = steerUnit(unit, hull, feet);
       const next = stepMovement(unit.body, intent, dt, hull);
-      if (inJumpSlot(next.position.x, next.position.z) && !inJumpSlot(unit.body.position.x, unit.body.position.z)) {
+      if (blocked(next.position.x, next.position.z) && !blocked(unit.body.position.x, unit.body.position.z)) {
         next.position.x = unit.body.position.x;
         next.position.y = unit.body.position.y;
         next.position.z = unit.body.position.z;
@@ -420,7 +430,7 @@ export function createRusherSim(options: RusherOptions): RusherSim {
   function steerUnit(unit: Unit, world: Hull, feet: Vec3) {
     const goal = unit.lastSeen;
     const pos = unit.position;
-    const aim = navWaypoint(pos, goal, unit, world, nav);
+    const aim = navWaypoint(pos, goal, unit, world, nav, blocked);
     let faceX = aim.x - pos.x;
     let faceZ = aim.z - pos.z;
     let forward = 1;
@@ -591,12 +601,20 @@ const SPAWNS: readonly { x: number; z: number; y: number }[] = [
   { x: -8.9, z: -14.5, y: CATWALK_Y },
 ];
 
-function planSpawns(feet: Vec3, hull: Hull, count: number, occupied: readonly Vec3[]): Vec3[] {
+function planSpawns(
+  feet: Vec3,
+  hull: Hull,
+  count: number,
+  occupied: readonly Vec3[],
+  spawns: readonly { x: number; y: number; z: number }[] = SPAWNS,
+  bounds: ArenaBounds = ATRIUM_BOUNDS,
+  forbidCenter = true,
+): Vec3[] {
   if (count === 0) return [];
   const ranked: { x: number; y: number; z: number; d: number; i: number }[] = [];
-  for (let i = 0; i < SPAWNS.length; i += 1) {
-    const seed = SPAWNS[i]!;
-    const point = legalSpawn(seed.x, seed.z, seed.y, feet, hull, occupied);
+  for (let i = 0; i < spawns.length; i += 1) {
+    const seed = spawns[i]!;
+    const point = legalSpawn(seed.x, seed.z, seed.y, feet, hull, occupied, bounds, forbidCenter);
     if (!point) continue;
     ranked.push({
       x: point.x,
@@ -629,13 +647,17 @@ function legalSpawn(
   feet: Vec3,
   hull: Hull,
   occupied: readonly Vec3[],
+  bounds: ArenaBounds = ATRIUM_BOUNDS,
+  forbidCenter = true,
 ): Vec3 | null {
-  if (Math.abs(x) > MAP_HALF - 1 || Math.abs(z) > MAP_HALF - 1) return null;
-  if (Math.abs(x) < WELL_HALF + 0.3 && Math.abs(z) < WELL_HALF + 0.3) return null;
+  if (x < bounds.minX + 1 || x > bounds.maxX - 1 || z < bounds.minZ + 1 || z > bounds.maxZ - 1) return null;
+  if (forbidCenter && Math.abs(x) < WELL_HALF + 0.3 && Math.abs(z) < WELL_HALF + 0.3) return null;
   const floor = navFloorY(x, y + 1.6, z, hull);
   if (Math.abs(floor - y) > 0.35) return null;
   const point = { x, y: floor, z };
-  if (!rusherInsideVolume(point)) return null;
+  if (forbidCenter) {
+    if (!rusherInsideVolume(point)) return null;
+  } else if (!feetInside(point, bounds)) return null;
   if (!capsuleClear(point, hull)) return null;
   const apart = Math.hypot(point.x - feet.x, point.y - feet.y, point.z - feet.z);
   if (apart < RUSHER_SEPARATION) return null;

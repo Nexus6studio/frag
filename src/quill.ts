@@ -25,7 +25,7 @@
 // oldest slot is reused. The 0.12° pitch punch is a view offset: it settles
 // in 0.10 s, before the next pulse, and it does not bend the bore line.
 
-import { CEILING_Y, KILL_Y, MAP_HALF } from "./atrium.ts";
+import { ATRIUM_BOUNDS, type ArenaBounds } from "./bounds.ts";
 import type { CueListener } from "./cues.ts";
 import { playerHitboxes, type HitboxSweep, type HitboxWorld } from "./hitbox.ts";
 import type { Hull, Vec3 } from "./move.ts";
@@ -122,6 +122,8 @@ export interface QuillOptions {
   poolCap?: number;
   /** Shot, dry click, and reload. Omitted in tests that only check the gun. */
   onEvent?: CueListener;
+  /** Omitted keeps the atrium square. A spike past this edge is spent. */
+  bounds?: ArenaBounds;
 }
 
 export interface QuillDriver {
@@ -409,6 +411,7 @@ export function createQuill(options: QuillOptions = {}): QuillDriver {
     // stepSlot reads these. update does not call another driver.
     activeHull = hull;
     activeTargets = targets;
+    activeBounds = options.bounds ?? ATRIUM_BOUNDS;
     for (let i = 0; i < pool.length; i += 1) {
       const slot = pool[i]!;
       if (slot.alive) stepSlot(slot, dt);
@@ -752,10 +755,12 @@ function stepSlot(slot: FlechetteSlot, dt: number): void {
     // Open sky is not a hull. A spike that leaves the atrium is spent.
     const outside =
       driverHull !== null &&
-      (Math.abs(slot.x) > MAP_HALF ||
-        Math.abs(slot.z) > MAP_HALF ||
-        slot.y < KILL_Y ||
-        slot.y > CEILING_Y);
+      (slot.x < activeBounds.minX ||
+        slot.x > activeBounds.maxX ||
+        slot.z < activeBounds.minZ ||
+        slot.z > activeBounds.maxZ ||
+        slot.y < activeBounds.killY ||
+        slot.y > activeBounds.ceilingY);
     if (blocked || outside || slot.age >= QUILL_LIFETIME - 1e-8 || slot.traveled >= QUILL_RANGE - 1e-4) {
       endSlot(slot);
       return;
@@ -768,6 +773,7 @@ function stepSlot(slot: FlechetteSlot, dt: number): void {
 // driver is the one currently inside update; traces are not re-entrant.
 let activeHull: Hull | null = null;
 let activeTargets: HitboxWorld = playerHitboxes;
+let activeBounds: ArenaBounds = ATRIUM_BOUNDS;
 
 function createSlot(): FlechetteSlot {
   return {

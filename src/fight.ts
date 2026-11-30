@@ -1,15 +1,17 @@
 // One wave clock for drones, enforcers, and rushers. The gap starts only when
 // every pool is empty, and the next spawn refills all of them from one plan.
 
-import { createCanisterSim, type BlastTarget, type CanisterSim } from "./canister.ts";
+import type { ArenaBounds } from "./bounds.ts";
+import { createCanisterSim, type BlastTarget, type CanisterPlacement, type CanisterSim } from "./canister.ts";
 import type { CueListener } from "./cues.ts";
 import { CAPSULE_HEIGHT, type Hull, type Vec3 } from "./move.ts";
 import type { HitboxWorld } from "./hitbox.ts";
 import type { PlayerStore } from "./player/state.ts";
 import { createEnforcerSim, type EnforcerSim } from "./enforcer.ts";
+import type { AtriumNav } from "./atrium-nav.ts";
 import { createRusherSim, type RusherSim } from "./rusher.ts";
 import { createWispSim, type WispSim, type WispSnapshot } from "./wisp.ts";
-import { createWaveDirector, type WaveDirector } from "./waves.ts";
+import { createWaveDirector, type WaveDirector, type WavePlan } from "./waves.ts";
 
 export interface Fight {
   readonly wisps: WispSim;
@@ -86,12 +88,28 @@ export function createFight(options: {
   origin?: Vec3;
   enforcersEnabled?: boolean;
   onEvent?: CueListener;
+  /** Omitted keeps the atrium volume, nav, spawns, and wave table. */
+  bounds?: ArenaBounds;
+  nav?: AtriumNav;
+  spawns?: readonly Vec3[];
+  blocked?: (x: number, z: number) => boolean;
+  forbidCenter?: boolean;
+  compose?: (wave: number) => WavePlan;
+  canisterPlacements?: readonly CanisterPlacement[];
+  parapetY?: number;
+  openingGrace?: number;
+  wispSeeds?: readonly { x: number; z: number }[];
+  wispCovers?: readonly { x: number; z: number }[];
 }): Fight {
-  const director = createWaveDirector({ enforcersEnabled: options.enforcersEnabled });
+  const director = createWaveDirector({
+    enforcersEnabled: options.enforcersEnabled,
+    compose: options.compose,
+  });
   let blastTargets: () => readonly BlastTarget[] = () => [];
   const canisters = createCanisterSim({
     hitboxes: options.hitboxes,
     player: options.player,
+    placements: options.canisterPlacements,
     onEvent: options.onEvent,
     targets: () => blastTargets(),
   });
@@ -103,6 +121,11 @@ export function createFight(options: {
     director,
     onCleared: () => poke(),
     onEvent: options.onEvent,
+    bounds: options.bounds,
+    nav: options.nav,
+    spawns: options.spawns,
+    blocked: options.blocked,
+    forbidCenter: options.forbidCenter,
   });
   const rushers = createRusherSim({
     hull: options.hull,
@@ -111,6 +134,11 @@ export function createFight(options: {
     director,
     onCleared: () => poke(),
     onEvent: options.onEvent,
+    bounds: options.bounds,
+    nav: options.nav,
+    spawns: options.spawns,
+    blocked: options.blocked,
+    forbidCenter: options.forbidCenter,
   });
   const wisps = createWispSim({
     hull: options.hull,
@@ -118,6 +146,11 @@ export function createFight(options: {
     hitboxes: options.hitboxes,
     origin: options.origin,
     director,
+    bounds: options.bounds,
+    parapetY: options.parapetY,
+    openingGrace: options.openingGrace,
+    seeds: options.wispSeeds,
+    covers: options.wispCovers,
     alliesAlive: () => enforcers.aliveCount() + rushers.aliveCount(),
     onWaveSpawn: (plan, feet) => {
       enforcers.spawnCount(plan.enforcers, feet);
