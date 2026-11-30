@@ -4137,8 +4137,10 @@ async function measureYardFight(browser, errors) {
     window.__fragBenchHp = 50000;
   });
   try {
-    await page.goto(`${devOrigin}/?level=yard`, { waitUntil: "load", timeout: 30_000 });
-    await page.waitForSelector("canvas", { timeout: 45_000 });
+    // The dev server compiles the yard modules on this first request. A cold
+    // runner can spend longer than the atrium page, which already warmed three.js.
+    await page.goto(`${devOrigin}/?level=yard`, { waitUntil: "load", timeout: 90_000 });
+    await page.waitForSelector("canvas", { timeout: 60_000 });
     const hook = await page.evaluate(
       () => typeof window.__fragRun?.spillGore === "function" && typeof window.__fragRun?.killAlive === "function",
     );
