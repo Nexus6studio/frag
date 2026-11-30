@@ -31,6 +31,7 @@ import {
   WISP_VISOR_AGGRO,
   WISP_VISOR_IDLE,
   createWispSim,
+  exposeRunDebug,
   sphereHitsHull,
   wispFloorY,
   wispInsideVolume,
@@ -607,6 +608,25 @@ test("a flechette lights a 60 ms hit flash, including the shot that kills", () =
   assert.equal(drone.hitFlash, HIT_FLASH_SECONDS);
   sim.tickFlash(0.02);
   assert.ok(Math.abs(drone.hitFlash - (HIT_FLASH_SECONDS - 0.02)) < 1e-9);
+});
+
+test("the dev run hook grants frags on the exposed run", () => {
+  const host = {};
+  let frags = 0;
+  exposeRunDebug(host, {
+    killAlive() {},
+    snapshot() {
+      return { frags };
+    },
+    grantFrags(count) {
+      const n = Math.floor(count);
+      if (Number.isFinite(n) && n > 0) frags += n;
+      return frags;
+    },
+  });
+  assert.equal(typeof host.__fragRun.grantFrags, "function");
+  assert.equal(host.__fragRun.grantFrags(1), 1);
+  assert.equal(host.__fragRun.grantFrags(0), 1);
 });
 
 test("a near bolt is culled and a far bolt stays at the 0.25 m scale", () => {
