@@ -15,7 +15,7 @@ import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { ATRIUM_JUMP_PADS, ATRIUM_PADS, ATRIUM_RAMPS, ATRIUM_SPAWN, createAtriumHull, createAtriumMover, needsRespawn } from "./atrium.ts";
-import { applyShareMeta, harnessSeed, randomSeed, resolveRun } from "./challenge.ts";
+import { activeChallenge, applyShareMeta, harnessSeed, randomSeed, resolveRun } from "./challenge.ts";
 import { rollWavePlan } from "./seed.ts";
 import { waveSpawnCounts } from "./waves.ts";
 import { createYardNav } from "./yard-nav.ts";
@@ -287,7 +287,7 @@ const hud = mountHud(player, {
   onRestart: restartRun,
   getRecap: () => wisps.recap(),
   share: () => ({ level: run.level, seed: run.seed }),
-  challenge: run.beat !== null && run.wave !== null ? { beat: run.beat, wave: run.wave } : null,
+  challenge: activeChallenge(run),
   trackPointer(down, up) {
     onPointerDown = down;
     onPointerUp = up;
@@ -401,6 +401,12 @@ if (import.meta.env.DEV) {
     },
     snapshot() {
       return fight.snapshot();
+    },
+    grantFrags(count: number): number {
+      const times = Math.floor(count);
+      const n = Number.isFinite(times) && times > 0 ? times : 0;
+      for (let i = 0; i < n; i += 1) fight.director.noteFrag();
+      return fight.director.frags;
     },
     faceSpawn(): void {
       look.setSensitivity(0);

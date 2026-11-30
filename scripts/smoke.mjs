@@ -2683,14 +2683,29 @@ async function runDevSmoke(browser, errors) {
         deathHidden: death instanceof HTMLElement ? death.hidden : null,
         beforeStore,
         stored: Object.keys(localStorage),
+        note: document.querySelector("#recap-unrecorded")?.textContent ?? "",
+        noteHidden: document.querySelector("#recap-unrecorded") instanceof HTMLElement
+          ? document.querySelector("#recap-unrecorded").hidden
+          : true,
+        badges: [...document.querySelectorAll("#death-recap .recap-badge")].map((badge) =>
+          badge instanceof HTMLElement ? badge.hidden : true,
+        ),
+        copy: (document.querySelector("#copy-score")?.textContent ?? "").trim(),
       };
     });
     if (raced.beforeStore.length > 0) {
       errors.push(`localStorage written before the first death: ${raced.beforeStore.join(", ")}`);
     }
-    if (raced.stored.length !== 1 || raced.stored[0] !== "frag:scores:v1") {
-      errors.push(`first death did not store scores: ${raced.stored.join(", ")}`);
+    if (raced.stored.length !== 0) {
+      errors.push(`0-frag death stored scores: ${raced.stored.join(", ")}`);
     }
+    if (raced.noteHidden || raced.note !== "No frags — no best recorded") {
+      errors.push(`0-frag recap note is ${JSON.stringify({ note: raced.note, hidden: raced.noteHidden })}`);
+    }
+    if (raced.badges.length !== 3 || raced.badges.some((hidden) => hidden !== true)) {
+      errors.push(`0-frag death showed NEW BEST ${JSON.stringify(raced.badges)}`);
+    }
+    if (raced.copy !== "Copy link") errors.push(`0-frag copy button is ${JSON.stringify(raced.copy)}`);
     if (!raced.shown) errors.push("death recap was hidden before the lock loss");
     if (raced.hp !== "0") errors.push(`death lock loss restarted (hp ${raced.hp})`);
     if (raced.phase !== "playing" || raced.pauseHidden !== true) {
@@ -2804,6 +2819,12 @@ async function runDevSmoke(browser, errors) {
       errors.push(`dev armor grant readout is ${granted.text} (${granted.visibility})`);
     }
 
+    const grantedFrag = await page.evaluate(() => {
+      const run = window.__fragRun;
+      if (!run || typeof run.grantFrags !== "function") return 0;
+      return run.grantFrags(1);
+    });
+    if (grantedFrag !== 1) errors.push(`dev frag grant returned ${grantedFrag}`);
     await page.evaluate(() => window.__fragDamage(500));
     try {
       await waitForSimGoal(
@@ -2845,6 +2866,31 @@ async function runDevSmoke(browser, errors) {
     if (!recap.warningHidden || recap.phase === "title") {
       errors.push(`dev warning returned on death (${recap.phase})`);
     }
+    const recorded = await page.evaluate(() => {
+      const badges = [...document.querySelectorAll("#death-recap .recap-badge")];
+      return {
+        shown: badges
+          .filter((badge) => badge instanceof HTMLElement && badge.hidden === false)
+          .map((badge) => badge.textContent),
+        stored: localStorage.getItem("frag:scores:v1"),
+        copy: (document.querySelector("#copy-score")?.textContent ?? "").trim(),
+        frags: window.__fragRun?.snapshot?.frags ?? null,
+        noteHidden: document.querySelector("#recap-unrecorded") instanceof HTMLElement
+          ? document.querySelector("#recap-unrecorded").hidden
+          : false,
+      };
+    });
+    if (recorded.frags !== 1) errors.push(`1-frag death counted ${recorded.frags}`);
+    if (recorded.shown.length !== 3 || recorded.shown.some((text) => text !== "NEW BEST")) {
+      errors.push(`1-frag death badges ${JSON.stringify(recorded.shown)}`);
+    }
+    if (recorded.noteHidden !== true) errors.push("1-frag death showed the zero-frag note");
+    if (!recorded.stored) errors.push("1-frag death did not store scores");
+    else {
+      const saved = JSON.parse(recorded.stored);
+      if (saved.frags !== 1) errors.push(`1-frag best stored ${recorded.stored}`);
+    }
+    if (recorded.copy !== "Copy score") errors.push(`1-frag copy button is ${JSON.stringify(recorded.copy)}`);
 
     const held = await page.evaluate(() => {
       window.__fragPlayer.set({ armor: 40 });
@@ -2856,6 +2902,7 @@ async function runDevSmoke(browser, errors) {
     const earlyRestart = await page.evaluate(() => document.querySelector("#hud-hp")?.textContent ?? "");
     if (earlyRestart !== "0") errors.push(`enter during the recap lockout restarted (hp ${earlyRestart})`);
     await new Promise((resolve) => setTimeout(resolve, 1100));
+    await armCopyCapture(page);
     await page.locator("#copy-score").click({ force: true });
     try {
       await page.waitForFunction(
@@ -2875,13 +2922,24 @@ async function runDevSmoke(browser, errors) {
       const message = error instanceof Error ? error.message.split("\n")[0] : String(error);
       errors.push(`copy score did not settle: ${message}`);
     }
-    const copied = await page.evaluate(() => {
+    const copied = await page.evaluate(async () => {
       const line = document.querySelector("#copy-score-line");
+      const field = line instanceof HTMLInputElement && line.hidden === false ? line.value : "";
+      const captured = typeof window.__fragCopied === "string" ? window.__fragCopied : "";
+      let text = captured || field;
+      if (!text && navigator.clipboard && typeof navigator.clipboard.readText === "function") {
+        try {
+          text = await navigator.clipboard.readText();
+        } catch {
+          text = "";
+        }
+      }
       return {
         hp: document.querySelector("#hud-hp")?.textContent ?? "",
         label: (document.querySelector("#copy-score")?.textContent ?? "").trim(),
         lineHidden: line instanceof HTMLElement ? line.hidden : true,
         lineValue: line instanceof HTMLInputElement ? line.value : "",
+        text,
       };
     });
     if (copied.hp !== "0") errors.push(`copy score restarted (hp ${copied.hp})`);
@@ -2890,6 +2948,11 @@ async function runDevSmoke(browser, errors) {
       (!copied.lineHidden &&
         (copied.lineValue.startsWith("FRAG") || copied.lineValue.startsWith("https://frag.n6s.ai/")));
     if (!confirmed) errors.push(`copy score did not confirm (${JSON.stringify(copied)})`);
+    const challengeUrl = "https://frag.n6s.ai/?level=atrium&seed=0&beat=1&wave=1";
+    const [copiedUrl, copiedLine] = copied.text.split("\n");
+    if (copiedUrl !== challengeUrl || !/^FRAG — Wave 1 \| 1 frags \| \d{2}:\d{2}$/.test(copiedLine ?? "")) {
+      errors.push(`1-frag copy is ${JSON.stringify(copied.text)}`);
+    }
     await page.evaluate(() => {
       const active = document.activeElement;
       if (active instanceof HTMLElement) active.blur();
@@ -3009,14 +3072,17 @@ async function runDevSmoke(browser, errors) {
   } finally {
     if (devReady) {
       try {
+        await assertBeatZero(browser, errors, devOrigin, true);
         await assertChallengeRecap(browser, errors, {
-          search: "?seed=4&beat=0&wave=1",
-          label: "trivial beat=0 wave=1",
-          line: challengeLine("atrium", 0, 1),
+          search: "?seed=4&beat=1&wave=1",
+          label: "challenge-beaten",
+          line: challengeLine("atrium", 1, 1),
           y: GROUND_Y,
           verdict: "Challenge beaten",
-          shot: "trivial-beat-0-wave-1.png",
+          shot: "challenge-beaten.png",
+          frags: 1,
         });
+        await assertZeroFragRecap(browser, errors);
         await assertChallengeRecap(browser, errors, {
           search: "?level=yard&seed=4&beat=14&wave=5",
           label: "challenge-missed",
@@ -5090,11 +5156,227 @@ async function assertChallenge(browser, errors) {
   }
 }
 
+async function armCopyCapture(page) {
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]).catch(() => {});
+  await page.evaluate(() => {
+    window.__fragCopied = "";
+    const remember = (text) => {
+      window.__fragCopied = String(text);
+    };
+    const clip = navigator.clipboard;
+    if (clip && typeof clip.writeText === "function") {
+      const orig = clip.writeText.bind(clip);
+      clip.writeText = async (text) => {
+        remember(text);
+        return orig(text);
+      };
+    } else {
+      try {
+        Object.defineProperty(navigator, "clipboard", {
+          configurable: true,
+          value: { writeText: async (text) => remember(text) },
+        });
+      } catch {
+        // The fallback field still shows the line.
+      }
+    }
+  });
+}
+
+async function assertBeatZero(browser, errors, base, kill) {
+  let page;
+  try {
+    page = await openChallenge(browser, `${base}/?seed=4&beat=0&wave=1`, "beat-zero");
+  } catch (error) {
+    const message = error instanceof Error ? error.message.split("\n")[0] : String(error);
+    errors.push(`beat=0 failed: ${message}`);
+    return;
+  }
+  try {
+    const title = await page.evaluate(() => {
+      const line = document.querySelector("#challenge-line");
+      return {
+        text: line?.textContent ?? "",
+        hidden: line instanceof HTMLElement ? line.hidden : true,
+        html: line instanceof HTMLElement ? line.innerHTML : "",
+      };
+    });
+    if (!title.hidden || title.text !== "" || title.html !== "") {
+      errors.push(`beat=0 challenge line rendered ${JSON.stringify(title)}`);
+    }
+    const seeded = await readSpots(page);
+    const plain = await openChallenge(browser, `${base}/?seed=4`, "beat-zero-seed");
+    let plainSpots;
+    try {
+      plainSpots = await readSpots(plain);
+    } finally {
+      await plain.close();
+    }
+    if (!sameSpots(seeded, plainSpots)) {
+      errors.push(`beat=0 did not play seed 4 (${JSON.stringify(seeded)} / ${JSON.stringify(plainSpots)})`);
+    }
+    await playFromTitle(page);
+    await waitUntilPlaying(page, "beat-zero");
+    const y = await page.evaluate(() => {
+      const canvas = document.querySelector("canvas");
+      return canvas instanceof HTMLCanvasElement ? canvas.fragPose?.y : null;
+    });
+    if (!(Math.abs((y ?? 99) - GROUND_Y) < 0.05)) errors.push(`beat=0 play y is ${y}`);
+    if (!kill) return;
+    const killed = await page.evaluate(() => {
+      if (typeof window.__fragDamage !== "function") return false;
+      window.__fragDamage(500);
+      return true;
+    });
+    if (!killed) {
+      errors.push("beat=0 damage hook missing");
+      return;
+    }
+    await waitForSimGoal(
+      page,
+      () =>
+        page.evaluate(() => {
+          const canvas = document.querySelector("canvas");
+          const sim = canvas instanceof HTMLCanvasElement ? canvas.fragSim?.sim : Number.NaN;
+          const verdict = document.querySelector("#recap-challenge");
+          return {
+            sim,
+            dead: document.querySelector("#hud")?.getAttribute("data-mode") === "dead",
+            text: verdict?.textContent ?? "",
+            hidden: verdict instanceof HTMLElement ? verdict.hidden : true,
+          };
+        }),
+      (live) => live.dead,
+      "beat-zero",
+    );
+    const recap = await page.evaluate(() => {
+      const verdict = document.querySelector("#recap-challenge");
+      return {
+        text: verdict?.textContent ?? "",
+        hidden: verdict instanceof HTMLElement ? verdict.hidden : true,
+        html: verdict instanceof HTMLElement ? verdict.innerHTML : "",
+      };
+    });
+    if (!recap.hidden || recap.text !== "" || recap.html !== "") {
+      errors.push(`beat=0 recap rendered a verdict ${JSON.stringify(recap)}`);
+    }
+  } catch (error) {
+    const message = error instanceof Error ? error.message.split("\n")[0] : String(error);
+    errors.push(`beat=0 failed: ${message}`);
+  } finally {
+    await page.close();
+  }
+}
+
+async function assertZeroFragRecap(browser, errors) {
+  const page = await openChallenge(browser, `${devOrigin}/?level=yard`, "zero-frag");
+  try {
+    await playFromTitle(page);
+    await waitUntilPlaying(page, "zero-frag");
+    const killed = await page.evaluate(() => {
+      if (typeof window.__fragDamage !== "function") return false;
+      window.__fragDamage(500);
+      return true;
+    });
+    if (!killed) {
+      errors.push("zero-frag damage hook missing");
+      return;
+    }
+    await waitForSimGoal(
+      page,
+      () =>
+        page.evaluate(() => {
+          const canvas = document.querySelector("canvas");
+          const sim = canvas instanceof HTMLCanvasElement ? canvas.fragSim?.sim : Number.NaN;
+          const note = document.querySelector("#recap-unrecorded");
+          return {
+            sim,
+            dead: document.querySelector("#hud")?.getAttribute("data-mode") === "dead",
+            note: note?.textContent ?? "",
+            noteHidden: note instanceof HTMLElement ? note.hidden : true,
+          };
+        }),
+      (live) => live.dead && live.noteHidden === false && live.note === "No frags — no best recorded",
+      "zero-frag",
+    );
+    const recap = await page.evaluate(() => {
+      const badges = [...document.querySelectorAll("#death-recap .recap-badge")];
+      const note = document.querySelector("#recap-unrecorded");
+      return {
+        badges: badges.map((badge) => (badge instanceof HTMLElement ? badge.hidden : true)),
+        note: note?.textContent ?? "",
+        noteHtml: note instanceof HTMLElement ? note.innerHTML : "",
+        stored: Object.keys(localStorage),
+        copy: (document.querySelector("#copy-score")?.textContent ?? "").trim(),
+        frags: document.querySelector("#recap-frags")?.textContent ?? "",
+      };
+    });
+    if (recap.badges.length !== 3 || recap.badges.some((hidden) => hidden !== true)) {
+      errors.push(`zero-frag badges ${JSON.stringify(recap.badges)}`);
+    }
+    if (recap.note !== "No frags — no best recorded" || recap.noteHtml !== recap.note) {
+      errors.push(`zero-frag note ${JSON.stringify({ note: recap.note, html: recap.noteHtml })}`);
+    }
+    if (recap.stored.length !== 0) errors.push(`zero-frag stored ${recap.stored.join(",")}`);
+    if (recap.copy !== "Copy link") errors.push(`zero-frag copy label ${JSON.stringify(recap.copy)}`);
+    if (recap.frags !== "0 frags") errors.push(`zero-frag count ${JSON.stringify(recap.frags)}`);
+    await capturePage(page, "zero-frag-recap.png");
+    await new Promise((resolve) => setTimeout(resolve, 1100));
+    await armCopyCapture(page);
+    await page.locator("#copy-score").click({ force: true });
+    try {
+      await page.waitForFunction(
+        () => {
+          const label = (document.querySelector("#copy-score")?.textContent ?? "").trim().toLowerCase();
+          const line = document.querySelector("#copy-score-line");
+          const shown = line instanceof HTMLInputElement && line.hidden === false && line.value.length > 0;
+          return label === "copied" || shown || (typeof window.__fragCopied === "string" && window.__fragCopied.length > 0);
+        },
+        undefined,
+        { timeout: 2_000, polling: 50 },
+      );
+    } catch (error) {
+      const message = error instanceof Error ? error.message.split("\n")[0] : String(error);
+      errors.push(`zero-frag copy did not settle: ${message}`);
+    }
+    const copied = await page.evaluate(async () => {
+      const line = document.querySelector("#copy-score-line");
+      const field = line instanceof HTMLInputElement && line.hidden === false ? line.value : "";
+      const captured = typeof window.__fragCopied === "string" ? window.__fragCopied : "";
+      if (captured || field) return captured || field;
+      if (navigator.clipboard && typeof navigator.clipboard.readText === "function") {
+        try {
+          return await navigator.clipboard.readText();
+        } catch {
+          return "";
+        }
+      }
+      return "";
+    });
+    if (copied !== "https://frag.n6s.ai/?level=yard\nTry FRAG — Coolant Yard") {
+      errors.push(`zero-frag copy is ${JSON.stringify(copied)}`);
+    }
+  } catch (error) {
+    const message = error instanceof Error ? error.message.split("\n")[0] : String(error);
+    errors.push(`zero-frag failed: ${message}`);
+  } finally {
+    await page.close();
+  }
+}
+
 async function assertChallengeRecap(browser, errors, spec) {
   const page = await openChallenge(browser, `${devOrigin}/${spec.search}`, spec.label);
   try {
-    const title = await page.evaluate(() => document.querySelector("#challenge-line")?.textContent ?? "");
-    if (title !== spec.line) errors.push(`${spec.label} title is ${JSON.stringify(title)}`);
+    const title = await page.evaluate(() => {
+      const line = document.querySelector("#challenge-line");
+      return {
+        text: line?.textContent ?? "",
+        hidden: line instanceof HTMLElement ? line.hidden : true,
+      };
+    });
+    if (title.text !== spec.line || (spec.line && title.hidden)) {
+      errors.push(`${spec.label} title is ${JSON.stringify(title)}`);
+    }
     await playFromTitle(page);
     await waitUntilPlaying(page, spec.label);
     const y = await page.evaluate(() => {
@@ -5102,6 +5384,17 @@ async function assertChallengeRecap(browser, errors, spec) {
       return canvas instanceof HTMLCanvasElement ? canvas.fragPose?.y : null;
     });
     if (!(Math.abs((y ?? 99) - spec.y) < 0.05)) errors.push(`${spec.label} play y is ${y}`);
+    if (spec.frags > 0) {
+      const granted = await page.evaluate((count) => {
+        const run = window.__fragRun;
+        if (!run || typeof run.grantFrags !== "function") return 0;
+        return run.grantFrags(count);
+      }, spec.frags);
+      if (!(granted >= spec.frags)) {
+        errors.push(`${spec.label} frag grant returned ${granted}`);
+        return;
+      }
+    }
     const killed = await page.evaluate(() => {
       if (typeof window.__fragDamage !== "function") return false;
       window.__fragDamage(500);
@@ -5324,6 +5617,7 @@ try {
     await assertTitleSettings(browser, errors);
     await assertLevelMenu(browser, errors);
     await assertChallenge(browser, errors);
+    await assertBeatZero(browser, errors, origin, false);
     await runDevSmoke(browser, errors);
     await assertYard(browser, errors);
 

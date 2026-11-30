@@ -12,6 +12,7 @@ import {
   SEED_MAX,
   SHARE_DESCRIPTION,
   WAVE_MAX,
+  activeChallenge,
   challengeLine,
   challengeUrl,
   challengeVerdict,
@@ -164,9 +165,32 @@ test("a copied score is the prod challenge link plus the score line", () => {
   assert.equal(challengeVerdict({ frags: 0, wave: 1 }, null), null);
 });
 
-test("a 0-frag run beats only a trivial beat=0 wave=1 challenge", () => {
-  assert.equal(challengeVerdict({ frags: 0, wave: 1 }, { beat: 14, wave: 5 }), "Challenge missed");
-  assert.equal(challengeVerdict({ frags: 0, wave: 1 }, { beat: 0, wave: 1 }), "Challenge beaten");
+test("an incoming beat of 0 is not a challenge", () => {
+  const parsed = parseChallenge("?level=yard&seed=4&beat=0&wave=1");
+  assert.equal(parsed.level, "yard");
+  assert.equal(parsed.seed, 4);
+  assert.equal(parsed.beat, 0);
+  assert.equal(parsed.wave, 1);
+  assert.equal(activeChallenge(parsed), null);
+  assert.equal(resolveRun("?seed=4&beat=0&wave=1", 9).seed, 4);
+  assert.equal(challengeVerdict({ frags: 0, wave: 1 }, { beat: 0, wave: 1 }), null);
+  assert.equal(challengeVerdict({ frags: 4, wave: 2 }, { beat: 0, wave: 1 }), null);
+  assert.equal(challengeVerdict({ frags: 0, wave: 1 }, null), null);
+  assert.equal(challengeVerdict({ frags: 1, wave: 1 }, { beat: 1, wave: 1 }), "Challenge beaten");
+  assert.equal(challengeVerdict({ frags: 0, wave: 1 }, activeChallenge(parsed)), null);
+});
+
+test("a 0-frag copy is the plain level link and a frag keeps the challenge url", () => {
+  const quiet = shareText("yard", 8, { wave: 3, frags: 0, time: 40 });
+  assert.equal(quiet, `${PROD_ORIGIN}/?level=yard\nTry FRAG — Coolant Yard`);
+  assert.equal(quiet.includes("seed="), false);
+  assert.equal(quiet.includes("beat="), false);
+  assert.equal(quiet.includes("wave="), false);
+  assert.equal(shareText("atrium", 3, { wave: 2, frags: 0, time: 1 }), `${PROD_ORIGIN}/?level=atrium\nTry FRAG — Atrium`);
+  const scored = shareText("yard", 8, { wave: 5, frags: 1, time: 83 });
+  const [url, line] = scored.split("\n");
+  assert.equal(url, `${PROD_ORIGIN}/?level=yard&seed=8&beat=1&wave=5`);
+  assert.equal(line, scoreLine({ wave: 5, frags: 1, time: 83 }));
 });
 
 test("the same seed and level replay wave composition and spawn order", () => {
@@ -202,6 +226,13 @@ function pngInfo(file) {
   return { width: buf.readUInt32BE(16), height: buf.readUInt32BE(20), bytes: buf.length };
 }
 
+test("index.html titles the game and repeats the share description", () => {
+  const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
+  assert.match(html, /<title>FRAG — free cyberpunk browser FPS<\/title>/);
+  assert.equal(metaContent(html, "name", "description"), SHARE_DESCRIPTION);
+  assert.equal(metaContent(html, "name", "description"), metaContent(html, "property", "og:description"));
+});
+
 test("share images are 1200 by 630 and under 300 KB, with provenance rows", () => {
   const assets = fs.readFileSync(path.join(root, "ASSETS.md"), "utf8");
   for (const name of ["atrium", "yard"]) {
@@ -224,7 +255,20 @@ function jsonLd(html) {
   return { raw: match[1], data: JSON.parse(match[1]) };
 }
 
+function metaContent(html, attr, key) {
+  const forward = new RegExp(`<meta\\s[^>]*${attr}="${key}"[^>]*content="([^"]*)"`, "i");
+  const reverse = new RegExp(`<meta\\s[^>]*content="([^"]*)"[^>]*${attr}="${key}"`, "i");
+  const match = html.match(forward) ?? html.match(reverse);
+  assert.ok(match, `${attr}="${key}"`);
+  return match[1];
+}
+
 function assertShareCard(html, label) {
+  assert.match(html, /<title>FRAG — free cyberpunk browser FPS<\/title>/, `${label} title`);
+  const description = metaContent(html, "name", "description");
+  const og = metaContent(html, "property", "og:description");
+  assert.equal(description, og, `${label} description`);
+  assert.equal(description, SHARE_DESCRIPTION, `${label} description`);
   assert.match(html, new RegExp(SHARE_DESCRIPTION.replace(/[.]/g, "\\.")), `${label} description`);
   assert.match(html, /id="title-about"/);
   assert.match(html, /property="og:title"/);
