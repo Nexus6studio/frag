@@ -3308,30 +3308,63 @@ async function assertThrottledFire(browser, errors) {
     if (ready.mag !== 40 || ready.reloading) {
       errors.push(`burst mag is ${ready.mag}+${ready.reserve} (reloading ${ready.reloading}), expected 40`);
     }
-    // One click per simulated frame. The rAF cap is 200 ms, so the clicks
-    // stay at least 125 ms of sim time apart. A software-GL frame can block
-    // the page for longer than 2 s of wall time, so the deadline is generous
-    // and the condition is the sim clock, not a fixed sleep.
+    // One click per Quill interval (125 ms of sim). A short frame samples the
+    // press and drops it, and a window event does not count while the lock is
+    // down. Dispatch on the canvas, wait until that shot is in the sim or the
+    // interval has passed, and send a dropped press once more. The eight shots
+    // still have to land, each a full interval apart.
     const clicks = 8;
     if (ready.mag === 40 && !ready.reloading) {
       for (let i = 0; i < clicks; i += 1) {
-        const mark = await page.evaluate(() => {
-          window.dispatchEvent(new MouseEvent("mousedown", { button: 0, buttons: 1, bubbles: true }));
-          window.dispatchEvent(new MouseEvent("mouseup", { button: 0, buttons: 0, bubbles: true }));
-          const canvas = document.querySelector("canvas");
-          const sim = canvas instanceof HTMLCanvasElement ? canvas.fragSim : null;
-          return { frames: sim?.frames ?? -1, sim: sim?.sim ?? -1 };
-        });
-        await page.waitForFunction(
-          (seen) => {
+        let landed = false;
+        for (let send = 0; send < 2 && !landed; send += 1) {
+          const mark = await page.evaluate(() => {
+            const canvas = document.querySelector("canvas");
+            const target = canvas instanceof HTMLCanvasElement ? canvas : window;
+            target.dispatchEvent(new MouseEvent("mousedown", { button: 0, buttons: 1, bubbles: true }));
+            target.dispatchEvent(new MouseEvent("mouseup", { button: 0, buttons: 0, bubbles: true }));
+            const sim = canvas instanceof HTMLCanvasElement ? canvas.fragSim : null;
+            return {
+              sim: typeof sim?.sim === "number" ? sim.sim : -1,
+              shots: typeof sim?.shots === "number" ? sim.shots : -1,
+            };
+          });
+          try {
+            await page.waitForFunction(
+              (seen) => {
+                const canvas = document.querySelector("canvas");
+                const sim = canvas instanceof HTMLCanvasElement ? canvas.fragSim : null;
+                if (!sim || typeof sim.sim !== "number" || typeof sim.shots !== "number") return false;
+                if (sim.shots > seen.shots) return true;
+                return sim.sim > seen.sim + 0.125 + 0.25;
+              },
+              mark,
+              { timeout: 15_000, polling: 50 },
+            );
+          } catch {
+            // The sim did not sample this press. The count below fails the burst.
+          }
+          const shots = await page.evaluate(() => {
             const canvas = document.querySelector("canvas");
             const sim = canvas instanceof HTMLCanvasElement ? canvas.fragSim : null;
-            if (!sim || typeof sim.frames !== "number" || typeof sim.sim !== "number") return false;
-            return sim.frames > seen.frames && sim.sim > seen.sim;
-          },
-          mark,
-          { timeout: 15_000, polling: 50 },
-        );
+            return typeof sim?.shots === "number" ? sim.shots : -1;
+          });
+          landed = shots > mark.shots;
+          if (!landed) continue;
+          try {
+            await page.waitForFunction(
+              (seen) => {
+                const canvas = document.querySelector("canvas");
+                const sim = canvas instanceof HTMLCanvasElement ? canvas.fragSim : null;
+                return !!sim && typeof sim.sim === "number" && sim.sim >= seen.sim + 0.125;
+              },
+              mark,
+              { timeout: 15_000, polling: 50 },
+            );
+          } catch {
+            // A stalled clock cannot separate the next click. The count fails closed.
+          }
+        }
       }
       const burstAfter = await readFire(page);
       const burstShots = burstAfter.shots - burstBefore.shots;
