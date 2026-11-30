@@ -164,6 +164,11 @@ test("a copied score is the prod challenge link plus the score line", () => {
   assert.equal(challengeVerdict({ frags: 0, wave: 1 }, null), null);
 });
 
+test("a 0-frag run beats only a trivial beat=0 wave=1 challenge", () => {
+  assert.equal(challengeVerdict({ frags: 0, wave: 1 }, { beat: 14, wave: 5 }), "Challenge missed");
+  assert.equal(challengeVerdict({ frags: 0, wave: 1 }, { beat: 0, wave: 1 }), "Challenge beaten");
+});
+
 test("the same seed and level replay wave composition and spawn order", () => {
   for (const level of ["atrium", "yard"]) {
     const feet = level === "yard" ? YARD_SPAWN : ATRIUM_SPAWN;

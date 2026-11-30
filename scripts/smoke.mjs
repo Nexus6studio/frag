@@ -3018,11 +3018,11 @@ async function runDevSmoke(browser, errors) {
       try {
         await assertChallengeRecap(browser, errors, {
           search: "?seed=4&beat=0&wave=1",
-          label: "challenge-beaten",
+          label: "trivial beat=0 wave=1",
           line: challengeLine("atrium", 0, 1),
           y: GROUND_Y,
           verdict: "Challenge beaten",
-          shot: "challenge-beaten.png",
+          shot: "trivial-beat-0-wave-1.png",
         });
         await assertChallengeRecap(browser, errors, {
           search: "?level=yard&seed=4&beat=14&wave=5",
