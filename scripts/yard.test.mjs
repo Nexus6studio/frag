@@ -134,9 +134,18 @@ test("the yard view stays under the triangle cap and keeps amber off the skyline
   assert.equal(view.meshes.length <= 8, true, `meshes ${view.meshes.length}`);
   const teal = view.meshes.find((mesh) => mesh.name === "yard-teal");
   const amber = view.meshes.find((mesh) => mesh.name === "yard-amber");
+  const horizon = view.meshes.find((mesh) => mesh.name === "yard-horizon");
   assert.equal(teal.material.color.getHex(), YARD_TEAL);
   assert.equal(amber.material.color.getHex(), YARD_AMBER);
+  assert.equal(view.meshes.filter((mesh) => mesh.name === "yard-horizon").length, 1);
+  assert.equal(horizon.material.fog, false);
   assert.equal(view.meshes.some((mesh) => mesh.name.includes("magenta") || mesh.name.includes("cyan")), false);
+  const brightness = averageGreen(teal, (y) => y > YARD_PARAPET_TOP, (y) => y < 0.2);
+  assert.ok(brightness.highCount > 0 && brightness.lowCount > 0, "skyline or trench tint missing");
+  assert.ok(brightness.high < brightness.low * 0.75, `skyline ${brightness.high} is not dimmer than the trenches ${brightness.low}`);
+  const tank = YARD_PROPS.find((prop) => prop.id === "tank-west");
+  const shell = view.meshes.find((mesh) => mesh.name === "yard-shell");
+  assert.ok(roundedNormalsNear(shell, tank) >= 8, "coolant tank is still a box");
 });
 
 test("an idle wave 1 in the yard lands within 2 s of the atrium", () => {
@@ -219,6 +228,49 @@ test("a yard wave-4 draw sample can field both rushers and still spill gore", ()
   assert.equal(spilled.enforcerAlive, 2);
   assert.equal(yardWavePlan(4).rushers, 1);
 });
+
+function averageGreen(mesh, high, low) {
+  const position = mesh.geometry.getAttribute("position");
+  const color = mesh.geometry.getAttribute("color");
+  assert.ok(color, "teal mesh has no vertex color");
+  let highSum = 0;
+  let highCount = 0;
+  let lowSum = 0;
+  let lowCount = 0;
+  for (let i = 0; i < position.count; i += 1) {
+    const y = position.getY(i);
+    const green = color.getY(i);
+    if (high(y)) {
+      highSum += green;
+      highCount += 1;
+    } else if (low(y)) {
+      lowSum += green;
+      lowCount += 1;
+    }
+  }
+  return {
+    high: highCount > 0 ? highSum / highCount : 0,
+    low: lowCount > 0 ? lowSum / lowCount : 0,
+    highCount,
+    lowCount,
+  };
+}
+
+function roundedNormalsNear(mesh, prop) {
+  const position = mesh.geometry.getAttribute("position");
+  const normal = mesh.geometry.getAttribute("normal");
+  let rounded = 0;
+  for (let i = 0; i < position.count; i += 1) {
+    const dx = position.getX(i) - prop.x;
+    const dz = position.getZ(i) - prop.z;
+    if (dx * dx + dz * dz > prop.hx * prop.hx + 0.05) continue;
+    const nx = Math.abs(normal.getX(i));
+    const ny = Math.abs(normal.getY(i));
+    const nz = Math.abs(normal.getZ(i));
+    if (nx > 0.2 && nz > 0.2 && ny < 0.35) rounded += 1;
+  }
+  return rounded;
+}
 
 function idleDeath(yard) {
   const player = createPlayerState();

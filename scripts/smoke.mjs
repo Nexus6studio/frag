@@ -246,17 +246,102 @@ async function playFromTitle(page) {
   await page.locator("#title-play").click();
 }
 
+// From navigation start until #title is displayed and a WebGL frame has drawn.
+// domInteractive is earlier than that paint, so it is not this number. The loop
+// advances on milestones (title, canvas, first draw). The ceiling only stops a hang.
+function armTitleVisibleClock(page) {
+  return page.addInitScript(() => {
+    const stallMs = 15_000;
+    const ceilingMs = 30_000;
+    let lastMark = "";
+    let lastAdvance = performance.now();
+    const sample = () => {
+      const title = document.querySelector("#title");
+      const play = document.querySelector("#title-play");
+      const shown =
+        title instanceof HTMLElement &&
+        title.hidden !== true &&
+        play instanceof HTMLElement &&
+        play.getClientRects().length > 0;
+      const canvas = document.querySelector("canvas");
+      const stats = canvas instanceof HTMLCanvasElement ? canvas.fragStats : null;
+      const drawn = !!stats && stats.calls > 0;
+      let mark = "waiting";
+      if (title) mark = "title";
+      if (shown) mark = "title-shown";
+      if (canvas) mark = shown ? "canvas" : "canvas-only";
+      if (stats) mark = "stats";
+      if (drawn && !shown) mark = "frame";
+      if (drawn && shown) mark = "visible";
+      return { shown, drawn, mark };
+    };
+    const step = () => {
+      const now = performance.now();
+      const state = sample();
+      if (state.mark !== lastMark) {
+        lastMark = state.mark;
+        lastAdvance = now;
+      }
+      window.__fragTitleMark = state.mark;
+      if (state.shown && state.drawn) {
+        window.__fragTitleVisible = { shown: true, drawn: true, ms: now };
+        return;
+      }
+      if (now - lastAdvance >= stallMs) {
+        window.__fragTitleVisible = {
+          shown: state.shown,
+          drawn: state.drawn,
+          ms: now,
+          error: `stalled at ${state.mark}`,
+        };
+        return;
+      }
+      if (now >= ceilingMs) {
+        window.__fragTitleVisible = {
+          shown: state.shown,
+          drawn: state.drawn,
+          ms: now,
+          error: `ceiling ${ceilingMs}ms`,
+        };
+        return;
+      }
+      requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  });
+}
+
 async function readTitleTiming(page) {
   return page.evaluate(() => {
-    const nav = performance.getEntriesByType("navigation")[0];
-    const title = document.querySelector("#title");
-    const play = document.querySelector("#title-play");
-    const shown =
-      title instanceof HTMLElement &&
-      play instanceof HTMLElement &&
-      title.hidden !== true &&
-      play.getClientRects().length > 0;
-    return { shown, ms: nav ? nav.domInteractive : null };
+    const stallMs = 15_000;
+    const ceilingMs = 30_000;
+    return new Promise((resolve) => {
+      let lastMark = "";
+      let lastAdvance = performance.now();
+      const step = () => {
+        const now = performance.now();
+        const ready = window.__fragTitleVisible;
+        if (ready && typeof ready.ms === "number") {
+          resolve(ready);
+          return;
+        }
+        const mark = typeof window.__fragTitleMark === "string" ? window.__fragTitleMark : "unarmed";
+        if (mark !== lastMark) {
+          lastMark = mark;
+          lastAdvance = now;
+        }
+        if (now - lastAdvance >= stallMs) {
+          resolve({ shown: false, drawn: false, ms: now, error: `stalled at ${mark}` });
+          return;
+        }
+        if (now >= ceilingMs) {
+          resolve({ shown: false, drawn: false, ms: now, error: `ceiling ${ceilingMs}ms` });
+          return;
+        }
+        requestAnimationFrame(step);
+      };
+      requestAnimationFrame(step);
+    });
   });
 }
 
@@ -4769,6 +4854,7 @@ try {
       if (url.startsWith(`${origin}/`) || url === origin || url.startsWith("data:")) return;
       errors.push(`unexpected network request: ${url}`);
     });
+    await armTitleVisibleClock(page);
 
     await page.goto(`${origin}/`, { waitUntil: "load", timeout: 15_000 });
     await page.waitForSelector("canvas", { timeout: 5_000 });
@@ -4785,9 +4871,17 @@ try {
     );
 
     const cold = await readTitleTiming(page);
-    console.log(`cold load to title ${cold.ms}ms`);
-    if (!cold.shown || !(typeof cold.ms === "number" && cold.ms >= 0 && cold.ms < 2000)) {
-      errors.push(`cold load to title ${cold.ms}ms (shown ${cold.shown})`);
+    const coldMs = typeof cold.ms === "number" ? cold.ms.toFixed(1) : "missing";
+    console.log(`cold load to title visible ${coldMs}ms`);
+    if (
+      cold.error ||
+      !cold.shown ||
+      !cold.drawn ||
+      !(typeof cold.ms === "number" && cold.ms >= 0 && cold.ms < 2000)
+    ) {
+      errors.push(
+        `cold load to title visible ${coldMs}ms (shown ${cold.shown}, drawn ${cold.drawn}${cold.error ? `, ${cold.error}` : ""})`,
+      );
     }
     assertTitleDraw(await readTitleDraw(page), errors, "atrium");
     await capturePage(page, "title.png");
