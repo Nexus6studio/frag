@@ -6,7 +6,7 @@ import { acceptRestartClick, bindHud, recapAcceptsInput, recapClickAction, recap
 import { announcementView, type CalloutSample } from "./callouts";
 import { speedReadout, type PlanarVelocity } from "./speed";
 import { challengeVerdict, shareText, type ChallengeTarget, type RunShare } from "../challenge.ts";
-import { COPY_LABEL, COPIED_LABEL, applyCopyFeedback, createScoreBook, readClipboard, scoreFromRecap, scoreLine, writeScoreLine } from "../scores.ts";
+import { COPY_LABEL, COPIED_LABEL, applyCopyFeedback, copyLabel, createScoreBook, readClipboard, scoreFromRecap, scoreLine, unrecordedLine, writeScoreLine } from "../scores.ts";
 import { isPauseResume } from "../shell";
 
 export function mountHud(
@@ -100,6 +100,9 @@ export function mountHud(
   const hint = document.createElement("p");
   hint.className = "recap-hint";
   hint.textContent = "click to restart";
+  const note = document.createElement("p");
+  note.id = "recap-unrecorded";
+  note.hidden = true;
   const verdict = document.createElement("p");
   verdict.id = "recap-challenge";
   verdict.hidden = true;
@@ -115,7 +118,7 @@ export function mountHud(
   fallback.spellcheck = false;
   fallback.autocomplete = "off";
   fallback.setAttribute("aria-label", "Score");
-  death.append(waveStat.row, fragsStat.row, timeStat.row, verdict, hint, copy, fallback);
+  death.append(waveStat.row, fragsStat.row, timeStat.row, note, verdict, hint, copy, fallback);
 
   const mute = document.createElement("p");
   mute.id = "hud-mute";
@@ -196,6 +199,8 @@ export function mountHud(
     if (dead && deathAt === 0) {
       deathAt = performance.now();
       heldThroughDeath = pointerDown;
+      const opening = hooks?.getRecap?.();
+      copy.textContent = copyLabel(scoreFromRecap(opening ?? { wave: 1, frags: 0, timeAlive: 0 }));
       // Pointer lock retargets every click at the canvas and reports 0,0, so
       // the cursor cannot land on Copy score. Release it. A dead player does
       // not pause on that release. Restart asks for the lock again.
@@ -210,8 +215,13 @@ export function mountHud(
       fallback.value = "";
       verdict.hidden = true;
       verdict.textContent = "";
+      note.hidden = true;
+      note.textContent = "";
     } else {
       const recap = hooks?.getRecap?.();
+      const quiet = unrecordedLine(scoreFromRecap(recap ?? { wave: 1, frags: 0, timeAlive: 0 }));
+      note.hidden = quiet === null;
+      note.textContent = quiet ?? "";
       const text = challengeVerdict(recap ?? { frags: 0, wave: 1 }, hooks?.challenge ?? null);
       verdict.hidden = text === null;
       verdict.textContent = text ?? "";
@@ -255,15 +265,16 @@ export function mountHud(
     const scored = scoreFromRecap(recap);
     const shared = hooks?.share?.();
     const line = shared ? shareText(shared.level, shared.seed, scored) : scoreLine(scored);
+    const idle = copyLabel(scored);
     const ticket = ++copyTicket;
     void writeScoreLine(line, readClipboard(navigator)).then(
       (result) => {
         if (ticket !== copyTicket || player.get().hp > 0) return;
-        applyCopyFeedback({ button: copy, line: fallback }, result, line);
+        applyCopyFeedback({ button: copy, line: fallback }, result, line, idle);
         if (result === "copied") {
           window.setTimeout(() => {
             if (ticket !== copyTicket) return;
-            if (copy.textContent === COPIED_LABEL) copy.textContent = COPY_LABEL;
+            if (copy.textContent === COPIED_LABEL) copy.textContent = idle;
           }, 2000);
           return;
         }
@@ -276,7 +287,7 @@ export function mountHud(
       },
       () => {
         if (ticket !== copyTicket || player.get().hp > 0) return;
-        applyCopyFeedback({ button: copy, line: fallback }, "fallback", line);
+        applyCopyFeedback({ button: copy, line: fallback }, "fallback", line, idle);
         try {
           fallback.focus();
           fallback.select();

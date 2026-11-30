@@ -4,14 +4,20 @@ import { bindHud } from "../src/hud/model.ts";
 import { createPlayerState } from "../src/player/state.ts";
 import {
   BEST_PLACEHOLDER,
+  COPY_LINK_LABEL,
+  NO_NEW_BESTS,
   SCORES_KEY,
+  UNRECORDED_LINE,
   applyCopyFeedback,
+  copyLabel,
+  countsAsRun,
   createScoreBook,
   formatBestReadout,
   loadBests,
   readClipboard,
   scoreFromRecap,
   scoreLine,
+  unrecordedLine,
   writeScoreLine,
 } from "../src/scores.ts";
 
@@ -187,8 +193,54 @@ test("getItem, setItem, and localStorage access can throw without a console erro
     const book = createScoreBook(host(broken.localStorage));
     assert.equal(book.bests(), null);
     assert.doesNotThrow(() => book.record({ wave: 1, frags: 0, time: 3 }));
-    assert.deepEqual(book.bests(), { wave: 1, frags: 0, time: 3 });
+    assert.equal(book.bests(), null);
+    const kept = book.record({ wave: 1, frags: 1, time: 3 });
+    assert.deepEqual(kept.fresh, { wave: true, frags: true, time: true });
+    assert.deepEqual(book.bests(), { wave: 1, frags: 1, time: 3 });
   });
+});
+
+test("a 0-frag run writes nothing and a 1-frag run records a best", () => {
+  const storage = memory();
+  const book = createScoreBook(host(storage));
+  const player = createPlayerState();
+  const els = fakeHud();
+  let recap = { wave: 1, wavesCleared: 0, frags: 0, timeAlive: 40 };
+  const hud = bindHud(player, els, () => "playing", undefined, {
+    getRecap: () => recap,
+    onDeath: (died) => book.record(scoreFromRecap(died)).fresh,
+  });
+
+  player.set({ hp: 0 });
+  assert.equal(countsAsRun(scoreFromRecap(recap)), false);
+  assert.equal(unrecordedLine(scoreFromRecap(recap)), UNRECORDED_LINE);
+  assert.equal(UNRECORDED_LINE, "No frags — no best recorded");
+  assert.equal(book.bests(), null);
+  assert.deepEqual(storage.keys(), []);
+  assert.equal(els.recap.waveBadge.hidden, true);
+  assert.equal(els.recap.fragsBadge.hidden, true);
+  assert.equal(els.recap.timeBadge.hidden, true);
+  assert.equal(els.recap.wave.textContent, "Reached wave 1");
+  assert.equal(els.recap.frags.textContent, "0 frags");
+
+  player.restart();
+  recap = { wave: 1, wavesCleared: 0, frags: 1, timeAlive: 3 };
+  player.set({ hp: 0 });
+  assert.equal(countsAsRun({ wave: 1, frags: 1, time: 0 }), true);
+  assert.equal(unrecordedLine(scoreFromRecap(recap)), null);
+  assert.equal(els.recap.waveBadge.hidden, false);
+  assert.equal(els.recap.fragsBadge.hidden, false);
+  assert.equal(els.recap.timeBadge.hidden, false);
+  assert.deepEqual(storage.keys(), [SCORES_KEY]);
+  assert.deepEqual(book.bests(), { wave: 1, frags: 1, time: 3 });
+
+  player.restart();
+  recap = { wave: 4, wavesCleared: 3, frags: 0, timeAlive: 90 };
+  player.set({ hp: 0 });
+  assert.deepEqual(book.record(scoreFromRecap(recap)).fresh, NO_NEW_BESTS);
+  assert.deepEqual(book.bests(), { wave: 1, frags: 1, time: 3 });
+  assert.equal(storage.getItem(SCORES_KEY), JSON.stringify({ wave: 1, frags: 1, time: 3 }));
+  hud.destroy();
 });
 
 test("the recap badges only the stats a death actually beat", () => {
@@ -294,6 +346,12 @@ test("clipboard writes one score line, and a miss shows that line without an err
     const field = { button: { textContent: "Copied" }, line: { hidden: true, value: "" } };
     applyCopyFeedback(field, "fallback", line);
     assert.equal(field.button.textContent, "Copy score");
+    const invite = { button: { textContent: "Copied" }, line: { hidden: true, value: "" } };
+    applyCopyFeedback(invite, "fallback", "https://frag.n6s.ai/?level=yard\nTry FRAG — Coolant Yard", COPY_LINK_LABEL);
+    assert.equal(invite.button.textContent, "Copy link");
+    assert.equal(copyLabel({ wave: 1, frags: 0, time: 12 }), COPY_LINK_LABEL);
+    assert.equal(COPY_LINK_LABEL, "Copy link");
+    assert.equal(copyLabel({ wave: 1, frags: 1, time: 0 }), "Copy score");
     assert.equal(field.line.hidden, false);
     assert.equal(field.line.value, line);
   } finally {

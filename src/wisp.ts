@@ -929,6 +929,7 @@ export function exposeRunDebug(
     spillGore?: () => boolean;
     fillCap?: () => number;
     snapshot(): object;
+    grantFrags?: (count: number) => number;
     poseLunge?: () => void;
     poseWindup?: (ahead?: number) => void;
     parkWindup?: (ahead?: number) => void;
@@ -948,6 +949,7 @@ export function exposeRunDebug(
   const blastCanister = sim.blastCanister;
   const readShockAge = sim.shockAge;
   const fillCap = sim.fillCap;
+  const grantFrags = sim.grantFrags;
   Object.defineProperty(target, RUN_DEBUG_KEY, {
     configurable: true,
     enumerable: true,
@@ -963,6 +965,9 @@ export function exposeRunDebug(
       },
       get snapshot(): object {
         return sim.snapshot();
+      },
+      grantFrags(count: number): number {
+        return grantFrags?.(count) ?? 0;
       },
       poseLunge(): void {
         pose?.();

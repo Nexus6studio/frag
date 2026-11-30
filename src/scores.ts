@@ -7,7 +7,9 @@ import { formatClock, reachedWave } from "./waves.ts";
 export const SCORES_KEY = "frag:scores:v1";
 
 export const COPY_LABEL = "Copy score";
+export const COPY_LINK_LABEL = "Copy link";
 export const COPIED_LABEL = "Copied";
+export const UNRECORDED_LINE = "No frags — no best recorded";
 
 export interface PersonalBests {
   wave: number;
@@ -41,7 +43,7 @@ export interface ScoreHost {
 
 export interface ScoreBook {
   bests(): PersonalBests | null;
-  record(run: RunScore): { bests: PersonalBests; fresh: NewBestFlags };
+  record(run: RunScore): { bests: PersonalBests | null; fresh: NewBestFlags };
 }
 
 export interface ClipboardWriter {
@@ -154,14 +156,30 @@ function cleanRun(run: RunScore): RunScore {
   return scoreFromRecap({ wave: run.wave, frags: run.frags, timeAlive: run.time });
 }
 
+/** At least one frag. There is no time floor. A later daily board uses this same gate. */
+export function countsAsRun(run: RunScore): boolean {
+  return cleanRun(run).frags >= 1;
+}
+
+export function unrecordedLine(run: RunScore): string | null {
+  return countsAsRun(run) ? null : UNRECORDED_LINE;
+}
+
+export function copyLabel(run: RunScore): string {
+  return countsAsRun(run) ? COPY_LABEL : COPY_LINK_LABEL;
+}
+
 export function createScoreBook(store: ScoreHost = window): ScoreBook {
   let memory = readBests(store);
   return {
     bests(): PersonalBests | null {
       return memory ? { ...memory } : null;
     },
-    record(run: RunScore): { bests: PersonalBests; fresh: NewBestFlags } {
+    record(run: RunScore): { bests: PersonalBests | null; fresh: NewBestFlags } {
       const next = cleanRun(run);
+      if (!countsAsRun(next)) {
+        return { bests: memory ? { ...memory } : null, fresh: { ...NO_NEW_BESTS } };
+      }
       const previous = memory;
       const fresh: NewBestFlags = {
         wave: previous === null || next.wave > previous.wave,
@@ -210,14 +228,19 @@ export interface CopyFeedback {
 }
 
 /** Clipboard success reads Copied. A miss puts the line in the field. No throw. */
-export function applyCopyFeedback(ui: CopyFeedback, result: "copied" | "fallback", line: string): void {
+export function applyCopyFeedback(
+  ui: CopyFeedback,
+  result: "copied" | "fallback",
+  line: string,
+  idle: string = COPY_LABEL,
+): void {
   if (result === "copied") {
     ui.line.hidden = true;
     ui.line.value = "";
     ui.button.textContent = COPIED_LABEL;
     return;
   }
-  ui.button.textContent = COPY_LABEL;
+  ui.button.textContent = idle;
   ui.line.hidden = false;
   ui.line.value = line;
 }

@@ -420,8 +420,18 @@ html[data-cursor="none"] canvas {
 
 .recap-stat,
 .recap-hint,
-#recap-challenge {
+#recap-challenge,
+#recap-unrecorded {
   margin: 0;
+}
+
+#recap-unrecorded {
+  font-size: 16px;
+  letter-spacing: 0.06em;
+}
+
+#recap-unrecorded[hidden] {
+  display: none;
 }
 
 #recap-challenge[hidden] {

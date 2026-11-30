@@ -3,7 +3,7 @@
 // point at the staging host.
 
 import { levelId, type LevelId } from "./level.ts";
-import { scoreLine, type RunScore } from "./scores.ts";
+import { countsAsRun, scoreLine, type RunScore } from "./scores.ts";
 import { reachedWave } from "./waves.ts";
 
 export const PROD_ORIGIN = "https://frag.n6s.ai";
@@ -110,17 +110,24 @@ export function challengeLine(level: LevelId, beat: number, wave: number): strin
   return `Beat ${beat} frags · wave ${wave} · ${levelName(level)}`;
 }
 
+/** beat=0 is an old or hand-made link, not a challenge. The level and seed still apply. */
+export function activeChallenge(parsed: { beat: number | null; wave: number | null }): ChallengeTarget | null {
+  if (parsed.beat === null || parsed.wave === null || parsed.beat < 1) return null;
+  return { beat: parsed.beat, wave: parsed.wave };
+}
+
 export function paintChallenge(search: string, root: ParentNode = document): void {
   const line = root.querySelector("#challenge-line");
   if (!(line instanceof HTMLElement)) return;
   const parsed = parseChallenge(search);
-  if (parsed.beat === null || parsed.wave === null) {
+  const active = activeChallenge(parsed);
+  if (!active) {
     line.hidden = true;
     line.textContent = "";
     return;
   }
   line.hidden = false;
-  line.textContent = challengeLine(parsed.level, parsed.beat, parsed.wave);
+  line.textContent = challengeLine(parsed.level, active.beat, active.wave);
 }
 
 export function challengeUrl(level: LevelId, seed: number, beat: number, wave: number): string {
@@ -133,6 +140,7 @@ export function challengeUrl(level: LevelId, seed: number, beat: number, wave: n
 }
 
 export function shareText(level: LevelId, seed: number, run: RunScore): string {
+  if (!countsAsRun(run)) return `${PROD_ORIGIN}/?level=${level}\nTry FRAG — ${levelName(level)}`;
   return `${challengeUrl(level, seed, run.frags, reachedWave(run.wave))}\n${scoreLine(run)}`;
 }
 
@@ -140,7 +148,7 @@ export function challengeVerdict(
   run: { frags: number; wave: number },
   target: ChallengeTarget | null,
 ): string | null {
-  if (!target) return null;
+  if (!target || target.beat < 1) return null;
   const frags = Math.floor(run.frags);
   const wave = reachedWave(run.wave);
   const shownFrags = Number.isFinite(frags) && frags >= 0 ? frags : 0;
