@@ -118,6 +118,11 @@ export interface RusherSim {
   tickFlash(dt: number): void;
   killAlive(): void;
   spawnCount(count: number, feet: Vec3, occupied?: readonly Vec3[]): void;
+  /**
+   * Dev draw sample. Wakes empty slots until `count` rushers are alive.
+   * Units already up, and any gore already in the pool, stay where they are.
+   */
+  reinforce(count: number, feet: Vec3, occupied?: readonly Vec3[]): number;
   place(index: number, feet: Vec3): void;
   /** Dev capture. Holds one rusher mid-lunge so a frame can see the blade trail. */
   poseLunge(at: Vec3, yaw: number): void;
@@ -270,6 +275,28 @@ export function createRusherSim(options: RusherOptions): RusherSim {
     if (!unit) return;
     releaseToken(unit);
     activate(unit, feet, feet, graceTime);
+  }
+
+  function reinforce(count: number, feet: Vec3, occupied: readonly Vec3[] = []): number {
+    const wanted = Math.max(0, Math.min(RUSHER_CAP, Math.floor(count)));
+    const living = aliveCount();
+    if (living >= wanted || !Number.isFinite(feet.x)) return living;
+    const blocked: Vec3[] = [];
+    for (let i = 0; i < occupied.length; i += 1) blocked.push(occupied[i]!);
+    for (let i = 0; i < units.length; i += 1) {
+      const unit = units[i]!;
+      if (!unit.alive) continue;
+      blocked.push({ x: unit.position.x, y: unit.position.y, z: unit.position.z });
+    }
+    const points = planSpawns(feet, hull, wanted - living, blocked, spawns, bounds, forbidCenter);
+    let placed = 0;
+    for (let i = 0; i < units.length && placed < points.length; i += 1) {
+      const unit = units[i]!;
+      if (unit.alive) continue;
+      activate(unit, points[placed]!, feet, graceTime);
+      placed += 1;
+    }
+    return aliveCount();
   }
 
   function poseLunge(at: Vec3, yaw: number): void {
@@ -523,6 +550,7 @@ export function createRusherSim(options: RusherOptions): RusherSim {
       }
     },
     spawnCount,
+    reinforce,
     place,
     poseLunge,
     poseWindup,

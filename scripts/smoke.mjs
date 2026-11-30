@@ -3988,7 +3988,10 @@ const YARD_FIGHT_TRIANGLES = 3655;
 
 function yardRoster(wave) {
   const plan = yardWavePlan(wave);
-  return { wave, drones: plan.drones, enforcers: plan.enforcers, rushers: plan.rushers };
+  // Wave 4 already fields 4 drones and 2 enforcers. The table holds the second
+  // rusher until wave 5, and the draw sample wakes that empty slot.
+  const rushers = wave >= 4 ? 2 : plan.rushers;
+  return { wave, drones: plan.drones, enforcers: plan.enforcers, rushers };
 }
 
 async function fieldYardWave(page, roster) {
@@ -3998,9 +4001,20 @@ async function fieldYardWave(page, roster) {
     () =>
       page.evaluate((wanted) => {
         const canvas = document.querySelector("canvas");
-        const snap = window.__fragRun?.snapshot;
+        let snap = window.__fragRun?.snapshot;
         const sim = canvas instanceof HTMLCanvasElement ? canvas.fragSim?.sim : Number.NaN;
         window.__fragPlayer?.set({ hp: 50000 });
+        if (
+          snap &&
+          snap.phase === "fighting" &&
+          snap.wave === wanted.wave &&
+          snap.count === wanted.drones &&
+          snap.enforcerAlive === wanted.enforcers &&
+          snap.rusherAlive < wanted.rushers
+        ) {
+          window.__fragRun.fillCap();
+          snap = window.__fragRun.snapshot;
+        }
         const fielded =
           !!snap &&
           snap.phase === "fighting" &&
@@ -4030,7 +4044,9 @@ async function sampleYardFight(page, roster) {
     if (!(canvas instanceof HTMLCanvasElement) || canvas.fragStats == null || canvas.fragSim == null) {
       return Promise.resolve({ error: "fragStats missing" });
     }
-    if (typeof window.__fragRun?.spillGore !== "function") return Promise.resolve({ error: "spillGore missing" });
+    if (typeof window.__fragRun?.spillGore !== "function" || typeof window.__fragRun?.fillCap !== "function") {
+      return Promise.resolve({ error: "yard fight hooks missing" });
+    }
     return new Promise((resolve) => {
       const startSim = canvas.fragSim.sim;
       const startWall = performance.now();
@@ -4041,9 +4057,10 @@ async function sampleYardFight(page, roster) {
       let sawRoster = false;
       let sawBolts = false;
       let sawGore = false;
+      let sawParts = false;
       let best = null;
       let combined = null;
-      const finish = (error) => resolve({ error, sawRoster, sawBolts, sawGore, best, combined });
+      const finish = (error) => resolve({ error, sawRoster, sawBolts, sawGore, sawParts, best, combined });
       const step = () => {
         const stats = canvas.fragStats;
         const sim = canvas.fragSim?.sim;
@@ -4065,6 +4082,7 @@ async function sampleYardFight(page, roster) {
         if (rosterUp) sawRoster = true;
         if (snap.bolts > 0) sawBolts = true;
         if (snap.gore > 0) sawGore = true;
+        if (rosterUp && snap.goreSpray > 0 && snap.goreGibs > 0 && snap.goreDecals > 0) sawParts = true;
         if (rosterUp && (snap.bolts > 0 || snap.gore > 0)) {
           const sample = {
             calls: stats.calls,
@@ -4073,6 +4091,9 @@ async function sampleYardFight(page, roster) {
             points: stats.points,
             bolts: snap.bolts,
             gore: snap.gore,
+            goreSpray: snap.goreSpray,
+            goreGibs: snap.goreGibs,
+            goreDecals: snap.goreDecals,
             count: snap.count,
             enforcerAlive: snap.enforcerAlive,
             rusherAlive: snap.rusherAlive,
@@ -4101,6 +4122,16 @@ async function sampleYardFight(page, roster) {
           spilled = window.__fragRun.spillGore() === true;
           spillSim = sim;
         }
+        if (
+          !rosterUp &&
+          snap.phase === "fighting" &&
+          snap.wave === wanted.wave &&
+          snap.count === wanted.drones &&
+          snap.enforcerAlive === wanted.enforcers &&
+          snap.rusherAlive < wanted.rushers
+        ) {
+          window.__fragRun.fillCap();
+        }
         if (sim > lastSim) {
           lastSim = sim;
           lastMove = performance.now();
@@ -4118,6 +4149,7 @@ async function sampleYardFight(page, roster) {
         else if (!sawBolts) finish(`wave ${wanted.wave} bolts never flew`);
         else if (!spilled || !sawGore) finish(`wave ${wanted.wave} gore never drew`);
         else if (!best || !combined) finish(`wave ${wanted.wave} never had bolts and gore together`);
+        else if (wanted.rushers >= 2 && !sawParts) finish(`wave ${wanted.wave} gore missed spray, gibs, or decals`);
         else finish(null);
       };
       requestAnimationFrame(step);
@@ -4142,7 +4174,10 @@ async function measureYardFight(browser, errors) {
     await page.goto(`${devOrigin}/?level=yard`, { waitUntil: "load", timeout: 90_000 });
     await page.waitForSelector("canvas", { timeout: 60_000 });
     const hook = await page.evaluate(
-      () => typeof window.__fragRun?.spillGore === "function" && typeof window.__fragRun?.killAlive === "function",
+      () =>
+        typeof window.__fragRun?.spillGore === "function" &&
+        typeof window.__fragRun?.fillCap === "function" &&
+        typeof window.__fragRun?.killAlive === "function",
     );
     if (!hook) {
       errors.push("yard fight debug hook is missing");
@@ -4169,10 +4204,10 @@ async function measureYardFight(browser, errors) {
         ? sample.best
         : sample.combined;
       console.log(
-        `yard wave ${wave} fight max calls ${best.calls}, triangles ${best.triangles}, drones ${best.count}, enforcers ${best.enforcerAlive}, rushers ${best.rusherAlive}, bolts ${best.bolts}, gore ${best.gore}, canisters ${best.canisters}`,
+        `yard wave ${wave} fight max calls ${best.calls}, triangles ${best.triangles}, drones ${best.count}, enforcers ${best.enforcerAlive}, rushers ${best.rusherAlive}, bolts ${best.bolts}, gore ${best.gore} (spray ${best.goreSpray}, gibs ${best.goreGibs}, decals ${best.goreDecals}), canisters ${best.canisters}`,
       );
       console.log(
-        `yard wave ${wave} bolts-and-gore calls ${sample.combined.calls}, triangles ${sample.combined.triangles}, drones ${sample.combined.count}, enforcers ${sample.combined.enforcerAlive}, rushers ${sample.combined.rusherAlive}, bolts ${sample.combined.bolts}, gore ${sample.combined.gore}`,
+        `yard wave ${wave} bolts-and-gore calls ${sample.combined.calls}, triangles ${sample.combined.triangles}, drones ${sample.combined.count}, enforcers ${sample.combined.enforcerAlive}, rushers ${sample.combined.rusherAlive}, bolts ${sample.combined.bolts}, gore ${sample.combined.gore} (spray ${sample.combined.goreSpray}, gibs ${sample.combined.goreGibs}, decals ${sample.combined.goreDecals})`,
       );
       if (
         best.count !== roster.drones ||
@@ -4200,8 +4235,13 @@ async function measureYardFight(browser, errors) {
       return;
     }
     console.log(
-      `yard fight peak draw calls ${peak.calls}, triangles ${peak.triangles}, wave ${peak.wave}, drones ${peak.count}, enforcers ${peak.enforcerAlive}, rushers ${peak.rusherAlive}, bolts ${peak.bolts}, gore ${peak.gore}, canisters ${peak.canisters}`,
+      `yard fight peak draw calls ${peak.calls}, triangles ${peak.triangles}, wave ${peak.wave}, drones ${peak.count}, enforcers ${peak.enforcerAlive}, rushers ${peak.rusherAlive}, bolts ${peak.bolts}, gore ${peak.gore} (spray ${peak.goreSpray}, gibs ${peak.goreGibs}, decals ${peak.goreDecals}), canisters ${peak.canisters}`,
     );
+    if (peak.count !== 4 || peak.enforcerAlive !== 2 || peak.rusherAlive !== 2) {
+      errors.push(
+        `yard fight peak roster drones ${peak.count}, enforcers ${peak.enforcerAlive}, rushers ${peak.rusherAlive}`,
+      );
+    }
     if (!(peak.calls > 0 && peak.calls <= YARD_FIGHT_CALLS)) {
       errors.push(`yard fight peak draw calls ${peak.calls} outside 1..${YARD_FIGHT_CALLS}`);
     }

@@ -10,6 +10,7 @@ import { createYardNav, nearestYardNode, yardNavReaches } from "../src/yard-nav.
 import { patrolYard } from "../src/yard-patrol.ts";
 import { buildYardView } from "../src/yard-view.ts";
 import { YARD_OPENING_GRACE, yardWavePlan } from "../src/yard-waves.ts";
+import { feetInside } from "../src/bounds.ts";
 import {
   YARD_AMBER,
   YARD_TEAL,
@@ -150,6 +151,73 @@ test("a short yard patrol crosses the deck, trenches, and booth without a stuck 
   const result = patrolYard(140);
   assert.equal(result.stuck, null, result.stuck ?? "");
   assert.ok(result.loops >= 1, `route did not finish in 140 s (${result.loops} loops)`);
+});
+
+test("a yard wave-4 draw sample can field both rushers and still spill gore", () => {
+  const player = createPlayerState({ hp: 50000 });
+  const fight = createFight({
+    hull: createYardHull(),
+    player,
+    hitboxes: createHitboxWorld(),
+    origin: YARD_SPAWN,
+    bounds: YARD_BOUNDS,
+    spawns: YARD_SPAWNS,
+    blocked: () => false,
+    forbidCenter: false,
+    compose: yardWavePlan,
+    canisterPlacements: [],
+    parapetY: YARD_PARAPET_TOP,
+    openingGrace: YARD_OPENING_GRACE,
+    wispSeeds: YARD_WISP_SEEDS,
+    wispCovers: YARD_PROPS.map((prop) => ({ x: prop.x, z: prop.z })),
+  });
+  const feet = { x: YARD_SPAWN.x, y: YARD_SPAWN.y, z: YARD_SPAWN.z };
+  let guard = 0;
+  while (fight.wisps.wave < 4 && guard < 8) {
+    fight.killAll();
+    let stepped = 0;
+    while (fight.wisps.phase !== "fighting" && stepped < 4) {
+      fight.update(SIM_DT, feet);
+      stepped += SIM_DT;
+    }
+    guard += 1;
+  }
+  const before = fight.snapshot();
+  assert.equal(before.wave, 4);
+  assert.equal(before.count, 4);
+  assert.equal(before.enforcerAlive, 2);
+  assert.equal(before.rusherAlive, 1, "the yard table still fields one rusher on wave 4");
+  const first = fight.rushers.units.find((unit) => unit.alive);
+  assert.ok(first);
+  const held = { x: first.position.x, y: first.position.y, z: first.position.z };
+  assert.equal(fight.fillCap(feet), 2);
+  const after = fight.snapshot();
+  assert.equal(after.count, 4);
+  assert.equal(after.enforcerAlive, 2);
+  assert.equal(after.rusherAlive, 2);
+  assert.equal(after.wave, 4);
+  assert.equal(first.alive, true);
+  assert.equal(first.position.x, held.x);
+  assert.equal(first.position.y, held.y);
+  assert.equal(first.position.z, held.z);
+  const living = fight.rushers.units.filter((unit) => unit.alive);
+  assert.equal(living.length, 2);
+  const apart = Math.hypot(living[0].position.x - living[1].position.x, living[0].position.z - living[1].position.z);
+  assert.ok(apart >= 3, `rushers overlapped (${apart.toFixed(2)} m)`);
+  for (const unit of living) {
+    assert.equal(feetInside(unit.position, YARD_BOUNDS), true);
+  }
+  assert.equal(fight.fillCap(feet), 2);
+  assert.equal(fight.rushers.aliveCount(), 2);
+  assert.equal(fight.spillGore(), true);
+  const spilled = fight.snapshot();
+  assert.ok(spilled.goreSpray > 0, `spray ${spilled.goreSpray}`);
+  assert.ok(spilled.goreGibs > 0, `gibs ${spilled.goreGibs}`);
+  assert.ok(spilled.goreDecals > 0, `decals ${spilled.goreDecals}`);
+  assert.equal(spilled.rusherAlive, 2);
+  assert.equal(spilled.count, 4);
+  assert.equal(spilled.enforcerAlive, 2);
+  assert.equal(yardWavePlan(4).rushers, 1);
 });
 
 function idleDeath(yard) {
