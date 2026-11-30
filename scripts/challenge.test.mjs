@@ -244,37 +244,41 @@ function assertShareCard(html, label) {
   return card;
 }
 
+function viteBuild(outDir, noindex) {
+  const env = { ...process.env };
+  if (noindex) env.VITE_FRAG_NOINDEX = "1";
+  else delete env.VITE_FRAG_NOINDEX;
+  const vite = path.join(root, "node_modules/vite/bin/vite.js");
+  return spawnSync(process.execPath, [vite, "build", "--outDir", outDir, "--emptyOutDir"], {
+    cwd: root,
+    encoding: "utf8",
+    env,
+  });
+}
+
 test("the built page carries the prod share card, and only staging is noindex", { timeout: 180_000 }, () => {
-  const dist = path.join(root, "dist");
-  if (!fs.existsSync(path.join(dist, "index.html"))) {
-    const build = spawnSync("npm", ["run", "build"], { cwd: root, encoding: "utf8" });
-    assert.equal(build.status, 0, `${build.stdout}\n${build.stderr}`);
-  }
-  const prod = readHtml(dist);
+  const prodDir = fs.mkdtempSync(path.join(os.tmpdir(), "frag-prod-"));
+  const stageDir = fs.mkdtempSync(path.join(os.tmpdir(), "frag-staging-"));
+  const prodBuild = viteBuild(prodDir, false);
+  assert.equal(prodBuild.status, 0, `${prodBuild.stdout}\n${prodBuild.stderr}`);
+  const stageBuild = viteBuild(stageDir, true);
+  assert.equal(stageBuild.status, 0, `${stageBuild.stdout}\n${stageBuild.stderr}`);
+
+  const prod = readHtml(prodDir);
   assert.doesNotMatch(prod, /name="robots"/);
   const prodCard = assertShareCard(prod, "prod");
   const hash = crypto.createHash("sha256").update(prodCard.raw, "utf8").digest("base64");
   for (const file of [
     path.join(root, "public/staticwebapp.config.json"),
-    path.join(dist, "staticwebapp.config.json"),
+    path.join(prodDir, "staticwebapp.config.json"),
+    path.join(stageDir, "staticwebapp.config.json"),
   ]) {
     const config = JSON.parse(fs.readFileSync(file, "utf8"));
     assert.ok(config.globalHeaders["Content-Security-Policy"].includes(`'sha256-${hash}'`), file);
   }
 
-  const outDir = fs.mkdtempSync(path.join(os.tmpdir(), "frag-staging-"));
-  const vite = path.join(root, "node_modules/vite/bin/vite.js");
-  const staging = spawnSync(process.execPath, [vite, "build", "--outDir", outDir, "--emptyOutDir"], {
-    cwd: root,
-    encoding: "utf8",
-    env: { ...process.env, VITE_FRAG_NOINDEX: "1" },
-  });
-  assert.equal(staging.status, 0, `${staging.stdout}\n${staging.stderr}`);
-  const staged = readHtml(outDir);
+  const staged = readHtml(stageDir);
   assert.match(staged, /<meta name="robots" content="noindex"\s*\/?>/);
-  assert.match(staged, /property="og:url" content="https:\/\/frag\.n6s\.ai\//);
-  assert.match(staged, /rel="canonical" href="https:\/\/frag\.n6s\.ai\//);
-  assert.equal(jsonLd(staged).data["@type"], "VideoGame");
-  const after = readHtml(dist);
-  assert.doesNotMatch(after, /name="robots"/);
+  assertShareCard(staged, "staging");
+  assert.doesNotMatch(readHtml(prodDir), /name="robots"/);
 });
