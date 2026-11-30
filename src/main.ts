@@ -362,6 +362,9 @@ if (import.meta.env.DEV) {
     spillGore(): boolean {
       return fight.spillGore();
     },
+    fillCap(): number {
+      return fight.fillCap(mover.state.position);
+    },
     snapshot() {
       return fight.snapshot();
     },

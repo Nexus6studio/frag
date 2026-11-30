@@ -913,6 +913,7 @@ export function exposeRunDebug(
   sim: {
     killAlive(): void;
     spillGore?: () => boolean;
+    fillCap?: () => number;
     snapshot(): object;
     poseLunge?: () => void;
     poseWindup?: (ahead?: number) => void;
@@ -932,6 +933,7 @@ export function exposeRunDebug(
   const poseCanister = sim.poseCanister;
   const blastCanister = sim.blastCanister;
   const readShockAge = sim.shockAge;
+  const fillCap = sim.fillCap;
   Object.defineProperty(target, RUN_DEBUG_KEY, {
     configurable: true,
     enumerable: true,
@@ -941,6 +943,9 @@ export function exposeRunDebug(
       },
       spillGore(): boolean {
         return sim.spillGore?.() ?? false;
+      },
+      fillCap(): number {
+        return fillCap?.() ?? 0;
       },
       get snapshot(): object {
         return sim.snapshot();

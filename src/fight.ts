@@ -11,7 +11,7 @@ import { createEnforcerSim, type EnforcerSim } from "./enforcer.ts";
 import type { AtriumNav } from "./atrium-nav.ts";
 import { createRusherSim, type RusherSim } from "./rusher.ts";
 import { createWispSim, type WispSim, type WispSnapshot } from "./wisp.ts";
-import { createWaveDirector, type WaveDirector, type WavePlan } from "./waves.ts";
+import { RUSHER_CAP, createWaveDirector, type WaveDirector, type WavePlan } from "./waves.ts";
 
 export interface Fight {
   readonly wisps: WispSim;
@@ -25,6 +25,11 @@ export interface Fight {
   killAll(): void;
   /** Drop blood on one living rusher, or an enforcer if no rusher is up. The roster stays. */
   spillGore(): boolean;
+  /**
+   * Dev draw sample. The yard's wave 4 fields one rusher; the pool holds two.
+   * Wakes the empty slot. Drones, enforcers, and gore stay.
+   */
+  fillCap(feet: Vec3): number;
   snapshot(): WispSnapshot & {
     enforcerAlive: number;
     enforcerShots: number;
@@ -35,6 +40,9 @@ export interface Fight {
     rusherLunges: number;
     /** Live blood spray, gibs, and decals from enforcers and rushers. */
     gore: number;
+    goreSpray: number;
+    goreGibs: number;
+    goreDecals: number;
     /** Armed canisters. The yard's empty placement list stays at zero. */
     canisters: number;
   };
@@ -211,10 +219,29 @@ export function createFight(options: {
     spillGore(): boolean {
       return rushers.spillBlood() || enforcers.spillBlood();
     },
+    fillCap(feet: Vec3): number {
+      const occupied: Vec3[] = [];
+      const hounds = enforcers.units;
+      for (let i = 0; i < hounds.length; i += 1) {
+        const unit = hounds[i]!;
+        if (!unit.alive) continue;
+        occupied.push({ x: unit.position.x, y: unit.position.y, z: unit.position.z });
+      }
+      const drones = wisps.drones;
+      for (let i = 0; i < drones.length; i += 1) {
+        const drone = drones[i]!;
+        if (!drone.alive) continue;
+        occupied.push({ x: drone.position.x, y: drone.position.y, z: drone.position.z });
+      }
+      return rushers.reinforce(RUSHER_CAP, feet, occupied);
+    },
     snapshot() {
       const drones = wisps.snapshot();
       const hounds = enforcers.snapshot();
       const flankers = rushers.snapshot();
+      const goreSpray = liveParts(enforcers.spray) + liveParts(rushers.spray);
+      const goreGibs = liveParts(enforcers.gibs) + liveParts(rushers.gibs);
+      const goreDecals = liveParts(enforcers.decals) + liveParts(rushers.decals);
       return {
         ...drones,
         enforcerAlive: hounds.alive,
@@ -224,13 +251,10 @@ export function createFight(options: {
         enforcerUnits: hounds.units,
         rusherAlive: flankers.alive,
         rusherLunges: flankers.lunges,
-        gore:
-          liveParts(enforcers.spray) +
-          liveParts(enforcers.gibs) +
-          liveParts(enforcers.decals) +
-          liveParts(rushers.spray) +
-          liveParts(rushers.gibs) +
-          liveParts(rushers.decals),
+        gore: goreSpray + goreGibs + goreDecals,
+        goreSpray,
+        goreGibs,
+        goreDecals,
         canisters: canisters.armedCount(),
       };
     },
