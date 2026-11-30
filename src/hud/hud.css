@@ -419,8 +419,13 @@ html[data-cursor="none"] canvas {
 }
 
 .recap-stat,
-.recap-hint {
+.recap-hint,
+#recap-challenge {
   margin: 0;
+}
+
+#recap-challenge[hidden] {
+  display: none;
 }
 
 .recap-badge {

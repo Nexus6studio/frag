@@ -4,8 +4,12 @@
 export type LevelId = "atrium" | "yard";
 
 export function levelId(search: string): LevelId {
-  const value = new URLSearchParams(search.startsWith("?") ? search.slice(1) : search).get("level");
-  return value === "yard" ? "yard" : "atrium";
+  try {
+    const value = new URLSearchParams(search.startsWith("?") ? search.slice(1) : search).get("level");
+    return value === "yard" ? "yard" : "atrium";
+  } catch {
+    return "atrium";
+  }
 }
 
 export interface LevelLocation {
@@ -21,7 +25,12 @@ export interface LevelLocation {
  * so an explicit `?level=` wins over the menu default.
  */
 export function levelUrl(search: string, pathname: string, next: LevelId): string {
-  const params = new URLSearchParams(search.startsWith("?") ? search.slice(1) : search);
+  let params: URLSearchParams;
+  try {
+    params = new URLSearchParams(search.startsWith("?") ? search.slice(1) : search);
+  } catch {
+    params = new URLSearchParams();
+  }
   if (next === "yard") params.set("level", "yard");
   else params.delete("level");
   const query = params.toString();

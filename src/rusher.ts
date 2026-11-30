@@ -39,6 +39,7 @@ import {
   type Vec3,
 } from "./move.ts";
 import { applyDamage } from "./pickups.ts";
+import { compareSpawns } from "./seed.ts";
 import { damagePlayer } from "./player/hurt.ts";
 import type { PlayerStore } from "./player/state.ts";
 import { traceSegment, type TraceHit } from "./trace.ts";
@@ -149,6 +150,8 @@ export interface RusherOptions {
   spawns?: readonly NavNode[];
   blocked?: (x: number, z: number) => boolean;
   forbidCenter?: boolean;
+  /** Run seed. 0 keeps farthest-first spawns. */
+  seed?: number;
 }
 
 interface Unit extends RusherUnit {
@@ -203,6 +206,7 @@ export function createRusherSim(options: RusherOptions): RusherSim {
   const spawns = options.spawns ?? SPAWNS;
   const blocked = options.blocked ?? inJumpSlot;
   const forbidCenter = options.forbidCenter !== false;
+  const runSeed = options.seed ?? 0;
 
   const units: Unit[] = [];
   for (let i = 0; i < RUSHER_CAP; i += 1) {
@@ -263,7 +267,7 @@ export function createRusherSim(options: RusherOptions): RusherSim {
     token = -1;
     lungeGate = 0;
     const wanted = Math.max(0, Math.min(RUSHER_CAP, Math.floor(count)));
-    const points = planSpawns(feet, hull, wanted, occupied ?? [], spawns, bounds, forbidCenter);
+    const points = planSpawns(feet, hull, wanted, occupied ?? [], spawns, bounds, forbidCenter, runSeed, director?.wave ?? 1);
     for (let i = 0; i < units.length; i += 1) deactivate(units[i]!);
     for (let i = 0; i < trails.length; i += 1) trails[i]!.alive = false;
     gore.reset();
@@ -288,7 +292,7 @@ export function createRusherSim(options: RusherOptions): RusherSim {
       if (!unit.alive) continue;
       blocked.push({ x: unit.position.x, y: unit.position.y, z: unit.position.z });
     }
-    const points = planSpawns(feet, hull, wanted - living, blocked, spawns, bounds, forbidCenter);
+    const points = planSpawns(feet, hull, wanted - living, blocked, spawns, bounds, forbidCenter, runSeed, director?.wave ?? 1);
     let placed = 0;
     for (let i = 0; i < units.length && placed < points.length; i += 1) {
       const unit = units[i]!;
@@ -648,6 +652,8 @@ function planSpawns(
   spawns: readonly { x: number; y: number; z: number }[] = SPAWNS,
   bounds: ArenaBounds = ATRIUM_BOUNDS,
   forbidCenter = true,
+  runSeed = 0,
+  wave = 1,
 ): Vec3[] {
   if (count === 0) return [];
   const ranked: { x: number; y: number; z: number; d: number; i: number }[] = [];
@@ -663,7 +669,7 @@ function planSpawns(
       i,
     });
   }
-  ranked.sort((a, b) => b.d - a.d || a.i - b.i);
+  ranked.sort((a, b) => compareSpawns(a, b, runSeed, wave));
   const found: Vec3[] = [];
   for (let i = 0; i < ranked.length; i += 1) {
     const point = ranked[i]!;

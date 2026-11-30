@@ -2,6 +2,7 @@
 // in the shell. Arrow keys move focus among the visible title controls.
 // Enter is the shell's Play key, except on a credits link.
 
+import { paintChallenge } from "./challenge.ts";
 import { applyLevelChoice, levelId, type LevelId, type LevelLocation } from "./level.ts";
 import { formatBestReadout, loadBests } from "./scores.ts";
 
@@ -108,6 +109,7 @@ export function mountTitleMenu(location: LevelLocation = window.location): void 
   window.addEventListener("keydown", onArrow);
   paintBests();
   paintLevel();
+  paintChallenge(location.search);
 }
 
 function arrowDirection(code: string): 1 | -1 | 0 {

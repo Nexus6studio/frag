@@ -4,6 +4,28 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Frag</title>
+    <meta
+      name="description"
+      content="FRAG is a free browser FPS. Fight in a cyberpunk arena with no install. Two levels come with it: the Atrium and the Coolant Yard."
+    />
+    <link rel="canonical" href="https://frag.n6s.ai/" />
+    <meta property="og:title" content="FRAG" />
+    <meta
+      property="og:description"
+      content="FRAG is a free browser FPS. Fight in a cyberpunk arena with no install. Two levels come with it: the Atrium and the Coolant Yard."
+    />
+    <meta property="og:url" content="https://frag.n6s.ai/" />
+    <meta property="og:image" content="https://frag.n6s.ai/og/atrium.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="FRAG" />
+    <meta
+      name="twitter:description"
+      content="FRAG is a free browser FPS. Fight in a cyberpunk arena with no install. Two levels come with it: the Atrium and the Coolant Yard."
+    />
+    <meta name="twitter:image" content="https://frag.n6s.ai/og/atrium.png" />
+    <script type="application/ld+json">{"@context":"https://schema.org","@type":"VideoGame","name":"FRAG","description":"FRAG is a free browser FPS. Fight in a cyberpunk arena with no install. Two levels come with it: the Atrium and the Coolant Yard.","url":"https://frag.n6s.ai/","genre":"First-person shooter","gamePlatform":"Web browser","applicationCategory":"Game","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"author":{"@type":"Organization","name":"Nexus6 Studio"},"image":"https://frag.n6s.ai/og/atrium.png"}</script>
     <link
       rel="icon"
       href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%23111118'/%3E%3C/svg%3E"
@@ -239,6 +261,24 @@
         text-transform: none;
       }
 
+      .title-about {
+        margin: 10px 0 0;
+        color: #d5d8e2;
+        font-size: 16px;
+        font-weight: 400;
+        letter-spacing: 0;
+        line-height: 1.4;
+        text-transform: none;
+      }
+
+      #challenge-line {
+        margin-top: 10px;
+      }
+
+      #challenge-line[hidden] {
+        display: none;
+      }
+
       .title-menu {
         display: flex;
         flex-direction: column;
@@ -357,6 +397,10 @@
         <div id="title-card" class="panel title-card">
           <h1 id="title-wordmark" class="wordmark">FRAG</h1>
           <p id="title-warning" class="title-warning">Contains blood and gibs on fictional enemies.</p>
+          <p id="title-about" class="title-about">
+            FRAG is a free browser FPS. Fight in a cyberpunk arena with no install. Two levels come with it: the Atrium and the Coolant Yard.
+          </p>
+          <p id="challenge-line" class="title-warning" hidden></p>
           <nav class="title-menu" aria-label="Title">
             <button id="title-play" type="button" data-title-focus autofocus>Play</button>
             <button

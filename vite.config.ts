@@ -15,6 +15,11 @@ function githubSha(): string | undefined {
   return env?.GITHUB_SHA;
 }
 
+function stagingNoindex(): boolean {
+  const env = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env;
+  return env?.VITE_FRAG_NOINDEX === "1";
+}
+
 // GITHUB_SHA on a pull-request workflow is the merge commit into the base,
 // not the branch head. Local builds use `git rev-parse --short HEAD`.
 export default defineConfig(async () => {
@@ -23,6 +28,15 @@ export default defineConfig(async () => {
     define: {
       __FRAG_BUILD__: JSON.stringify(id),
     },
+    plugins: [
+      {
+        name: "frag-robots",
+        transformIndexHtml(html: string) {
+          if (!stagingNoindex() || html.includes('name="robots"')) return html;
+          return html.replace("</head>", `    <meta name="robots" content="noindex" />\n  </head>`);
+        },
+      },
+    ],
     server: {
       host: "127.0.0.1",
     },
