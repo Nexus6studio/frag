@@ -4891,6 +4891,68 @@ function sameSpots(a, b) {
   return true;
 }
 
+function bootMark() {
+  const canvas = document.querySelector("canvas");
+  const stats = canvas instanceof HTMLCanvasElement ? canvas.fragStats : null;
+  const sim = canvas instanceof HTMLCanvasElement && canvas.fragSim ? canvas.fragSim.sim : Number.NaN;
+  const drawn = !!stats && stats.calls > 0;
+  let mark = "waiting";
+  if (document.querySelector("#title-play")) mark = "title";
+  if (canvas) mark = "canvas";
+  if (stats) mark = "stats";
+  if (drawn) mark = "drawn";
+  return {
+    mark,
+    drawn,
+    sim: typeof sim === "number" ? sim : Number.NaN,
+    calls: stats ? stats.calls : 0,
+  };
+}
+
+// The title does not advance sim, so the first frame is a render milestone.
+// A stall is "no new milestone and no sim", not a fixed deadline on the draw.
+async function waitForDrawnFrame(page, label) {
+  const started = Date.now();
+  let lastMark = "";
+  let lastAdvance = started;
+  let lastSim = Number.NEGATIVE_INFINITY;
+  for (;;) {
+    const sample = await page.evaluate(bootMark);
+    if (sample.drawn) return sample;
+    const now = Date.now();
+    const sim = simOf(sample);
+    if (sample.mark !== lastMark || (sim != null && sim > lastSim)) {
+      lastMark = sample.mark;
+      if (sim != null) lastSim = sim;
+      lastAdvance = now;
+    }
+    if (now - lastAdvance >= SIM_STALL_MS) {
+      throw new Error(`${label}: boot stalled at ${lastMark || "waiting"}`);
+    }
+    if (now - started >= SIM_CEILING_MS) {
+      throw new Error(`${label}: boot ceiling at ${lastMark || "waiting"} sim ${Number.isFinite(lastSim) ? lastSim : "missing"}`);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+}
+
+async function waitUntilPlaying(page, label) {
+  return waitForSimGoal(
+    page,
+    () =>
+      page.evaluate(() => {
+        const canvas = document.querySelector("canvas");
+        const sim = canvas instanceof HTMLCanvasElement && canvas.fragSim ? canvas.fragSim.sim : Number.NaN;
+        return {
+          sim: typeof sim === "number" ? sim : Number.NaN,
+          playing: document.querySelector("#app-shell")?.getAttribute("data-phase") === "playing",
+        };
+      }),
+    (live) => live.playing,
+    label,
+  );
+}
+
 async function openChallenge(browser, url, label) {
   const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
   noteConsole(page, errors, label);
@@ -4899,25 +4961,30 @@ async function openChallenge(browser, url, label) {
     if (req.startsWith(`${origin}/`) || req === origin || req.startsWith(`${devOrigin}/`) || req === devOrigin || req.startsWith("data:")) return;
     errors.push(`${label} unexpected network request: ${req}`);
   });
-  await page.goto(url, { waitUntil: "load", timeout: 30_000 });
-  await page.waitForFunction(
-    () => {
-      const canvas = document.querySelector("canvas");
-      return canvas instanceof HTMLCanvasElement && !!canvas.fragStats && canvas.fragStats.calls > 0;
-    },
-    undefined,
-    { timeout: 20_000 },
-  );
-  return page;
+  try {
+    await page.goto(url, { waitUntil: "load", timeout: 30_000 });
+    await waitForDrawnFrame(page, label);
+    return page;
+  } catch (error) {
+    await page.close().catch(() => {});
+    throw error;
+  }
 }
 
 async function assertChallenge(browser, errors) {
   copyOgArtifacts();
-  const page = await openChallenge(
-    browser,
-    `${origin}/?level=yard&seed=8&beat=14&wave=5`,
-    "challenge",
-  );
+  let page;
+  try {
+    page = await openChallenge(
+      browser,
+      `${origin}/?level=yard&seed=8&beat=14&wave=5`,
+      "challenge",
+    );
+  } catch (error) {
+    const message = error instanceof Error ? error.message.split("\n")[0] : String(error);
+    errors.push(`challenge link failed: ${message}`);
+    return;
+  }
   try {
     const title = await page.evaluate(() => {
       const line = document.querySelector("#challenge-line");
@@ -4933,36 +5000,48 @@ async function assertChallenge(browser, errors) {
     }
     await capturePage(page, "challenge-title.png");
     const first = await readSpots(page);
-    const again = await openChallenge(browser, `${origin}/?level=yard&seed=8&beat=14&wave=5`, "challenge-replay");
-    const second = await readSpots(again);
-    const otherPage = await openChallenge(browser, `${origin}/?level=yard&seed=9&beat=14&wave=5`, "challenge-other");
-    const other = await readSpots(otherPage);
-    await again.close();
-    await otherPage.close();
-    if (!sameSpots(first, second)) errors.push(`seed 8 yard spawns differed ${JSON.stringify(first)} / ${JSON.stringify(second)}`);
-    if (sameSpots(first, other)) errors.push("seed 8 and seed 9 yard spawns matched");
     await playFromTitle(page);
-    await page.waitForFunction(
-      () => document.querySelector("#app-shell")?.getAttribute("data-phase") === "playing",
-      undefined,
-      { timeout: 5_000 },
-    );
+    await waitUntilPlaying(page, "challenge play");
     const played = await readSpots(page);
     if (!(Math.abs((played.y ?? 99) - YARD_DECK_Y) < 0.05)) {
       errors.push(`challenge play was not the yard (y ${played.y})`);
     }
+    await page.close();
+    const again = await openChallenge(browser, `${origin}/?level=yard&seed=8&beat=14&wave=5`, "challenge-replay");
+    let second;
+    try {
+      second = await readSpots(again);
+    } finally {
+      await again.close();
+    }
+    const otherPage = await openChallenge(browser, `${origin}/?level=yard&seed=9&beat=14&wave=5`, "challenge-other");
+    let other;
+    try {
+      other = await readSpots(otherPage);
+    } finally {
+      await otherPage.close();
+    }
+    if (!sameSpots(first, second)) errors.push(`seed 8 yard spawns differed ${JSON.stringify(first)} / ${JSON.stringify(second)}`);
+    if (sameSpots(first, other)) errors.push("seed 8 and seed 9 yard spawns matched");
   } catch (error) {
     const message = error instanceof Error ? error.message.split("\n")[0] : String(error);
     errors.push(`challenge link failed: ${message}`);
   } finally {
-    await page.close();
+    await page.close().catch(() => {});
   }
 
-  const malformed = await openChallenge(
-    browser,
-    `${origin}/?level=%3Cscript%3Ealert(1)%3C/script%3E&seed=-1&beat=abc&wave=999999999999999`,
-    "challenge-bad",
-  );
+  let malformed;
+  try {
+    malformed = await openChallenge(
+      browser,
+      `${origin}/?level=%3Cscript%3Ealert(1)%3C/script%3E&seed=-1&beat=abc&wave=999999999999999`,
+      "challenge-bad",
+    );
+  } catch (error) {
+    const message = error instanceof Error ? error.message.split("\n")[0] : String(error);
+    errors.push(`malformed challenge failed: ${message}`);
+    return;
+  }
   try {
     const bad = await malformed.evaluate(() => {
       const line = document.querySelector("#challenge-line");
@@ -4990,11 +5069,7 @@ async function assertChallenge(browser, errors) {
         errors.push(`clamped challenge rendered ${JSON.stringify(shown)}`);
       }
       await playFromTitle(huge);
-      await huge.waitForFunction(
-        () => document.querySelector("#app-shell")?.getAttribute("data-phase") === "playing",
-        undefined,
-        { timeout: 5_000 },
-      );
+      await waitUntilPlaying(huge, "challenge-huge play");
     } finally {
       await huge.close();
     }
@@ -5012,11 +5087,7 @@ async function assertChallengeRecap(browser, errors, spec) {
     const title = await page.evaluate(() => document.querySelector("#challenge-line")?.textContent ?? "");
     if (title !== spec.line) errors.push(`${spec.label} title is ${JSON.stringify(title)}`);
     await playFromTitle(page);
-    await page.waitForFunction(
-      () => document.querySelector("#app-shell")?.getAttribute("data-phase") === "playing",
-      undefined,
-      { timeout: 5_000 },
-    );
+    await waitUntilPlaying(page, spec.label);
     const y = await page.evaluate(() => {
       const canvas = document.querySelector("canvas");
       return canvas instanceof HTMLCanvasElement ? canvas.fragPose?.y : null;
