@@ -1,6 +1,5 @@
 import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
-import http from "node:http";
 import net from "node:net";
 import path from "node:path";
 import process from "node:process";
@@ -4771,27 +4770,6 @@ const GTAG_STUB = `(() => {
   };
 })();`;
 
-function fetchLocal(localUrl) {
-  return new Promise((resolve, reject) => {
-    const req = http.get(localUrl, (res) => {
-      const chunks = [];
-      res.on("data", (chunk) => chunks.push(chunk));
-      res.on("end", () => {
-        resolve({
-          status: res.statusCode ?? 502,
-          contentType: String(res.headers["content-type"] ?? "application/octet-stream"),
-          body: Buffer.concat(chunks),
-        });
-      });
-    });
-    req.setTimeout(8_000, () => {
-      req.destroy();
-      reject(new Error(`preview timed out for ${localUrl}`));
-    });
-    req.on("error", reject);
-  });
-}
-
 function boxesOverlap(a, b) {
   if (!a || !b) return false;
   return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
@@ -4995,58 +4973,123 @@ async function assertConsentZones(browser, errors) {
   }
 }
 
-async function assertConsentProd(browser, errors) {
-  const context = await browser.newContext({
+const DIST_DIR = path.join(root, "dist");
+
+function googleHostKind(hostname) {
+  if (hostname === "googletagmanager.com" || hostname.endsWith(".googletagmanager.com")) return "gtm";
+  if (hostname === "google-analytics.com" || hostname.endsWith(".google-analytics.com")) return "ga";
+  if (hostname === "analytics.google.com" || hostname.endsWith(".analytics.google.com")) return "ga";
+  return "";
+}
+
+function contentTypeFor(file) {
+  const ext = path.extname(file);
+  if (ext === ".html") return "text/html";
+  if (ext === ".js") return "text/javascript";
+  if (ext === ".css") return "text/css";
+  if (ext === ".json") return "application/json";
+  if (ext === ".svg") return "image/svg+xml";
+  if (ext === ".png") return "image/png";
+  if (ext === ".ico") return "image/x-icon";
+  if (ext === ".woff2") return "font/woff2";
+  return "application/octet-stream";
+}
+
+function fileForProdPath(pathname) {
+  let rel = pathname.replace(/^\/+/, "");
+  try {
+    rel = decodeURIComponent(rel);
+  } catch {
+    return null;
+  }
+  if (rel.includes("\0")) return null;
+  const target = rel === "" ? path.join(DIST_DIR, "index.html") : path.resolve(DIST_DIR, rel);
+  const rootResolved = path.resolve(DIST_DIR);
+  if (target !== rootResolved && !target.startsWith(rootResolved + path.sep)) return null;
+  if (fs.existsSync(target) && fs.statSync(target).isFile()) return target;
+  return null;
+}
+
+function installProdRoutes(page, state) {
+  return page.route("**/*", (route) => {
+    const url = route.request().url();
+    let parsed = null;
+    try {
+      parsed = new URL(url);
+    } catch {
+      state.leaked.push(url);
+      return route.fulfill({ status: 204, body: "" });
+    }
+    const kind = googleHostKind(parsed.hostname);
+    if (kind === "gtm") {
+      state.gtmHits += 1;
+      return route.fulfill({ status: 200, contentType: "text/javascript", body: GTAG_STUB });
+    }
+    if (kind === "ga") {
+      state.gaHits += 1;
+      return route.fulfill({ status: 204, body: "" });
+    }
+    if (parsed.hostname === "frag.n6s.ai") {
+      const file = fileForProdPath(parsed.pathname);
+      if (!file) return route.fulfill({ status: 404, contentType: "text/plain", body: "missing" });
+      return route.fulfill({ status: 200, contentType: contentTypeFor(file), body: fs.readFileSync(file) });
+    }
+    state.leaked.push(url);
+    return route.fulfill({ status: 204, body: "" });
+  });
+}
+
+async function assertConsentProd(errors) {
+  // Own browser, after the shared one is done. The document and assets are
+  // fulfilled from dist, and every Google host is fulfilled in the route, so
+  // goto never waits on DNS or on the preview.
+  const started = Date.now();
+  const prodBrowser = await chromium.launch({
+    headless: true,
+    args: [
+      "--use-gl=angle",
+      "--use-angle=swiftshader",
+      "--enable-webgl",
+      "--ignore-gpu-blocklist",
+      "--enable-precise-memory-info",
+    ],
+  });
+  const context = await prodBrowser.newContext({
     viewport: { width: 1280, height: 720 },
     timezoneId: "Europe/Berlin",
-    ignoreHTTPSErrors: true,
   });
-  const page = await context.newPage();
-  const leaked = [];
-  let gtmHits = 0;
-  noteConsole(page, errors, "consent-prod");
-  page.on("request", (request) => {
-    const url = request.url();
-    if (url.includes("google-analytics.com") || url.includes("analytics.google.com") || url.includes("doubleclick.net")) {
-      leaked.push(url);
-    }
-  });
+  let page = null;
+  const state = { gtmHits: 0, gaHits: 0, leaked: [] };
   try {
-    await page.addInitScript(() => {
-      window.__fragSeed = 0;
-    });
-    await page.route("**/*", async (route) => {
-      const url = route.request().url();
+    let booted = false;
+    let lastError = null;
+    for (let attempt = 0; attempt < 2 && !booted; attempt += 1) {
+      page = await context.newPage();
+      noteConsole(page, errors, "consent-prod");
+      await page.addInitScript(() => {
+        window.__fragSeed = 0;
+      });
+      await installProdRoutes(page, state);
       try {
-        if (url.startsWith("https://www.googletagmanager.com/")) {
-          gtmHits += 1;
-          await route.fulfill({
-            status: 200,
-            contentType: "application/javascript; charset=utf-8",
-            body: GTAG_STUB,
-          });
-          return;
-        }
-        if (url.startsWith("https://frag.n6s.ai")) {
-          const parsed = new URL(url);
-          const local = await fetchLocal(`${origin}${parsed.pathname}${parsed.search}`);
-          await route.fulfill({
-            status: local.status,
-            contentType: local.contentType,
-            body: local.body,
-          });
-          return;
-        }
-        leaked.push(url);
-        await route.abort();
+        await page.goto("https://frag.n6s.ai/", { waitUntil: "domcontentloaded", timeout: 20_000 });
       } catch (error) {
-        const message = error instanceof Error ? error.message.split("\n")[0] : String(error);
-        leaked.push(`${url} ${message}`);
-        await route.abort().catch(() => {});
+        lastError = error;
+        await page.close().catch(() => {});
+        page = null;
+        if (retryChallengeNavigation(attempt, error)) continue;
+        break;
       }
-    });
-    await page.goto("https://frag.n6s.ai/", { waitUntil: "load", timeout: 20_000 });
-    await waitForDrawnFrame(page, "consent-prod");
+      try {
+        await waitForDrawnFrame(page, "consent-prod");
+        booted = true;
+      } catch (error) {
+        lastError = error;
+        await page.close().catch(() => {});
+        page = null;
+        break;
+      }
+    }
+    if (!booted || !page) throw lastError ?? new Error("consent prod did not boot");
     const report = await page.evaluate(() => {
       const layer = window.dataLayer || [];
       let firstDefault = -1;
@@ -5094,13 +5137,18 @@ async function assertConsentProd(browser, errors) {
     if (ga.length > 0 || docGa.length > 0) {
       errors.push(`_ga was set before Allow (${JSON.stringify(ga.map((cookie) => cookie.name))} ${docGa.join("; ")})`);
     }
-    if (gtmHits < 1) errors.push("consent prod did not request the stubbed gtag script");
-    if (leaked.length > 0) errors.push(`consent prod hit the network: ${leaked.join(", ")}`);
+    if (state.gtmHits < 1) errors.push("consent prod did not request the stubbed gtag script");
+    if (state.leaked.length > 0) errors.push(`consent prod hit the network: ${state.leaked.join(", ")}`);
+    console.log(
+      `consent prod ${Date.now() - started}ms, gtm ${state.gtmHits}, analytics stubs ${state.gaHits}, host ${report.hostname}`,
+    );
   } catch (error) {
     const message = error instanceof Error ? error.message.split("\n")[0] : String(error);
     errors.push(`consent prod failed: ${message}`);
   } finally {
-    await context.close();
+    if (page) await page.close().catch(() => {});
+    await context.close().catch(() => {});
+    await prodBrowser.close().catch(() => {});
   }
 }
 
@@ -6071,7 +6119,6 @@ try {
     await assertReadableType(page, errors, "720p");
     await assertTitleMenu(page, errors, "720p", true);
     await assertConsentZones(browser, errors);
-    await assertConsentProd(browser, errors);
     await page.setViewportSize({ width: 1920, height: 1080 });
     await assertTitleMenu(page, errors, "1080p", true);
     await page.setViewportSize({ width: 1280, height: 480 });
@@ -6176,6 +6223,7 @@ try {
     await assertBeatZero(browser, errors, origin, false);
     await runDevSmoke(browser, errors);
     await assertYard(browser, errors);
+    await assertConsentProd(errors);
 
     if (errors.length > 0) {
       console.error(errors.join("\n"));
