@@ -49,6 +49,7 @@ export function mountTitleMenu(location: LevelLocation = window.location): void 
   const yard = required<HTMLButtonElement>("#title-level-yard");
   const dailyButton = required<HTMLButtonElement>("#title-daily");
   const dailyLine = required<HTMLElement>("#daily-line");
+  const credits = required<HTMLElement>(".title-credits");
 
   function paintBests(): void {
     const readout = formatBestReadout(loadBests());
@@ -74,8 +75,11 @@ export function mountTitleMenu(location: LevelLocation = window.location): void 
       panels[key].hidden = !show;
       buttons[key].setAttribute("aria-expanded", show ? "true" : "false");
     }
-    // Settings is the tallest panel. The daily line comes back when it closes.
-    dailyLine.hidden = opening && name === "settings";
+    // Settings is the tallest panel. The daily line and the credits come back
+    // when it closes, which keeps the card inside 1280x720.
+    const tuck = opening && name === "settings";
+    dailyLine.hidden = tuck;
+    credits.hidden = tuck;
     if (name === "bests" && opening) paintBests();
   }
 

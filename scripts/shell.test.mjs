@@ -180,6 +180,16 @@ test("enter on Daily does not start the ordinary run", (t) => {
   assert.equal(h.canvas.lockRequests, 0);
 });
 
+test("enter on the consent buttons does not start play", (t) => {
+  const h = createHarness();
+  t.after(() => h.restore());
+  const shell = mountShell(h.canvas);
+  h.key("Enter", { id: "consent-allow", tagName: "BUTTON" });
+  h.key("Enter", { id: "consent-deny", tagName: "BUTTON" });
+  assert.equal(shell.phase, "title");
+  assert.equal(h.canvas.lockRequests, 0);
+});
+
 test("escape pauses with and without the pointer lock", async (t) => {
   const h = createHarness();
   t.after(() => h.restore());

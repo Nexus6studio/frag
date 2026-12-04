@@ -277,7 +277,9 @@
       }
 
       #challenge-line[hidden],
-      #daily-line[hidden] {
+      #daily-line[hidden],
+      .title-credits[hidden],
+      #consent-strip[hidden] {
         display: none;
       }
 
@@ -360,6 +362,59 @@
       .title-credits a:focus-visible {
         outline: 2px solid #00e5ff;
         outline-offset: 3px;
+      }
+
+      #consent-strip {
+        position: absolute;
+        top: 8px;
+        left: 16px;
+        right: 16px;
+        z-index: 2;
+        box-sizing: border-box;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px 16px;
+        margin: 0;
+        padding: 8px 12px;
+        pointer-events: auto;
+        background: #14151c;
+        border: 1px solid rgba(0, 229, 255, 0.75);
+        color: #f4f6fb;
+      }
+
+      #consent-copy {
+        flex: 1 1 320px;
+        min-width: min(320px, 100%);
+        margin: 0;
+        color: #f4f6fb;
+        font-size: 14px;
+        font-weight: 400;
+        letter-spacing: 0;
+        line-height: 1.3;
+        text-transform: none;
+      }
+
+      #consent-actions {
+        display: flex;
+        flex: 1 1 320px;
+        gap: 8px;
+      }
+
+      #consent-strip button {
+        flex: 1 1 0;
+        width: auto;
+        margin: 0;
+        padding: 6px 12px;
+        border: 1px solid rgba(0, 229, 255, 0.85);
+        background: #14151c;
+        color: #f4f6fb;
+        font-size: 14px;
+        font-weight: 700;
+        letter-spacing: 0.04em;
+        line-height: 1.2;
+        text-align: center;
+        text-transform: none;
       }
 
       #build-hash {
@@ -459,6 +514,10 @@
                 <input data-setting="speedometer" type="checkbox" checked />
                 <span class="setting-label">Speedometer</span>
               </label>
+              <label class="setting-check">
+                <input data-setting="analytics" type="checkbox" />
+                <span class="setting-label">Analytics</span>
+              </label>
             </div>
           </div>
           <div id="title-bests-panel" class="title-panel" hidden>
@@ -482,6 +541,13 @@
             <a data-title-focus href="https://github.com/Nexus6studio/frag/blob/main/ASSETS.md">Assets</a>
             <a data-title-focus href="https://github.com/Nexus6studio/frag/blob/main/LICENSE">MIT license</a>
           </p>
+        </div>
+        <div id="consent-strip" hidden>
+          <p id="consent-copy">FRAG uses Google Analytics to count plays. No ads, no accounts.</p>
+          <div id="consent-actions">
+            <button id="consent-allow" type="button" data-title-focus>Allow analytics</button>
+            <button id="consent-deny" type="button" data-title-focus>No thanks</button>
+          </div>
         </div>
         <p id="build-hash" class="build-hash"></p>
       </section>
@@ -528,6 +594,10 @@
             <label class="setting-check">
               <input id="setting-speedometer" data-setting="speedometer" type="checkbox" checked />
               <span class="setting-label">Speedometer</span>
+            </label>
+            <label class="setting-check">
+              <input data-setting="analytics" type="checkbox" />
+              <span class="setting-label">Analytics</span>
             </label>
           </div>
           <button id="pause-resume" type="button">Resume</button>
