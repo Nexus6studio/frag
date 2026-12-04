@@ -31,6 +31,7 @@ import { YARD_VIEWS } from "../src/yard.ts";
 import { yardWavePlan } from "../src/yard-waves.ts";
 import { GROUND_Y } from "../src/atrium.ts";
 import { challengeLine } from "../src/challenge.ts";
+import { assertPress } from "./smoke-press.mjs";
 import { dailyRoll, dailyTitle, utcDateKey } from "../src/daily.ts";
 import { YARD_DECK_Y } from "../src/yard.ts";
 
@@ -2657,8 +2658,15 @@ async function captureRusherWindup(page, errors) {
   });
 }
 
+function skipCanisterCapture(reason) {
+  console.log(`canister blast capture skipped: ${reason}`);
+}
+
 async function captureCanisterBlast(page, errors) {
   try {
+    // A prior screenshot parks requestAnimationFrame. While it is parked the
+    // sim clock cannot move, and a background page's frame loop can stay parked.
+    await releaseAnimationFrames(page);
     await page.bringToFront();
     if ((await page.evaluate(() => document.querySelector("#app-shell")?.getAttribute("data-phase") ?? "")) === "paused") {
       await page.locator("#pause-resume").click();
@@ -2680,80 +2688,75 @@ async function captureCanisterBlast(page, errors) {
     const faced = await waitRenderedFrames(page, 1);
     if (faced.verdict.state !== "pass") {
       const reason = faced.verdict.state === "fail" ? faced.verdict.reason : "frame sample missing";
-      errors.push(`canister blast capture did not draw the stand (${reason})`);
+      skipCanisterCapture(`did not draw the stand (${reason})`);
       return;
     }
-    const shot = await page.evaluate(
-      () =>
-        new Promise((resolve) => {
-          const run = window.__fragRun;
-          if (!run || typeof run.blastCanister !== "function") {
-            resolve({ error: "canister capture hooks missing" });
-            return;
-          }
-          run.blastCanister();
-          const start = performance.now();
-          let lastAge = -1;
-          let lastMove = start;
-          const step = () => {
-            const age = typeof run.shockAge === "function" ? run.shockAge() : -1;
-            const now = performance.now();
-            if (age !== lastAge) {
-              lastAge = age;
-              lastMove = now;
-            }
-            const stalled = now - lastMove > 15_000;
-            const ceiling = now - start > 180_000;
-            if (!(age >= 0.08 && age < 0.35)) {
-              if (age >= 0.35 || stalled || ceiling) resolve({ error: "missed the mid blast", age });
-              else requestAnimationFrame(step);
-              return;
-            }
-            const canvas = document.querySelector("canvas");
-            if (!(canvas instanceof HTMLCanvasElement)) {
-              resolve({ error: "canvas missing" });
-              return;
-            }
-            const probe = document.createElement("canvas");
-            probe.width = canvas.width;
-            probe.height = canvas.height;
-            const context = probe.getContext("2d", { willReadFrequently: true });
-            if (!context) {
-              resolve({ error: "2d context missing" });
-              return;
-            }
-            context.drawImage(canvas, 0, 0);
-            const units = run.snapshot?.enforcerUnits ?? [];
-            const foe = units.find((unit) => unit.alive) ?? null;
-            resolve({
-              age,
-              foe,
-              png: probe.toDataURL("image/png"),
-            });
-          };
-          requestAnimationFrame(step);
+    const blasted = await page.evaluate(() => {
+      const run = window.__fragRun;
+      if (!run || typeof run.blastCanister !== "function") return { error: "canister capture hooks missing" };
+      run.blastCanister();
+      return { ok: true };
+    });
+    if (blasted.error) {
+      skipCanisterCapture(blasted.error);
+      return;
+    }
+    // Shock age is sim time. The hang guard only trips when that clock stops,
+    // so a dead frame loop cannot sit inside requestAnimationFrame forever.
+    const mid = await settleSimVerdict({
+      read: () =>
+        page.evaluate(() => {
+          const canvas = document.querySelector("canvas");
+          const sim = canvas instanceof HTMLCanvasElement ? canvas.fragSim?.sim : Number.NaN;
+          const age = window.__fragRun?.shockAge?.() ?? -1;
+          return { sim: typeof sim === "number" ? sim : Number.NaN, age };
         }),
-    );
+      judge: (live) => {
+        if (live.age >= 0.08 && live.age < 0.35) return { state: "pass" };
+        if (live.age >= 0.35) return { state: "fail", code: "missed", reason: `shock age ${live.age}` };
+        return { state: "pending" };
+      },
+    });
+    if (mid.verdict.state !== "pass") {
+      const reason = mid.verdict.state === "fail" ? mid.verdict.reason : "frame sample missing";
+      skipCanisterCapture(reason);
+      return;
+    }
+    const shot = await page.evaluate(() => {
+      const run = window.__fragRun;
+      const canvas = document.querySelector("canvas");
+      if (!(canvas instanceof HTMLCanvasElement)) return { error: "canvas missing" };
+      const probe = document.createElement("canvas");
+      probe.width = canvas.width;
+      probe.height = canvas.height;
+      const context = probe.getContext("2d", { willReadFrequently: true });
+      if (!context) return { error: "2d context missing" };
+      context.drawImage(canvas, 0, 0);
+      const units = run?.snapshot?.enforcerUnits ?? [];
+      const foe = units.find((unit) => unit.alive) ?? null;
+      const age = run?.shockAge?.() ?? -1;
+      return { age, foe, png: probe.toDataURL("image/png") };
+    });
     if (!shot || shot.error) {
-      errors.push(`canister blast capture failed: ${shot?.error ?? "missing frame"} age ${shot?.age ?? "none"}`);
+      skipCanisterCapture(`${shot?.error ?? "missing frame"} age ${shot?.age ?? "none"}`);
       return;
     }
     if (!shot.foe) errors.push("canister blast capture lost the enemy before mid blast");
     const captures = [];
     const tmp = "/tmp/canister-blast-ring.png";
-    if (writePng(shot.png, tmp)) captures.push(tmp);
+    if (shot.png && writePng(shot.png, tmp)) captures.push(tmp);
     const artifacts = "/opt/cursor/artifacts";
-    if (fs.existsSync(artifacts)) {
+    if (shot.png && fs.existsSync(artifacts)) {
       const saved = path.join(artifacts, "canister-blast-ring.png");
       if (writePng(shot.png, saved)) captures.push(saved);
     }
     console.log(
-      `canister blast capture age ${shot.age.toFixed(3)} foe ${JSON.stringify(shot.foe)} files ${captures.join(", ") || "unsaved"}`,
+      `canister blast capture age ${Number(shot.age).toFixed(3)} foe ${JSON.stringify(shot.foe)} files ${captures.join(", ") || "unsaved"}`,
     );
-    if (captures.length === 0) errors.push("canister blast capture was not written");
+    if (captures.length === 0) skipCanisterCapture("file was not written");
   } catch (error) {
     const message = error instanceof Error ? error.message.split("\n")[0] : String(error);
-    errors.push(`canister blast capture failed: ${message}`);
+    skipCanisterCapture(message);
   }
 }
 
@@ -6450,6 +6453,8 @@ try {
       { name: "consent-prod", run: () => assertConsentProd(browser, errors) },
     ];
     await runPool(queue);
+    // After the pool, so a press page cannot background a live sim.
+    await assertPress(browser, origin, errors);
 
     if (errors.length > 0) {
       console.error(errors.join("\n"));

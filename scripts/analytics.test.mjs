@@ -56,7 +56,7 @@ const GTAG_SRC = `https://www.googletagmanager.com/gtag/js?id=${GA_MEASUREMENT_I
 
 const CSP = [
   "default-src 'self'",
-  "script-src 'self' 'sha256-bai+fQDjuiNVNnAmljm7i3RdQc/z+D9Tn2w83cSdRgQ=' https://www.googletagmanager.com",
+  "script-src 'self' 'sha256-bai+fQDjuiNVNnAmljm7i3RdQc/z+D9Tn2w83cSdRgQ=' 'sha256-AvfJuvfyzwWWY2pd+pQ5bzT5r3ywMfxaOECBGT7cdKM=' https://www.googletagmanager.com",
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob: https://*.google-analytics.com https://www.googletagmanager.com",
   "font-src 'self'",

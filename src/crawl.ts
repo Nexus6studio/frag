@@ -1,0 +1,180 @@
+// Crawl files and the static press page. URLs come from PROD_ORIGIN so a
+// staging build still names https://frag.n6s.ai. Only robots.txt changes
+// when VITE_FRAG_NOINDEX=1.
+
+import { PROD_ORIGIN } from "./challenge.ts";
+
+export const PRESS_PITCH =
+  "FRAG is a free first-person shooter that runs in a desktop browser, with nothing to install. You take a flechette carbine into the Atrium or the Coolant Yard and fight until you drop.";
+
+const PRESS_URL = `${PROD_ORIGIN}/press/`;
+const GAME_URL = `${PROD_ORIGIN}/`;
+const KEY_ART = `${PROD_ORIGIN}/og/atrium.png`;
+
+const PRIVACY_ASKED =
+  "Frag uses Google Analytics on frag.n6s.ai to count visits and plays, and players in the EU, UK and Switzerland are asked first.";
+const PRIVACY_LOCAL =
+  "There are no ads and no accounts, and scores stay on your device.";
+
+export function robotsTxt(noindex: boolean): string {
+  if (noindex) return "User-agent: *\nDisallow: /\n";
+  return `User-agent: *\nAllow: /\n\nSitemap: ${PROD_ORIGIN}/sitemap.xml\n`;
+}
+
+export function sitemapXml(): string {
+  const urls = [GAME_URL, PRESS_URL];
+  const body = urls.map((loc) => `  <url><loc>${loc}</loc></url>`).join("\n");
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${body}\n</urlset>\n`;
+}
+
+export function llmsTxt(): string {
+  return [
+    "# FRAG",
+    "",
+    PRESS_PITCH,
+    "",
+    "Levels: Atrium and Coolant Yard.",
+    "",
+    "Controls: WASD to move, mouse to look, Space to jump, left mouse to fire, right mouse for a charged burst, R to reload, Esc to pause, M to mute.",
+    "",
+    "Challenge links use ?level=&seed=&beat=&wave= and can add &daily=YYYY-MM-DD.",
+    "",
+    `Play: ${GAME_URL}`,
+    `Press: ${PRESS_URL}`,
+    "",
+  ].join("\n");
+}
+
+function pressJsonLd(): string {
+  return JSON.stringify({
+    "@context": "https://schema.org",
+    "@type": "VideoGame",
+    name: "FRAG",
+    description: PRESS_PITCH,
+    url: PRESS_URL,
+    genre: "First-person shooter",
+    gamePlatform: "Desktop browser",
+    applicationCategory: "Game",
+    offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
+    author: { "@type": "Organization", name: "Nexus6 Studio" },
+    image: KEY_ART,
+  });
+}
+
+const SHOTS: ReadonlyArray<readonly [string, string]> = [
+  ["/press/atrium.webp", "In-engine view of the Atrium from the south concourse"],
+  ["/press/atrium-well.webp", "In-engine view from the Atrium well toward a drone"],
+  ["/press/yard.webp", "In-engine view of the Coolant Yard toward the booth"],
+  ["/press/yard-trench.webp", "In-engine view of a Coolant Yard trench"],
+];
+
+export function pressPage(): string {
+  const facts: ReadonlyArray<readonly [string, string]> = [
+    ["Title", "FRAG"],
+    ["Genre", "First-person shooter"],
+    ["Platform", "Desktop browser"],
+    ["Price", "Free"],
+    ["Levels", "Atrium and Coolant Yard"],
+    [
+      "Controls",
+      "WASD moves. The mouse looks. Space jumps. Left mouse fires, right mouse charges a burst, and R reloads. Esc pauses. M mutes.",
+    ],
+    ["License", '<a href="https://github.com/Nexus6studio/frag">MIT</a>'],
+  ];
+  const factRows = facts
+    .map(([term, value]) => `<div><dt>${term}</dt><dd>${value}</dd></div>`)
+    .join("");
+  const shots = SHOTS.map(
+    ([src, alt]) =>
+      `<figure><img src="${src}" width="1280" height="720" alt="${alt}"><figcaption>${alt}</figcaption></figure>`,
+  ).join("");
+  return `<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>FRAG — press</title>
+    <meta name="description" content="${PRESS_PITCH}" />
+    <link rel="canonical" href="${PRESS_URL}" />
+    <meta property="og:title" content="FRAG" />
+    <meta property="og:description" content="${PRESS_PITCH}" />
+    <meta property="og:url" content="${PRESS_URL}" />
+    <meta property="og:image" content="${KEY_ART}" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="FRAG" />
+    <meta name="twitter:description" content="${PRESS_PITCH}" />
+    <meta name="twitter:image" content="${KEY_ART}" />
+    <script type="application/ld+json">${pressJsonLd()}</script>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%23111118'/%3E%3C/svg%3E" />
+    <style>
+      * { box-sizing: border-box; }
+      html { font-size: 18px; }
+      body {
+        margin: 0;
+        background: #0a0b10;
+        color: #f4f6fb;
+        font-family: ui-sans-serif, system-ui, sans-serif;
+        line-height: 1.5;
+        overflow-wrap: break-word;
+      }
+      main { width: 100%; max-width: 880px; margin: 0 auto; padding: 32px 16px 64px; }
+      h1 { margin: 0; font-size: 40px; line-height: 1.1; letter-spacing: 0.06em; }
+      h2 { margin: 28px 0 12px; font-size: 22px; line-height: 1.2; }
+      p { margin: 0 0 12px; }
+      a { color: #8ef6ff; }
+      .eyebrow {
+        margin: 0 0 8px;
+        color: #f5a623;
+        font-size: 16px;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+      }
+      .by { margin: 8px 0 16px; color: #d5d8e2; }
+      .play {
+        display: inline-block;
+        margin: 4px 0 8px;
+        padding: 12px 18px;
+        background: #f5a623;
+        color: #111118;
+        font-weight: 700;
+        text-decoration: none;
+      }
+      a:focus-visible { outline: 2px solid #00e5ff; outline-offset: 3px; }
+      .facts { margin: 0; }
+      .facts div {
+        display: grid;
+        grid-template-columns: minmax(7rem, 9rem) minmax(0, 1fr);
+        gap: 8px 16px;
+        padding: 10px 0;
+        border-top: 1px solid #2a3142;
+      }
+      dt { margin: 0; color: #f5a623; }
+      dd { margin: 0; min-width: 0; }
+      img { display: block; width: 100%; height: auto; }
+      figure { margin: 0 0 18px; }
+      figcaption { margin-top: 6px; color: #d5d8e2; font-size: 16px; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <p class="eyebrow">Press</p>
+      <h1>FRAG</h1>
+      <p class="by">by Nexus6 Studio</p>
+      <p>${PRESS_PITCH}</p>
+      <p><a class="play" href="${GAME_URL}">Play now</a></p>
+      <h2>Fact sheet</h2>
+      <dl class="facts">${factRows}</dl>
+      <h2>Key art</h2>
+      <img src="/og/atrium.png" width="1200" height="630" alt="FRAG key art of the Atrium">
+      <h2>Screenshots</h2>
+      ${shots}
+      <h2>Privacy</h2>
+      <p>${PRIVACY_ASKED}</p>
+      <p>${PRIVACY_LOCAL}</p>
+    </main>
+  </body>
+</html>
+`;
+}

@@ -1,5 +1,6 @@
 import { defineConfig } from "vite";
 import { shortBuildId } from "./src/build.ts";
+import { llmsTxt, pressPage, robotsTxt, sitemapXml } from "./src/crawl.ts";
 
 // tsconfig sets `types` to [], so this file cannot import node:child_process.
 // The loader stays inside a string so the client bundle never sees it.
@@ -34,6 +35,15 @@ export default defineConfig(async () => {
         transformIndexHtml(html: string) {
           if (!stagingNoindex() || html.includes('name="robots"')) return html;
           return html.replace("</head>", `    <meta name="robots" content="noindex" />\n  </head>`);
+        },
+      },
+      {
+        name: "frag-crawl",
+        generateBundle() {
+          this.emitFile({ type: "asset", fileName: "robots.txt", source: robotsTxt(stagingNoindex()) });
+          this.emitFile({ type: "asset", fileName: "sitemap.xml", source: sitemapXml() });
+          this.emitFile({ type: "asset", fileName: "llms.txt", source: llmsTxt() });
+          this.emitFile({ type: "asset", fileName: "press/index.html", source: pressPage() });
         },
       },
     ],
