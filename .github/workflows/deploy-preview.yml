@@ -32,6 +32,8 @@ jobs:
         run: npm ci
 
       - name: Build
+        env:
+          VITE_FRAG_NOINDEX: "1"
         run: npm run build
 
       - name: Deploy preview
