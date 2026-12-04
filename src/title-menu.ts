@@ -74,6 +74,8 @@ export function mountTitleMenu(location: LevelLocation = window.location): void 
       panels[key].hidden = !show;
       buttons[key].setAttribute("aria-expanded", show ? "true" : "false");
     }
+    // Settings is the tallest panel. The daily line comes back when it closes.
+    dailyLine.hidden = opening && name === "settings";
     if (name === "bests" && opening) paintBests();
   }
 
