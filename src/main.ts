@@ -15,6 +15,7 @@ import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { ATRIUM_JUMP_PADS, ATRIUM_PADS, ATRIUM_RAMPS, ATRIUM_SPAWN, createAtriumHull, createAtriumMover, needsRespawn } from "./atrium.ts";
+import { installAnalytics } from "./analytics.ts";
 import { activeChallenge, applyShareMeta, harnessSeed, randomSeed, resolveRun } from "./challenge.ts";
 import { rollWavePlan } from "./seed.ts";
 import { waveSpawnCounts } from "./waves.ts";
@@ -96,6 +97,8 @@ function harnessFlag(name: "__fragKeepDrawingBuffer"): boolean {
   const host = globalThis as unknown as Record<string, unknown>;
   return host[name] === true;
 }
+
+installAnalytics();
 
 const renderer = new WebGLRenderer({
   antialias: true,
