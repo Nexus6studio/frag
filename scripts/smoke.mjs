@@ -6445,19 +6445,6 @@ try {
         },
       },
       { name: "yard", run: () => assertYard(browser, errors) },
-      {
-        name: "portal-iframe",
-        run: () =>
-          assertPortalFrame(browser, errors, {
-            noteConsole,
-            readTitleDraw,
-            assertTitleDraw,
-            capturePage,
-            waitForPort,
-            root,
-            host,
-          }),
-      },
       { name: "challenge", run: () => assertChallenge(browser, errors) },
       { name: "consent-zones", run: () => assertConsentZones(browser, errors) },
       { name: "charge-glow", run: () => assertChargeGlow(browser, errors) },
@@ -6467,7 +6454,20 @@ try {
       { name: "consent-prod", run: () => assertConsentProd(browser, errors) },
     ];
     await runPool(queue);
-    // After the pool, so a press page cannot background a live sim.
+    // After the pool, so a press page cannot background a live sim, and the
+    // portal iframe is the only WebGL page. A second context beside the yard
+    // case left CI without the host iframe.
+    await timeCase("portal-iframe", () =>
+      assertPortalFrame(browser, errors, {
+        noteConsole,
+        readTitleDraw,
+        assertTitleDraw,
+        capturePage,
+        waitForPort,
+        root,
+        host,
+      }),
+    );
     await assertPress(browser, origin, errors);
 
     if (errors.length > 0) {

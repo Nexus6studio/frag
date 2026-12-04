@@ -89,7 +89,7 @@ function closeServer(server) {
 
 async function gameFrame(page) {
   const iframe = page.locator("#game");
-  await iframe.waitFor({ state: "attached", timeout: 5_000 });
+  await iframe.waitFor({ state: "attached", timeout: 15_000 });
   const handle = await iframe.elementHandle();
   const frame = handle ? await handle.contentFrame() : null;
   if (!frame) throw new Error("portal iframe has no document");
@@ -199,8 +199,27 @@ export async function assertPortalFrame(browser, errors, helpers) {
       errors.push(`portal third-party request: ${url}`);
     });
 
-    await page.goto(`${hostOrigin}/`, { waitUntil: "load", timeout: 20_000 });
-    let frame = await gameFrame(page);
+    const hostPage = await fetch(`${hostOrigin}/`);
+    const hostHtml = await hostPage.text();
+    if (!hostHtml.includes('id="game"')) {
+      errors.push(`portal host response ${hostPage.status} has no iframe`);
+      return;
+    }
+    // domcontentloaded: the parent load event waits on the iframe's game, and a
+    // busy runner can spend that wait before the iframe element is queried.
+    const response = await page.goto(`${hostOrigin}/`, { waitUntil: "domcontentloaded", timeout: 20_000 });
+    const seen = await page.content();
+    console.log(`portal document ${page.url()} status ${response?.status() ?? "none"} iframe ${seen.includes('id="game"')}`);
+    if (!response || !response.ok()) errors.push(`portal host navigation status ${response?.status() ?? "none"}`);
+    let frame;
+    try {
+      frame = await gameFrame(page);
+    } catch (error) {
+      const url = page.url();
+      const snippet = await page.content().then((html) => html.slice(0, 240)).catch(() => "");
+      const detail = error instanceof Error ? error.message.split("\n").slice(0, 6).join(" ") : String(error);
+      throw new Error(`${detail} url ${url} html ${snippet}`);
+    }
     const placed = await frame.evaluate(() => ({ origin: location.origin, path: location.pathname }));
     const parentOrigin = await page.evaluate(() => location.origin);
     if (placed.origin === parentOrigin) errors.push(`portal iframe origin ${placed.origin} is not cross-origin`);
