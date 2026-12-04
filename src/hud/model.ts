@@ -1,5 +1,5 @@
 import type { PlayerStore, PlayerVitals } from "../player/state";
-import { NO_NEW_BESTS, type NewBestFlags } from "../scores.ts";
+import { formatFrags, NO_NEW_BESTS, type NewBestFlags } from "../scores.ts";
 import { formatClock, reachedWave, type DeathRecap } from "../waves.ts";
 
 export type { DeathRecap };
@@ -165,9 +165,7 @@ export function waveLabel(wave: number): string {
 }
 
 export function fragsLabel(frags: number): string {
-  const n = Math.floor(frags);
-  const shown = Number.isFinite(n) && n >= 0 ? n : 0;
-  return `${shown} frags`;
+  return formatFrags(frags);
 }
 
 export function deathRecapText(recap: DeathRecap): string {

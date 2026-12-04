@@ -6,6 +6,7 @@ import { acceptRestartClick, bindHud, recapAcceptsInput, recapClickAction, recap
 import { announcementView, type CalloutSample } from "./callouts";
 import { speedReadout, type PlanarVelocity } from "./speed";
 import { challengeVerdict, shareText, type ChallengeTarget, type RunShare } from "../challenge.ts";
+import { createDailyBook, dailyBestLine, dailyStreakLine, recordIfDaily, type DailySession, type DailyView } from "../daily.ts";
 import { COPY_LABEL, COPIED_LABEL, applyCopyFeedback, copyLabel, createScoreBook, readClipboard, scoreFromRecap, scoreLine, unrecordedLine, writeScoreLine } from "../scores.ts";
 import { isPauseResume } from "../shell";
 
@@ -16,6 +17,8 @@ export function mountHud(
     getRecap?: () => DeathRecap;
     share?: () => RunShare;
     challenge?: ChallengeTarget | null;
+    /** Today's daily records a streak. A past day is a normal challenge. */
+    daily?: DailySession | null;
     /** One window mousedown already exists for fire. Death tracking uses that. */
     trackPointer?: (down: () => void, up: () => void) => void;
   },
@@ -106,6 +109,12 @@ export function mountHud(
   const verdict = document.createElement("p");
   verdict.id = "recap-challenge";
   verdict.hidden = true;
+  const dailyBest = document.createElement("p");
+  dailyBest.id = "recap-daily";
+  dailyBest.hidden = true;
+  const dailyStreak = document.createElement("p");
+  dailyStreak.id = "recap-streak";
+  dailyStreak.hidden = true;
   const copy = document.createElement("button");
   copy.type = "button";
   copy.id = "copy-score";
@@ -118,7 +127,7 @@ export function mountHud(
   fallback.spellcheck = false;
   fallback.autocomplete = "off";
   fallback.setAttribute("aria-label", "Score");
-  death.append(waveStat.row, fragsStat.row, timeStat.row, note, verdict, hint, copy, fallback);
+  death.append(waveStat.row, fragsStat.row, timeStat.row, note, verdict, dailyBest, dailyStreak, hint, copy, fallback);
 
   const mute = document.createElement("p");
   mute.id = "hud-mute";
@@ -170,9 +179,16 @@ export function mountHud(
   };
 
   const scores = createScoreBook();
+  const dailyBook = hooks?.daily ? createDailyBook() : null;
+  let dailyView: DailyView | null = null;
   const bound = bindHud(player, els, () => shell?.getAttribute("data-phase") ?? null, syncCursor, {
     getRecap: hooks?.getRecap,
-    onDeath: (recap) => scores.record(scoreFromRecap(recap)).fresh,
+    onDeath: (recap) => {
+      const scored = scoreFromRecap(recap);
+      const fresh = scores.record(scored).fresh;
+      dailyView = dailyBook && hooks?.daily ? recordIfDaily(dailyBook, hooks.daily, scored) : null;
+      return fresh;
+    },
   });
 
   const observer = new MutationObserver(() => {
@@ -217,6 +233,11 @@ export function mountHud(
       verdict.textContent = "";
       note.hidden = true;
       note.textContent = "";
+      dailyView = null;
+      dailyBest.hidden = true;
+      dailyBest.textContent = "";
+      dailyStreak.hidden = true;
+      dailyStreak.textContent = "";
     } else {
       const recap = hooks?.getRecap?.();
       const quiet = unrecordedLine(scoreFromRecap(recap ?? { wave: 1, frags: 0, timeAlive: 0 }));
@@ -225,6 +246,10 @@ export function mountHud(
       const text = challengeVerdict(recap ?? { frags: 0, wave: 1 }, hooks?.challenge ?? null);
       verdict.hidden = text === null;
       verdict.textContent = text ?? "";
+      dailyBest.hidden = dailyView === null;
+      dailyBest.textContent = dailyView ? dailyBestLine(dailyView.best) : "";
+      dailyStreak.hidden = dailyView === null;
+      dailyStreak.textContent = dailyView ? dailyStreakLine(dailyView.currentStreak) : "";
     }
   });
 
@@ -264,7 +289,7 @@ export function mountHud(
     if (!recap) return;
     const scored = scoreFromRecap(recap);
     const shared = hooks?.share?.();
-    const line = shared ? shareText(shared.level, shared.seed, scored) : scoreLine(scored);
+    const line = shared ? shareText(shared.level, shared.seed, scored, shared.daily) : scoreLine(scored);
     const idle = copyLabel(scored);
     const ticket = ++copyTicket;
     void writeScoreLine(line, readClipboard(navigator)).then(

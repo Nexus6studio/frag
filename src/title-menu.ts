@@ -3,6 +3,7 @@
 // Enter is the shell's Play key, except on a credits link.
 
 import { paintChallenge } from "./challenge.ts";
+import { createDailyBook, dailyNavigation } from "./daily.ts";
 import { applyLevelChoice, levelId, type LevelId, type LevelLocation } from "./level.ts";
 import { formatBestReadout, loadBests } from "./scores.ts";
 
@@ -46,12 +47,18 @@ export function mountTitleMenu(location: LevelLocation = window.location): void 
   const bestTime = required<HTMLElement>("#best-time");
   const atrium = required<HTMLButtonElement>("#title-level-atrium");
   const yard = required<HTMLButtonElement>("#title-level-yard");
+  const dailyButton = required<HTMLButtonElement>("#title-daily");
+  const dailyLine = required<HTMLElement>("#daily-line");
 
   function paintBests(): void {
     const readout = formatBestReadout(loadBests());
     bestWave.textContent = readout.wave;
     bestFrags.textContent = readout.frags;
     bestTime.textContent = readout.time;
+  }
+
+  function paintDaily(): void {
+    dailyLine.textContent = createDailyBook().view().title;
   }
 
   function paintLevel(): void {
@@ -106,9 +113,20 @@ export function mountTitleMenu(location: LevelLocation = window.location): void 
     event.stopPropagation();
     choose("yard");
   });
+  dailyButton.addEventListener("click", (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    const next = dailyNavigation(location.search, location.pathname, new Date());
+    if (next.play) {
+      document.querySelector<HTMLButtonElement>("#title-play")?.click();
+      return;
+    }
+    location.assign(next.href);
+  });
   window.addEventListener("keydown", onArrow);
   paintBests();
   paintLevel();
+  paintDaily();
   paintChallenge(location.search);
 }
 

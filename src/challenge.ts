@@ -3,7 +3,7 @@
 // point at the staging host.
 
 import { levelId, type LevelId } from "./level.ts";
-import { countsAsRun, scoreLine, type RunScore } from "./scores.ts";
+import { countsAsRun, formatFrags, scoreLine, type RunScore } from "./scores.ts";
 import { reachedWave } from "./waves.ts";
 
 export const PROD_ORIGIN = "https://frag.n6s.ai";
@@ -37,6 +37,8 @@ export interface ResolvedRun {
 export interface RunShare {
   level: LevelId;
   seed: number;
+  /** Set on today's daily so the copied challenge link names that UTC day. */
+  daily?: string | null;
 }
 
 function integerParam(raw: string | null): number | null {
@@ -107,7 +109,7 @@ export function levelName(level: LevelId): string {
 }
 
 export function challengeLine(level: LevelId, beat: number, wave: number): string {
-  return `Beat ${beat} frags · wave ${wave} · ${levelName(level)}`;
+  return `Beat ${formatFrags(beat)} · wave ${wave} · ${levelName(level)}`;
 }
 
 /** beat=0 is an old or hand-made link, not a challenge. The level and seed still apply. */
@@ -130,18 +132,35 @@ export function paintChallenge(search: string, root: ParentNode = document): voi
   line.textContent = challengeLine(parsed.level, active.beat, active.wave);
 }
 
-export function challengeUrl(level: LevelId, seed: number, beat: number, wave: number): string {
+function datedDay(day: string | null | undefined): string | null {
+  if (!day || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return null;
+  const [year, month, date] = day.split("-").map(Number);
+  if (year === undefined || month === undefined || date === undefined) return null;
+  const utc = new Date(Date.UTC(year, month - 1, date));
+  const key = `${utc.getUTCFullYear()}-${String(utc.getUTCMonth() + 1).padStart(2, "0")}-${String(utc.getUTCDate()).padStart(2, "0")}`;
+  return key === day ? day : null;
+}
+
+export function challengeUrl(
+  level: LevelId,
+  seed: number,
+  beat: number,
+  wave: number,
+  daily?: string | null,
+): string {
   const params = new URLSearchParams();
   params.set("level", level);
   params.set("seed", String(clampSeed(seed)));
   params.set("beat", String(clampInt(Math.floor(beat), 0, BEAT_MAX)));
   params.set("wave", String(clampInt(Math.floor(wave), 1, WAVE_MAX)));
+  const day = datedDay(daily);
+  if (day) params.set("daily", day);
   return `${PROD_ORIGIN}/?${params.toString()}`;
 }
 
-export function shareText(level: LevelId, seed: number, run: RunScore): string {
+export function shareText(level: LevelId, seed: number, run: RunScore, daily?: string | null): string {
   if (!countsAsRun(run)) return `${PROD_ORIGIN}/?level=${level}\nTry FRAG — ${levelName(level)}`;
-  return `${challengeUrl(level, seed, run.frags, reachedWave(run.wave))}\n${scoreLine(run)}`;
+  return `${challengeUrl(level, seed, run.frags, reachedWave(run.wave), daily)}\n${scoreLine(run)}`;
 }
 
 export function challengeVerdict(
