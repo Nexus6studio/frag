@@ -110,11 +110,11 @@ function createHarness() {
   return {
     canvas,
     elements,
-    key(code) {
+    key(code, target = null) {
       const event = {
         code,
         repeat: false,
-        target: null,
+        target,
         stopped: false,
         preventDefault() {},
         stopPropagation() {},
@@ -169,6 +169,15 @@ test("enter plays from the title and a canvas click does not lock", (t) => {
   assert.equal(shell.phase, "playing");
   assert.equal(h.elements.get("title").hidden, true);
   assert.equal(h.canvas.lockRequests, 1);
+});
+
+test("enter on Daily does not start the ordinary run", (t) => {
+  const h = createHarness();
+  t.after(() => h.restore());
+  const shell = mountShell(h.canvas);
+  h.key("Enter", { id: "title-daily", tagName: "BUTTON" });
+  assert.equal(shell.phase, "title");
+  assert.equal(h.canvas.lockRequests, 0);
 });
 
 test("escape pauses with and without the pointer lock", async (t) => {

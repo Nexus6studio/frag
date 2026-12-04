@@ -1,4 +1,5 @@
 node_modules/
+/smoke-artifacts/
 dist/
 .env*
 /test-results/

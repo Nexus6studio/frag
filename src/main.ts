@@ -16,7 +16,8 @@ import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { ATRIUM_JUMP_PADS, ATRIUM_PADS, ATRIUM_RAMPS, ATRIUM_SPAWN, createAtriumHull, createAtriumMover, needsRespawn } from "./atrium.ts";
 import { installAnalytics } from "./analytics.ts";
-import { activeChallenge, applyShareMeta, harnessSeed, randomSeed, resolveRun } from "./challenge.ts";
+import { activeChallenge, applyShareMeta, harnessSeed, randomSeed } from "./challenge.ts";
+import { dailySession } from "./daily.ts";
 import { rollWavePlan } from "./seed.ts";
 import { waveSpawnCounts } from "./waves.ts";
 import { createYardNav } from "./yard-nav.ts";
@@ -136,7 +137,8 @@ const hear = (event: SimEvent): void => {
   else if (event.type === "enemy-kill") feedback.noteHit(true);
 };
 let playerDead = (): boolean => false;
-const run = resolveRun(window.location.search, bootSeed());
+const session = dailySession(window.location.search, new Date(), bootSeed());
+const run = session.run;
 applyShareMeta(run.level);
 mountTitleMenu();
 const shell = mountShell(renderer.domElement, {
@@ -289,8 +291,9 @@ function restartRun(): void {
 const hud = mountHud(player, {
   onRestart: restartRun,
   getRecap: () => wisps.recap(),
-  share: () => ({ level: run.level, seed: run.seed }),
+  share: () => ({ level: run.level, seed: run.seed, daily: session.record ? session.day : null }),
   challenge: activeChallenge(run),
+  daily: session,
   trackPointer(down, up) {
     onPointerDown = down;
     onPointerUp = up;

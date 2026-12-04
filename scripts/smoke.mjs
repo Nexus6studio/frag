@@ -31,6 +31,7 @@ import { YARD_VIEWS } from "../src/yard.ts";
 import { yardWavePlan } from "../src/yard-waves.ts";
 import { GROUND_Y } from "../src/atrium.ts";
 import { challengeLine } from "../src/challenge.ts";
+import { dailyRoll, dailyTitle, utcDateKey } from "../src/daily.ts";
 import { YARD_DECK_Y } from "../src/yard.ts";
 
 const root = path.resolve(import.meta.dirname, "..");
@@ -396,8 +397,10 @@ function assertTitleDraw(report, errors, label) {
 }
 
 async function capturePage(page, filename) {
-  const target = path.join("/opt/cursor/artifacts", filename);
-  fs.mkdirSync("/opt/cursor/artifacts", { recursive: true });
+  const targets = [
+    path.join("/opt/cursor/artifacts", filename),
+    path.join(root, "smoke-artifacts", filename),
+  ];
   let session = null;
   try {
     session = await page.context().newCDPSession(page);
@@ -405,8 +408,17 @@ async function capturePage(page, filename) {
       session.send("Page.captureScreenshot", { format: "png" }),
       new Promise((_, reject) => setTimeout(() => reject(new Error("cdp timeout")), 8_000)),
     ]);
-    fs.writeFileSync(target, Buffer.from(shot.data, "base64"));
-    console.log(`title capture ${target}`);
+    const bytes = Buffer.from(shot.data, "base64");
+    for (const target of targets) {
+      try {
+        fs.mkdirSync(path.dirname(target), { recursive: true });
+        fs.writeFileSync(target, bytes);
+        console.log(`title capture ${target}`);
+      } catch (error) {
+        const message = error instanceof Error ? error.message.split("\n")[0] : String(error);
+        console.log(`title capture ${filename} skipped at ${target}: ${message}`);
+      }
+    }
   } catch (error) {
     const message = error instanceof Error ? error.message.split("\n")[0] : String(error);
     console.log(`title capture ${filename} skipped: ${message}`);
@@ -1827,7 +1839,11 @@ async function assertShellFlow(page, errors) {
   await page.locator("#title-play").focus();
   await page.keyboard.press("ArrowDown");
   const focused = await page.evaluate(() => document.activeElement?.id ?? "");
-  if (focused !== "title-settings") errors.push(`arrow down focused ${focused}`);
+  if (focused !== "title-daily") errors.push(`arrow down focused ${focused}`);
+  await page.keyboard.press("ArrowDown");
+  const settingsFocus = await page.evaluate(() => document.activeElement?.id ?? "");
+  if (settingsFocus !== "title-settings") errors.push(`arrow down focused ${settingsFocus}`);
+  await page.keyboard.press("ArrowUp");
   await page.keyboard.press("ArrowUp");
   await page.locator("#title-settings").click();
   await expectPhase(page, errors, "title", "after opening settings");
@@ -2859,7 +2875,7 @@ async function runDevSmoke(browser, errors) {
     if (recap.hidden) errors.push("dev death recap stayed hidden");
     if (!/reached wave\s+[1-9]\d*/.test(recap.text)) errors.push(`dev recap missing reached wave: ${recap.text}`);
     if (/waves\s+0\b/.test(recap.text)) errors.push(`dev recap still says waves 0: ${recap.text}`);
-    if (!/\d+\s+frags/.test(recap.text)) errors.push(`dev recap missing frags: ${recap.text}`);
+    if (!/\d+\s+frag/.test(recap.text)) errors.push(`dev recap missing frags: ${recap.text}`);
     if (!/\d{2}:\d{2}/.test(recap.text)) errors.push(`dev recap missing time: ${recap.text}`);
     if (!recap.text.includes("click to restart")) errors.push(`dev recap missing restart hint: ${recap.text}`);
     if (recap.bar !== "hidden") errors.push(`dev combat hud stayed visible (${recap.bar})`);
@@ -2950,7 +2966,7 @@ async function runDevSmoke(browser, errors) {
     if (!confirmed) errors.push(`copy score did not confirm (${JSON.stringify(copied)})`);
     const challengeUrl = "https://frag.n6s.ai/?level=atrium&seed=0&beat=1&wave=1";
     const [copiedUrl, copiedLine] = copied.text.split("\n");
-    if (copiedUrl !== challengeUrl || !/^FRAG — Wave 1 \| 1 frags \| \d{2}:\d{2}$/.test(copiedLine ?? "")) {
+    if (copiedUrl !== challengeUrl || !/^FRAG — Wave 1 \| 1 frag \| \d{2}:\d{2}$/.test(copiedLine ?? "")) {
       errors.push(`1-frag copy is ${JSON.stringify(copied.text)}`);
     }
     await page.evaluate(() => {
@@ -3073,6 +3089,7 @@ async function runDevSmoke(browser, errors) {
     if (devReady) {
       try {
         await assertBeatZero(browser, errors, devOrigin, true);
+        await assertDailyRun(browser, errors);
         await assertChallengeRecap(browser, errors, {
           search: "?seed=4&beat=1&wave=1",
           label: "challenge-beaten",
@@ -5359,6 +5376,174 @@ async function assertZeroFragRecap(browser, errors) {
   } catch (error) {
     const message = error instanceof Error ? error.message.split("\n")[0] : String(error);
     errors.push(`zero-frag failed: ${message}`);
+  } finally {
+    await page.close();
+  }
+}
+
+async function readCopiedLine(page) {
+  return page.evaluate(async () => {
+    const line = document.querySelector("#copy-score-line");
+    const field = line instanceof HTMLInputElement && line.hidden === false ? line.value : "";
+    const captured = typeof window.__fragCopied === "string" ? window.__fragCopied : "";
+    if (captured || field) return captured || field;
+    if (navigator.clipboard && typeof navigator.clipboard.readText === "function") {
+      try {
+        return await navigator.clipboard.readText();
+      } catch {
+        return "";
+      }
+    }
+    return "";
+  });
+}
+
+async function assertDailyRun(browser, errors) {
+  const now = new Date();
+  const today = utcDateKey(now);
+  const roll = dailyRoll(today);
+  const expectedTitle = dailyTitle(now, 0);
+  let page;
+  try {
+    page = await openChallenge(browser, `${devOrigin}/`, "daily");
+  } catch (error) {
+    const message = error instanceof Error ? error.message.split("\n")[0] : String(error);
+    errors.push(`daily run failed: ${message}`);
+    return;
+  }
+  try {
+    const title = await page.evaluate(() => {
+      const line = document.querySelector("#daily-line");
+      const button = document.querySelector("#title-daily");
+      return {
+        text: line?.textContent ?? "",
+        px: line instanceof HTMLElement ? Number.parseFloat(getComputedStyle(line).fontSize) : 0,
+        label: (button?.textContent ?? "").trim(),
+        focusable: button instanceof HTMLElement && button.hasAttribute("data-title-focus"),
+      };
+    });
+    if (title.text !== expectedTitle) errors.push(`daily title is ${JSON.stringify(title.text)} expected ${expectedTitle}`);
+    if (!(title.px >= 14)) errors.push(`daily line is ${title.px}px`);
+    if (title.label !== "Daily") errors.push(`daily button is ${JSON.stringify(title.label)}`);
+    if (!title.focusable) errors.push("daily button is not keyboard-reachable");
+    await page.locator("#title-play").focus();
+    await page.keyboard.press("ArrowDown");
+    const focused = await page.evaluate(() => document.activeElement?.id ?? "");
+    if (focused !== "title-daily") errors.push(`arrow from Play focused ${focused}`);
+    await page.locator("#title-daily").click();
+    await waitForDrawnFrame(page, "daily");
+    const landed = new URL(page.url());
+    if (landed.searchParams.get("daily") !== today) {
+      errors.push(`daily url date ${landed.searchParams.get("daily")}`);
+    }
+    if (landed.searchParams.get("level") !== roll.level || landed.searchParams.get("seed") !== String(roll.seed)) {
+      errors.push(`daily url ${landed.search} expected ${roll.level} ${roll.seed}`);
+    }
+    const shown = await page.evaluate(() => document.querySelector("#daily-line")?.textContent ?? "");
+    if (shown !== expectedTitle) errors.push(`daily title after navigation ${JSON.stringify(shown)}`);
+    assertTitleDraw(await readTitleDraw(page), errors, "daily");
+    await capturePage(page, "daily-title.png");
+    await playFromTitle(page);
+    await waitUntilPlaying(page, "daily");
+    const y = await page.evaluate(() => {
+      const canvas = document.querySelector("canvas");
+      return canvas instanceof HTMLCanvasElement ? canvas.fragPose?.y : null;
+    });
+    const deck = roll.level === "yard" ? YARD_DECK_Y : GROUND_Y;
+    if (!(Math.abs((y ?? 99) - deck) < 0.05)) errors.push(`daily play y is ${y} for ${roll.level}`);
+    const granted = await page.evaluate(() => {
+      const run = window.__fragRun;
+      if (!run || typeof run.grantFrags !== "function") return 0;
+      return run.grantFrags(1);
+    });
+    if (!(granted >= 1)) {
+      errors.push(`daily frag grant returned ${granted}`);
+      return;
+    }
+    const killed = await page.evaluate(() => {
+      if (typeof window.__fragDamage !== "function") return false;
+      window.__fragDamage(500);
+      return true;
+    });
+    if (!killed) {
+      errors.push("daily damage hook missing");
+      return;
+    }
+    await waitForSimGoal(
+      page,
+      () =>
+        page.evaluate(() => {
+          const canvas = document.querySelector("canvas");
+          const sim = canvas instanceof HTMLCanvasElement ? canvas.fragSim?.sim : Number.NaN;
+          const best = document.querySelector("#recap-daily");
+          const streak = document.querySelector("#recap-streak");
+          return {
+            sim,
+            dead: document.querySelector("#hud")?.getAttribute("data-mode") === "dead",
+            bestHidden: best instanceof HTMLElement ? best.hidden : true,
+            streak: streak?.textContent ?? "",
+          };
+        }),
+      (live) => live.dead && live.bestHidden === false && live.streak === "streak 1",
+      "daily",
+    );
+    const recap = await page.evaluate(() => {
+      const best = document.querySelector("#recap-daily");
+      const streak = document.querySelector("#recap-streak");
+      return {
+        best: best?.textContent ?? "",
+        bestHtml: best instanceof HTMLElement ? best.innerHTML : "",
+        streak: streak?.textContent ?? "",
+        frags: document.querySelector("#recap-frags")?.textContent ?? "",
+        stored: localStorage.getItem("frag:daily:v1"),
+      };
+    });
+    if (recap.frags !== "1 frag") errors.push(`daily recap frags ${JSON.stringify(recap.frags)}`);
+    if (!recap.best.startsWith("Daily best · 1 frag") || recap.bestHtml !== recap.best) {
+      errors.push(`daily best line ${JSON.stringify(recap)}`);
+    }
+    if (recap.streak !== "streak 1") errors.push(`daily streak line ${JSON.stringify(recap.streak)}`);
+    let saved = null;
+    try {
+      saved = JSON.parse(recap.stored ?? "");
+    } catch {
+      saved = null;
+    }
+    if (!saved || saved.currentStreak !== 1 || saved.best?.frags !== 1 || saved.day !== today) {
+      errors.push(`daily storage ${recap.stored}`);
+    }
+    await capturePage(page, "daily-recap.png");
+    await new Promise((resolve) => setTimeout(resolve, 1100));
+    await armCopyCapture(page);
+    await page.locator("#copy-score").click({ force: true });
+    try {
+      await page.waitForFunction(
+        () => {
+          const label = (document.querySelector("#copy-score")?.textContent ?? "").trim().toLowerCase();
+          const line = document.querySelector("#copy-score-line");
+          const shown = line instanceof HTMLInputElement && line.hidden === false && line.value.includes("daily=");
+          return (
+            label === "copied" ||
+            shown ||
+            (typeof window.__fragCopied === "string" && window.__fragCopied.includes("daily="))
+          );
+        },
+        undefined,
+        { timeout: 2_000, polling: 50 },
+      );
+    } catch (error) {
+      const message = error instanceof Error ? error.message.split("\n")[0] : String(error);
+      errors.push(`daily copy did not settle: ${message}`);
+    }
+    const copied = await readCopiedLine(page);
+    const [copiedUrl, copiedLine] = copied.split("\n");
+    const expectedUrl = `https://frag.n6s.ai/?level=${roll.level}&seed=${roll.seed}&beat=1&wave=1&daily=${today}`;
+    if (copiedUrl !== expectedUrl || !/^FRAG — Wave 1 \| 1 frag \| \d{2}:\d{2}$/.test(copiedLine ?? "")) {
+      errors.push(`daily copy is ${JSON.stringify(copied)}`);
+    }
+  } catch (error) {
+    const message = error instanceof Error ? error.message.split("\n")[0] : String(error);
+    errors.push(`daily run failed: ${message}`);
   } finally {
     await page.close();
   }

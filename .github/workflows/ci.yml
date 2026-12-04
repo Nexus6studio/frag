@@ -38,3 +38,11 @@ jobs:
 
       - name: Headless smoke test
         run: npm run smoke
+
+      - name: Upload smoke captures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-captures
+          path: smoke-artifacts/
+          if-no-files-found: ignore

@@ -121,10 +121,15 @@ export function loadBests(store: ScoreHost = window): PersonalBests | null {
   return readBests(store);
 }
 
+/** 0 and every count but one are plural. The recap, the run card, and the copy line share this. */
+export function formatFrags(count: number): string {
+  const n = Math.floor(count);
+  const shown = Number.isFinite(n) && n >= 0 ? n : 0;
+  return `${shown} ${shown === 1 ? "frag" : "frags"}`;
+}
+
 export function scoreLine(run: RunScore): string {
-  const frags = Math.floor(run.frags);
-  const shown = Number.isFinite(frags) && frags >= 0 ? frags : 0;
-  return `FRAG — Wave ${reachedWave(run.wave)} | ${shown} frags | ${formatClock(run.time)}`;
+  return `FRAG — Wave ${reachedWave(run.wave)} | ${formatFrags(run.frags)} | ${formatClock(run.time)}`;
 }
 
 function readBests(store: ScoreHost): PersonalBests | null {

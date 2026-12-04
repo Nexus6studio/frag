@@ -421,7 +421,9 @@ html[data-cursor="none"] canvas {
 .recap-stat,
 .recap-hint,
 #recap-challenge,
-#recap-unrecorded {
+#recap-unrecorded,
+#recap-daily,
+#recap-streak {
   margin: 0;
 }
 
@@ -434,7 +436,9 @@ html[data-cursor="none"] canvas {
   display: none;
 }
 
-#recap-challenge[hidden] {
+#recap-challenge[hidden],
+#recap-daily[hidden],
+#recap-streak[hidden] {
   display: none;
 }
 

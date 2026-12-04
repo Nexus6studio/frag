@@ -174,10 +174,12 @@ export function mountShell(
     }
 
     if (phase === "title" && event.code === "Enter") {
-      // A credits link keeps Enter. Every other focus plays. The tag check
-      // avoids DOM globals so the shell test can run without a document.
+      // A credits link keeps Enter, and so does Daily. Every other focus
+      // plays. The tag check avoids DOM globals so the shell test can run
+      // without a document.
       const target = event.target;
       if (target !== null && typeof target === "object" && "tagName" in target && target.tagName === "A") return;
+      if (target !== null && typeof target === "object" && "id" in target && target.id === "title-daily") return;
       event.preventDefault();
       event.stopPropagation();
       beginPlay();

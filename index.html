@@ -228,7 +228,7 @@
       .title-card {
         pointer-events: auto;
         width: min(400px, 100%);
-        padding: 22px 22px 18px;
+        padding: 16px 22px 12px;
       }
 
       .wordmark {
@@ -271,26 +271,28 @@
         text-transform: none;
       }
 
-      #challenge-line {
-        margin-top: 10px;
+      #challenge-line,
+      #daily-line {
+        margin-top: 6px;
       }
 
-      #challenge-line[hidden] {
+      #challenge-line[hidden],
+      #daily-line[hidden] {
         display: none;
       }
 
       .title-menu {
         display: flex;
         flex-direction: column;
-        gap: 8px;
-        margin-top: 18px;
+        gap: 6px;
+        margin-top: 12px;
       }
 
       .title-menu button,
       .title-choice button {
         width: 100%;
         margin-top: 0;
-        padding: 8px 14px;
+        padding: 6px 14px;
         border: 1px solid rgba(0, 229, 255, 0.85);
         background: transparent;
         color: #f4f6fb;
@@ -306,7 +308,7 @@
       }
 
       .title-panel {
-        margin-top: 14px;
+        margin-top: 8px;
       }
 
       .title-panel[hidden] {
@@ -341,7 +343,7 @@
       }
 
       .title-credits {
-        margin: 16px 0 0;
+        margin: 10px 0 0;
         color: #d5d8e2;
         font-size: 16px;
         font-weight: 400;
@@ -401,8 +403,10 @@
             FRAG is a free browser FPS. Fight in a cyberpunk arena with no install. Two levels come with it: the Atrium and the Coolant Yard.
           </p>
           <p id="challenge-line" class="title-warning" hidden></p>
+          <p id="daily-line" class="title-warning"></p>
           <nav class="title-menu" aria-label="Title">
             <button id="title-play" type="button" data-title-focus autofocus>Play</button>
+            <button id="title-daily" type="button" data-title-focus>Daily</button>
             <button
               id="title-settings"
               type="button"
