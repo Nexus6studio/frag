@@ -5377,8 +5377,33 @@ async function assertTitleSettings(browser, errors) {
   }
 }
 
+// The level buttons call location.assign. Playwright's click retries when
+// that detaches the button, so a second load starts after waitForURL has
+// already accepted the first. Waiting out the previous document's load, then
+// a 20s wall clock for canvas, times out on the committed yard URL while the
+// new document is still booting beside the other pooled page. One DOM click,
+// then commit, then boot progress. Phase, pressed, and storage stay.
+async function followLevelChoice(page, selector, url, label) {
+  await page.locator(selector).waitFor({ state: "visible", timeout: 20_000 });
+  const committed = page.waitForURL(url, { timeout: 20_000, waitUntil: "commit" });
+  const clicked = page.locator(selector).evaluate((button) => {
+    button.click();
+  });
+  const [navigation, click] = await Promise.allSettled([committed, clicked]);
+  if (navigation.status === "rejected") throw navigation.reason;
+  if (click.status === "rejected") {
+    const message = click.reason instanceof Error ? click.reason.message : String(click.reason);
+    if (!/context was destroyed|Target closed|frame was detached/i.test(message)) throw click.reason;
+  }
+  await waitForBootedCanvas(page, label);
+}
+
 async function assertLevelMenu(browser, errors) {
-  const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+  // Not the default context. The other pooled pages are created with
+  // browser.newPage(), so they share its localStorage. This check requires
+  // an empty store.
+  const context = await browser.newContext();
+  const page = await context.newPage({ viewport: { width: 1280, height: 720 } });
   noteConsole(page, errors, "level");
   page.on("request", (request) => {
     const url = request.url();
@@ -5395,11 +5420,7 @@ async function assertLevelMenu(browser, errors) {
     }
     step = "choose yard";
     await page.locator("#title-level").click();
-    await Promise.all([
-      page.waitForURL(/[?&]level=yard(?:&|$)/, { timeout: 20_000, waitUntil: "load" }),
-      page.locator("#title-level-yard").click(),
-    ]);
-    await page.waitForSelector("canvas", { timeout: 20_000 });
+    await followLevelChoice(page, "#title-level-yard", /[?&]level=yard(?:&|$)/, "level menu yard");
     await expectPhase(page, errors, "title", "yard from the menu");
     if ((await page.locator("#title-level-yard").getAttribute("aria-pressed")) !== "true") {
       errors.push("yard choice did not select the yard");
@@ -5408,11 +5429,15 @@ async function assertLevelMenu(browser, errors) {
     if (keys.length > 0) errors.push(`level menu wrote storage: ${keys.join(", ")}`);
     step = "choose atrium";
     await page.locator("#title-level").click();
-    await Promise.all([
-      page.waitForURL((url) => !url.searchParams.has("level"), { timeout: 20_000, waitUntil: "load" }),
-      page.locator("#title-level-atrium").click(),
-    ]);
-    await page.waitForSelector("#title-play", { timeout: 20_000 });
+    await followLevelChoice(
+      page,
+      "#title-level-atrium",
+      (url) => !url.searchParams.has("level"),
+      "level menu atrium",
+    );
+    if (!(await page.locator("#title-play").isVisible())) {
+      errors.push("atrium choice hid play");
+    }
     if ((await page.locator("#title-level-atrium").getAttribute("aria-pressed")) !== "true") {
       errors.push("atrium choice did not clear the url");
     }
@@ -5434,7 +5459,7 @@ async function assertLevelMenu(browser, errors) {
     }
     errors.push(`level menu failed at ${step} (${url}): ${message}`);
   } finally {
-    await page.close();
+    await context.close();
   }
 }
 
@@ -5541,6 +5566,45 @@ async function waitForDrawnFrame(page, label) {
     const sim = simOf(sample);
     if (sample.mark !== lastMark || (sim != null && sim > lastSim)) {
       lastMark = sample.mark;
+      if (sim != null) lastSim = sim;
+      lastAdvance = now;
+    }
+    if (now - lastAdvance >= SIM_STALL_MS) {
+      throw new Error(`${label}: boot stalled at ${lastMark || "waiting"}`);
+    }
+    if (now - started >= SIM_CEILING_MS) {
+      throw new Error(`${label}: boot ceiling at ${lastMark || "waiting"} sim ${Number.isFinite(lastSim) ? lastSim : "missing"}`);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+}
+
+// Same stall budget as the first frame, and the canvas has to be visible.
+// A committed document can sit on the yard URL before main.ts appends one.
+async function waitForBootedCanvas(page, label) {
+  const started = Date.now();
+  let lastMark = "";
+  let lastAdvance = started;
+  let lastSim = Number.NEGATIVE_INFINITY;
+  for (;;) {
+    let sample = null;
+    try {
+      sample = await page.evaluate(bootMark);
+    } catch {
+      sample = null;
+    }
+    let visible = false;
+    try {
+      visible = await page.locator("canvas").first().isVisible();
+    } catch {
+      visible = false;
+    }
+    if (sample?.drawn && visible) return sample;
+    const now = Date.now();
+    const mark = sample?.mark || "navigating";
+    const sim = sample ? simOf(sample) : null;
+    if (mark !== lastMark || (sim != null && sim > lastSim)) {
+      lastMark = mark;
       if (sim != null) lastSim = sim;
       lastAdvance = now;
     }
