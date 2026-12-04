@@ -105,6 +105,8 @@ async function previewExited() {
 }
 
 const errors = [];
+const caseTimings = [];
+const SMOKE_POOL = 2;
 
 function noteConsole(page, errors, label) {
   const prefix = label ? `${label} ` : "";
@@ -396,19 +398,154 @@ function assertTitleDraw(report, errors, label) {
   }
 }
 
+async function timeCase(name, fn) {
+  const started = Date.now();
+  console.log(`case start ${name}`);
+  let failure = null;
+  try {
+    return await fn();
+  } catch (error) {
+    failure = error;
+  } finally {
+    const ms = Date.now() - started;
+    caseTimings.push({ name, ms });
+    console.log(`case ${name} ${(ms / 1000).toFixed(1)}s`);
+  }
+  if (!failure) return undefined;
+  const message = failure instanceof Error ? failure.message.split("\n")[0] : String(failure);
+  if (name === "yard-fight") {
+    errors.push(`yard fight peak failed: ${message}`);
+    return undefined;
+  }
+  if (
+    name === "beat-zero-dev" ||
+    name === "daily" ||
+    name === "challenge-beaten" ||
+    name === "zero-frag" ||
+    name === "challenge-missed"
+  ) {
+    errors.push(`challenge recap failed: ${message}`);
+    return undefined;
+  }
+  throw failure;
+}
+
+function logCaseTimings(wallMs) {
+  const lines = [...caseTimings].sort((a, b) => b.ms - a.ms);
+  console.log("smoke case timings (overlaps share the wall clock):");
+  for (const row of lines) console.log(`  ${row.name} ${(row.ms / 1000).toFixed(1)}s`);
+  const sum = lines.reduce((total, row) => total + row.ms, 0);
+  console.log(
+    `smoke wall ${(wallMs / 1000).toFixed(1)}s, case sum ${(sum / 1000).toFixed(1)}s, pool ${SMOKE_POOL}`,
+  );
+}
+
+async function runPool(queue) {
+  let running = 0;
+  await Promise.all(
+    Array.from({ length: SMOKE_POOL }, async () => {
+      for (;;) {
+        const task = queue.shift();
+        if (task) {
+          running += 1;
+          try {
+            await timeCase(task.name, task.run);
+          } finally {
+            running -= 1;
+          }
+          continue;
+        }
+        if (running === 0 && queue.length === 0) return;
+        await new Promise((resolve) => setTimeout(resolve, 15));
+      }
+    }),
+  );
+}
+
+async function settleFrames(page) {
+  await page.evaluate(
+    () =>
+      new Promise((resolve) => {
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve(undefined)));
+      }),
+  );
+}
+
+async function withViewport(page, size, fn) {
+  const previous = page.viewportSize();
+  await page.setViewportSize(size);
+  await settleFrames(page);
+  try {
+    return await fn();
+  } finally {
+    if (previous) await page.setViewportSize(previous).catch(() => {});
+  }
+}
+
+// SwiftShader never presents a quiet frame while the canvas keeps animating, so
+// Page.captureScreenshot waits out its deadline. Parking the loop lets the
+// compositor snapshot the last frame, then the loop starts again.
+async function holdAnimationFrames(page) {
+  await page.evaluate(() => {
+    if (window.__fragFrameHold) return;
+    const native = window.requestAnimationFrame.bind(window);
+    const queued = [];
+    window.requestAnimationFrame = (callback) => {
+      queued.push(callback);
+      return queued.length;
+    };
+    window.__fragFrameHold = { native, queued };
+  });
+  await Promise.race([
+    page.evaluate(
+      () =>
+        new Promise((resolve) => {
+          const hold = window.__fragFrameHold;
+          if (!hold) {
+            resolve(undefined);
+            return;
+          }
+          hold.native(() => resolve(undefined));
+        }),
+    ),
+    new Promise((resolve) => setTimeout(resolve, 5_000)),
+  ]);
+}
+
+async function releaseAnimationFrames(page) {
+  await page.evaluate(() => {
+    const hold = window.__fragFrameHold;
+    if (!hold) return;
+    delete window.__fragFrameHold;
+    window.requestAnimationFrame = hold.native;
+    const queued = hold.queued.splice(0);
+    for (const callback of queued) hold.native(callback);
+  }).catch(() => {});
+}
+
+async function captureStill(page) {
+  const viewport = page.viewportSize() ?? { width: 1280, height: 720 };
+  await holdAnimationFrames(page);
+  try {
+    return await page.screenshot({
+      animations: "disabled",
+      caret: "hide",
+      clip: { x: 0, y: 0, width: viewport.width, height: viewport.height },
+      timeout: 8_000,
+      type: "png",
+    });
+  } finally {
+    await releaseAnimationFrames(page);
+  }
+}
+
 async function capturePage(page, filename) {
   const targets = [
     path.join("/opt/cursor/artifacts", filename),
     path.join(root, "smoke-artifacts", filename),
   ];
-  let session = null;
   try {
-    session = await page.context().newCDPSession(page);
-    const shot = await Promise.race([
-      session.send("Page.captureScreenshot", { format: "png" }),
-      new Promise((_, reject) => setTimeout(() => reject(new Error("cdp timeout")), 8_000)),
-    ]);
-    const bytes = Buffer.from(shot.data, "base64");
+    const bytes = await captureStill(page);
     for (const target of targets) {
       try {
         fs.mkdirSync(path.dirname(target), { recursive: true });
@@ -422,8 +559,6 @@ async function capturePage(page, filename) {
   } catch (error) {
     const message = error instanceof Error ? error.message.split("\n")[0] : String(error);
     console.log(`title capture ${filename} skipped: ${message}`);
-  } finally {
-    if (session) await session.detach().catch(() => {});
   }
 }
 
@@ -761,16 +896,23 @@ async function readRendererMemory(page) {
 
 async function assertLongRun(page, errors) {
   const samples = [];
-  const first = await readRendererMemory(page);
-  if (first.error) {
-    errors.push(first.error);
-    return;
-  }
-  samples.push(first);
-  for (let i = 0; i < 6; i += 1) {
-    await new Promise((resolve) => setTimeout(resolve, 30_000));
-    samples.push(await readRendererMemory(page));
-  }
+  // The old soak slept 30s of wall time six times. On software GL a frame is
+  // clamped to 250ms of sim, so those sleeps watched a few seconds of sim
+  // while the canvas kept rasterizing. The same seven samples now wait until
+  // sim itself advances, on a small view so the GPU can step.
+  await withViewport(page, { width: 480, height: 270 }, async () => {
+    const first = await readRendererMemory(page);
+    if (first.error) {
+      errors.push(first.error);
+      return;
+    }
+    samples.push(first);
+    for (let i = 0; i < 6; i += 1) {
+      await waitSimAdvance(page, 2, "long-run");
+      samples.push(await readRendererMemory(page));
+    }
+  });
+  if (samples.length === 0) return;
   console.log(`long-run renderer.info and heap: ${JSON.stringify(samples)}`);
   const warm = samples[1];
   const end = samples[samples.length - 1];
@@ -2337,6 +2479,24 @@ async function waitForSimGoal(page, read, done, label) {
   }
 }
 
+async function waitSimAdvance(page, seconds, label) {
+  const start = await page.evaluate(() => {
+    const canvas = document.querySelector("canvas");
+    return canvas instanceof HTMLCanvasElement && canvas.fragSim ? canvas.fragSim.sim : Number.NaN;
+  });
+  await waitForSimGoal(
+    page,
+    () =>
+      page.evaluate(() => {
+        const canvas = document.querySelector("canvas");
+        const sim = canvas instanceof HTMLCanvasElement && canvas.fragSim ? canvas.fragSim.sim : Number.NaN;
+        return { sim: typeof sim === "number" ? sim : Number.NaN };
+      }),
+    (live) => Number.isFinite(start) && live.sim - start >= seconds,
+    label,
+  );
+}
+
 function readSimClock() {
   const canvas = document.querySelector("canvas");
   const sim = canvas instanceof HTMLCanvasElement ? canvas.fragSim : null;
@@ -2599,9 +2759,12 @@ async function captureCanisterBlast(page, errors) {
 
 const devPort = Number(process.env.FRAG_DEV_PORT ?? 5174);
 const devOrigin = `http://${host}:${devPort}`;
+let devLog = "";
+let devServer = null;
 
-async function runDevSmoke(browser, errors) {
-  const dev = spawn(
+function startDevServer() {
+  devLog = "";
+  devServer = spawn(
     process.execPath,
     [
       path.join(root, "node_modules/vite/bin/vite.js"),
@@ -2613,18 +2776,35 @@ async function runDevSmoke(browser, errors) {
     ],
     { cwd: root, stdio: ["ignore", "pipe", "pipe"] },
   );
-  let devLog = "";
-  dev.stdout.on("data", (chunk) => {
+  devServer.stdout.on("data", (chunk) => {
     devLog += chunk;
   });
-  dev.stderr.on("data", (chunk) => {
+  devServer.stderr.on("data", (chunk) => {
     devLog += chunk;
   });
-  const stopDev = () => {
-    if (dev.exitCode == null && !dev.killed) dev.kill("SIGTERM");
-  };
-  const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
-  let devReady = false;
+}
+
+function stopDevServer() {
+  if (devServer && devServer.exitCode == null && !devServer.killed) devServer.kill("SIGTERM");
+}
+
+async function devServerExited() {
+  if (!devServer || devServer.exitCode != null || devServer.signalCode != null) return;
+  await new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      devServer.kill("SIGKILL");
+      resolve();
+    }, 3000);
+    devServer.once("exit", () => {
+      clearTimeout(timer);
+      resolve();
+    });
+  });
+}
+
+async function runDevSmoke(browser, errors) {
+  // 960x540 keeps the 16:9 camera. Pose captures compare a before/after delta.
+  const page = await browser.newPage({ viewport: { width: 960, height: 540 } });
   if (process.env.FRAG_SLOW_FRAMES === "1") await installSlowFrames(page);
   // The lunge capture reads this same page. The flag has to be set before the
   // context exists. The production checkpoint page does not set it.
@@ -2639,7 +2819,6 @@ async function runDevSmoke(browser, errors) {
       errors.push(`dev unexpected network request: ${url}`);
     });
     await waitForPort(20_000, devPort, devOrigin);
-    devReady = true;
     await page.goto(`${devOrigin}/`, { waitUntil: "load", timeout: 30_000 });
     try {
       // The first dev request compiles three.js. A cold runner needs longer than the static preview.
@@ -3086,53 +3265,8 @@ async function runDevSmoke(browser, errors) {
     errors.push(`dev smoke failed: ${message}`);
     if (devLog.trim()) errors.push(devLog.trim().slice(-500));
   } finally {
-    if (devReady) {
-      try {
-        await assertBeatZero(browser, errors, devOrigin, true);
-        await assertDailyRun(browser, errors);
-        await assertChallengeRecap(browser, errors, {
-          search: "?seed=4&beat=1&wave=1",
-          label: "challenge-beaten",
-          line: challengeLine("atrium", 1, 1),
-          y: GROUND_Y,
-          verdict: "Challenge beaten",
-          shot: "challenge-beaten.png",
-          frags: 1,
-        });
-        await assertZeroFragRecap(browser, errors);
-        await assertChallengeRecap(browser, errors, {
-          search: "?level=yard&seed=4&beat=14&wave=5",
-          label: "challenge-missed",
-          line: challengeLine("yard", 14, 5),
-          y: YARD_DECK_Y,
-          verdict: "Challenge missed",
-          shot: "challenge-missed.png",
-        });
-      } catch (error) {
-        const message = error instanceof Error ? error.message.split("\n")[0] : String(error);
-        errors.push(`challenge recap failed: ${message}`);
-      }
-      try {
-        await measureYardFight(browser, errors);
-      } catch (error) {
-        const message = error instanceof Error ? error.message.split("\n")[0] : String(error);
-        errors.push(`yard fight peak failed: ${message}`);
-      }
-    }
-    await page.close();
-    stopDev();
-    if (dev.exitCode == null) {
-      await new Promise((resolve) => {
-        const timer = setTimeout(() => {
-          dev.kill("SIGKILL");
-          resolve();
-        }, 3000);
-        dev.once("exit", () => {
-          clearTimeout(timer);
-          resolve();
-        });
-      });
-    }
+    await releaseAnimationFrames(page).catch(() => {});
+    await page.close().catch(() => {});
   }
 }
 
@@ -3374,20 +3508,12 @@ async function assertSimAdvances(page, errors, label) {
 async function captureSpeedHud(page, filename) {
   const target = path.join("/opt/cursor/artifacts", filename);
   fs.mkdirSync("/opt/cursor/artifacts", { recursive: true });
-  let session = null;
   try {
-    session = await page.context().newCDPSession(page);
-    const shot = await Promise.race([
-      session.send("Page.captureScreenshot", { format: "png" }),
-      new Promise((_, reject) => setTimeout(() => reject(new Error("cdp timeout")), 8_000)),
-    ]);
-    fs.writeFileSync(target, Buffer.from(shot.data, "base64"));
+    fs.writeFileSync(target, await captureStill(page));
     console.log(`speed capture ${target}`);
   } catch (error) {
     const message = error instanceof Error ? error.message.split("\n")[0] : String(error);
     console.log(`speed capture ${filename} skipped: ${message}`);
-  } finally {
-    if (session) await session.detach().catch(() => {});
   }
 }
 
@@ -3813,6 +3939,7 @@ async function assertThrottledFire(browser, errors) {
       errors.push(`shots per sim second ${rate.toFixed(3)}, expected about 8`);
     }
     if (after.ammo === "0+0") errors.push("5 fps hold emptied 40+40 inside 6 s");
+    await page.bringToFront();
     const fireHandlers = after.mouseDownNames.filter((name) => name.endsWith(":fire"));
     for (const row of after.mouseDownDetails) {
       const kind = row.role === "fire" ? "game fire handler" : "test runner, not a game handler";
@@ -3870,6 +3997,7 @@ async function assertThrottledFire(browser, errors) {
       if (!(armed.reserve > 0)) {
         errors.push(`cannot refill ${armed.mag}+${armed.reserve} before the burst`);
       } else {
+        await page.bringToFront();
         await page.keyboard.press("KeyR");
         await waitForSimGoal(
           page,
@@ -4643,11 +4771,16 @@ async function assertYard(browser, errors) {
       { timeout: 5_000 },
     );
     await assertDrones(page, errors, "yard wave 1");
-    let report = await readYardDraw(page);
-    if (report.error) {
-      const revived = await reviveForDrawCheckpoint(page, errors);
-      if (revived) report = await readYardDraw(page);
-    }
+    // Same 16:9 aspect as 1280x720, a quarter of the pixels. Draw calls follow
+    // the camera, not the buffer size. The pose grabs below restore 720p.
+    let report = await withViewport(page, { width: 640, height: 360 }, async () => {
+      let sample = await readYardDraw(page);
+      if (sample.error) {
+        const revived = await reviveForDrawCheckpoint(page, errors);
+        if (revived) sample = await readYardDraw(page);
+      }
+      return sample;
+    });
     if (report.error) {
       errors.push(`yard ${report.error}`);
       return;
@@ -5039,22 +5172,12 @@ function installProdRoutes(page, state) {
   });
 }
 
-async function assertConsentProd(errors) {
-  // Own browser, after the shared one is done. The document and assets are
-  // fulfilled from dist, and every Google host is fulfilled in the route, so
-  // goto never waits on DNS or on the preview.
+async function assertConsentProd(browser, errors) {
+  // Fresh context on the shared browser. The document and assets are fulfilled
+  // from dist, and every Google host is fulfilled in the route, so goto never
+  // waits on DNS or on the preview.
   const started = Date.now();
-  const prodBrowser = await chromium.launch({
-    headless: true,
-    args: [
-      "--use-gl=angle",
-      "--use-angle=swiftshader",
-      "--enable-webgl",
-      "--ignore-gpu-blocklist",
-      "--enable-precise-memory-info",
-    ],
-  });
-  const context = await prodBrowser.newContext({
+  const context = await browser.newContext({
     viewport: { width: 1280, height: 720 },
     timezoneId: "Europe/Berlin",
   });
@@ -5148,7 +5271,6 @@ async function assertConsentProd(errors) {
   } finally {
     if (page) await page.close().catch(() => {});
     await context.close().catch(() => {});
-    await prodBrowser.close().catch(() => {});
   }
 }
 
@@ -6042,7 +6164,9 @@ async function assertChallengeRecap(browser, errors, spec) {
 }
 
 try {
+  const smokeStarted = Date.now();
   await waitForPort(20_000);
+  startDevServer();
   const browser = await chromium.launch({
     headless: true,
     args: [
@@ -6051,18 +6175,48 @@ try {
       "--enable-webgl",
       "--ignore-gpu-blocklist",
       "--enable-precise-memory-info",
+      "--disable-background-timer-throttling",
+      "--disable-backgrounding-occluded-windows",
+      "--disable-renderer-backgrounding",
     ],
   });
-  const openPage = browser.newPage.bind(browser);
-  browser.newPage = async (options) => {
-    const page = await openPage(options);
+  let keepBackgroundAwake = false;
+  const armPage = async (page) => {
     await page.addInitScript(() => {
       window.__fragSeed = 0;
     });
+    if (!keepBackgroundAwake) return;
+    // A background page would otherwise report hidden and freeze its sim.
+    // The hidden-tab check runs on the main page before this is enabled.
+    await page.addInitScript(() => {
+      Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "visible" });
+      Object.defineProperty(document, "hidden", { configurable: true, get: () => false });
+    });
+  };
+  const openPage = browser.newPage.bind(browser);
+  const openContext = browser.newContext.bind(browser);
+  browser.newPage = async (options) => {
+    const page = await openPage(options);
+    await armPage(page);
     return page;
   };
+  browser.newContext = async (options) => {
+    const context = await openContext(options);
+    const openContextPage = context.newPage.bind(context);
+    context.newPage = async (pageOptions) => {
+      const page = await openContextPage(pageOptions);
+      await armPage(page);
+      return page;
+    };
+    return context;
+  };
+  const report = { sample: null, stats: null };
+  let mainPage = null;
   try {
-    const sample = await sampleOptInFrame(browser, errors);
+    await timeCase("opt-in", async () => {
+      report.sample = await sampleOptInFrame(browser, errors);
+    });
+    const sample = report.sample ?? { error: "opt-in missing" };
     if (sample.error) errors.push(sample.error);
     else if (!sample.width || !sample.height) errors.push("canvas has no pixels");
     else if (sample.colored < 8) {
@@ -6071,7 +6225,10 @@ try {
       );
     }
 
+    const mainMark = Date.now();
+    console.log("case start main-page");
     const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+    mainPage = page;
     if (process.env.FRAG_SLOW_FRAMES === "1") await installSlowFrames(page);
     noteConsole(page, errors, "");
     page.on("request", (request) => {
@@ -6118,7 +6275,6 @@ try {
     await assertCanvasAspect(page, errors, "initial viewport");
     await assertReadableType(page, errors, "720p");
     await assertTitleMenu(page, errors, "720p", true);
-    await assertConsentZones(browser, errors);
     await page.setViewportSize({ width: 1920, height: 1080 });
     await assertTitleMenu(page, errors, "1080p", true);
     await page.setViewportSize({ width: 1280, height: 480 });
@@ -6164,11 +6320,19 @@ try {
     await assertHudLayout(page, errors, "480p");
     await assertCanvasAspect(page, errors, "after resize 1280x480");
 
-    let stats = await readSteadyDraw(page);
-    if (stats.error) {
-      const revived = await reviveForDrawCheckpoint(page, errors);
-      if (revived) stats = await readSteadyDraw(page);
-    }
+    await timeCase("steady-draw", async () => {
+      // 640x240 is the same aspect as the 1280x480 hud check. Draw calls follow
+      // the camera. The sample is restored to 1280x480 before the later resizes.
+      report.stats = await withViewport(page, { width: 640, height: 240 }, async () => {
+        let stats = await readSteadyDraw(page);
+        if (stats.error) {
+          const revived = await reviveForDrawCheckpoint(page, errors);
+          if (revived) stats = await readSteadyDraw(page);
+        }
+        return stats;
+      });
+    });
+    const stats = report.stats ?? { error: "steady draw missing" };
     if (stats.error) errors.push(stats.error);
     else {
       console.log(
@@ -6181,8 +6345,6 @@ try {
         errors.push(`renderer draw calls ${stats.calls} outside 1..33`);
       }
     }
-
-    await assertChargeGlow(browser, errors);
 
     // No page.screenshot here. On software GL the bloom frame occupies the
     // compositor, and Playwright's capture waits for that frame until it times out.
@@ -6210,20 +6372,84 @@ try {
     await assertCanvasAspect(page, errors, "after resize 700x900");
 
     await assertHiddenTabDoesNotSpike(page, errors);
-    await assertPauseResume(browser, errors);
-    await assertJumpPadSpeed(browser, errors);
-    await assertLongRun(page, errors);
-    await assertContextLoss(page, errors);
-    await assertStationaryDamage(browser, errors);
-    await assertThrottledFire(browser, errors);
+    caseTimings.push({ name: "main-page", ms: Date.now() - mainMark });
+    console.log(`case main-page ${((Date.now() - mainMark) / 1000).toFixed(1)}s`);
+    await page.evaluate(() => {
+      Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "visible" });
+      Object.defineProperty(document, "hidden", { configurable: true, get: () => false });
+    });
+    keepBackgroundAwake = true;
+    await page.setViewportSize({ width: 480, height: 270 });
+    await holdAnimationFrames(page);
+    // These cases type and lock the pointer. A second page steals focus and
+    // the reload key never lands, so they run alone while the main page is parked.
+    await timeCase("pause-resume", () => assertPauseResume(browser, errors));
+    await timeCase("jump-pad", () => assertJumpPadSpeed(browser, errors));
+    await timeCase("stationary", () => assertStationaryDamage(browser, errors));
+    await timeCase("throttled-fire", () => assertThrottledFire(browser, errors));
+    await releaseAnimationFrames(page);
 
-    await assertTitleSettings(browser, errors);
-    await assertLevelMenu(browser, errors);
-    await assertChallenge(browser, errors);
-    await assertBeatZero(browser, errors, origin, false);
-    await runDevSmoke(browser, errors);
-    await assertYard(browser, errors);
-    await assertConsentProd(errors);
+    const devFollowUps = [
+      { name: "beat-zero-dev", run: () => assertBeatZero(browser, errors, devOrigin, true) },
+      { name: "daily", run: () => assertDailyRun(browser, errors) },
+      {
+        name: "challenge-beaten",
+        run: () =>
+          assertChallengeRecap(browser, errors, {
+            search: "?seed=4&beat=1&wave=1",
+            label: "challenge-beaten",
+            line: challengeLine("atrium", 1, 1),
+            y: GROUND_Y,
+            verdict: "Challenge beaten",
+            shot: "challenge-beaten.png",
+            frags: 1,
+          }),
+      },
+      { name: "zero-frag", run: () => assertZeroFragRecap(browser, errors) },
+      {
+        name: "challenge-missed",
+        run: () =>
+          assertChallengeRecap(browser, errors, {
+            search: "?level=yard&seed=4&beat=14&wave=5",
+            label: "challenge-missed",
+            line: challengeLine("yard", 14, 5),
+            y: YARD_DECK_Y,
+            verdict: "Challenge missed",
+            shot: "challenge-missed.png",
+          }),
+      },
+      { name: "yard-fight", run: () => measureYardFight(browser, errors) },
+    ];
+    const queue = [
+      {
+        name: "main-soak",
+        run: async () => {
+          await timeCase("long-run", () => assertLongRun(page, errors));
+          await timeCase("context-loss", () => assertContextLoss(page, errors));
+          await page.close().catch(() => {});
+          mainPage = null;
+        },
+      },
+      {
+        name: "dev-smoke",
+        run: async () => {
+          try {
+            await runDevSmoke(browser, errors);
+          } finally {
+            queue.push(...devFollowUps);
+          }
+        },
+      },
+      { name: "yard", run: () => assertYard(browser, errors) },
+      { name: "challenge", run: () => assertChallenge(browser, errors) },
+      { name: "consent-zones", run: () => assertConsentZones(browser, errors) },
+      { name: "charge-glow", run: () => assertChargeGlow(browser, errors) },
+      { name: "title-settings", run: () => assertTitleSettings(browser, errors) },
+      { name: "level-menu", run: () => assertLevelMenu(browser, errors) },
+      { name: "beat-zero-preview", run: () => assertBeatZero(browser, errors, origin, false) },
+      { name: "consent-prod", run: () => assertConsentProd(browser, errors) },
+    ];
+    await runPool(queue);
 
     if (errors.length > 0) {
       console.error(errors.join("\n"));
@@ -6235,7 +6461,14 @@ try {
       );
     }
   } finally {
-    await browser.close();
+    logCaseTimings(Date.now() - smokeStarted);
+    if (mainPage) {
+      await releaseAnimationFrames(mainPage).catch(() => {});
+      await mainPage.close().catch(() => {});
+    }
+    await browser.close().catch(() => {});
+    stopDevServer();
+    await devServerExited();
   }
 } catch (error) {
   console.error(error instanceof Error ? error.stack ?? error.message : error);
@@ -6245,4 +6478,6 @@ try {
 } finally {
   stopPreview();
   await previewExited();
+  stopDevServer();
+  await devServerExited();
 }
