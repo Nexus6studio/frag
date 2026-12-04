@@ -1,5 +1,6 @@
 import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
+import http from "node:http";
 import net from "node:net";
 import path from "node:path";
 import process from "node:process";
@@ -4735,6 +4736,374 @@ async function readSteadyDraw(page) {
   return best;
 }
 
+const CONSENT_COPY = "FRAG uses Google Analytics to count plays. No ads, no accounts.";
+
+const GTAG_STUB = `(() => {
+  const region = "DE";
+  const apply = () => {
+    const layer = window.dataLayer || [];
+    let analytics = null;
+    let matched = false;
+    for (const item of layer) {
+      if (!item) continue;
+      const params = item[2];
+      if (item[0] === "consent" && item[1] === "default" && params && !matched) {
+        const regions = params.region;
+        const hit = !regions || (Array.isArray(regions) && regions.indexOf(region) !== -1);
+        if (hit) {
+          analytics = params.analytics_storage;
+          matched = true;
+        }
+      } else if (item[0] === "consent" && item[1] === "update" && params && params.analytics_storage) {
+        analytics = params.analytics_storage;
+      }
+    }
+    if (analytics === "granted") document.cookie = "_ga=GA1.1.stub; path=/";
+    else document.cookie = "_ga=; path=/; max-age=0";
+  };
+  apply();
+  const layer = (window.dataLayer = window.dataLayer || []);
+  const push = layer.push.bind(layer);
+  layer.push = (...args) => {
+    const result = push(...args);
+    apply();
+    return result;
+  };
+})();`;
+
+function fetchLocal(localUrl) {
+  return new Promise((resolve, reject) => {
+    const req = http.get(localUrl, (res) => {
+      const chunks = [];
+      res.on("data", (chunk) => chunks.push(chunk));
+      res.on("end", () => {
+        resolve({
+          status: res.statusCode ?? 502,
+          contentType: String(res.headers["content-type"] ?? "application/octet-stream"),
+          body: Buffer.concat(chunks),
+        });
+      });
+    });
+    req.setTimeout(8_000, () => {
+      req.destroy();
+      reject(new Error(`preview timed out for ${localUrl}`));
+    });
+    req.on("error", reject);
+  });
+}
+
+function boxesOverlap(a, b) {
+  if (!a || !b) return false;
+  return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+}
+
+async function readConsentLayout(page) {
+  return page.evaluate(() => {
+    const box = (el) => {
+      if (!(el instanceof HTMLElement)) return null;
+      const rect = el.getBoundingClientRect();
+      return { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom, width: rect.width, height: rect.height };
+    };
+    const px = (el) => (el instanceof HTMLElement ? Number.parseFloat(getComputedStyle(el).fontSize) : null);
+    const strip = document.querySelector("#consent-strip");
+    const copy = document.querySelector("#consent-copy");
+    const allow = document.querySelector("#consent-allow");
+    const deny = document.querySelector("#consent-deny");
+    const play = document.querySelector("#title-play");
+    const card = document.querySelector("#title-card");
+    return {
+      hidden: strip instanceof HTMLElement ? strip.hidden : true,
+      copy: (copy?.textContent ?? "").trim(),
+      allow: (allow?.textContent ?? "").trim(),
+      deny: (deny?.textContent ?? "").trim(),
+      copyPx: px(copy),
+      allowPx: px(allow),
+      denyPx: px(deny),
+      strip: box(strip),
+      allowBox: box(allow),
+      denyBox: box(deny),
+      play: box(play),
+      card: box(card),
+      width: window.innerWidth,
+      height: window.innerHeight,
+      zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    };
+  });
+}
+
+function assertConsentFits(layout, errors, label) {
+  if (layout.hidden) {
+    errors.push(`${label}: consent strip is hidden`);
+    return;
+  }
+  if (layout.copy !== CONSENT_COPY) errors.push(`${label}: consent copy is ${JSON.stringify(layout.copy)}`);
+  if (layout.allow !== "Allow analytics") errors.push(`${label}: allow button is ${JSON.stringify(layout.allow)}`);
+  if (layout.deny !== "No thanks") errors.push(`${label}: deny button is ${JSON.stringify(layout.deny)}`);
+  for (const [name, size] of [
+    ["copy", layout.copyPx],
+    ["allow", layout.allowPx],
+    ["deny", layout.denyPx],
+  ]) {
+    if (!(size >= 14)) errors.push(`${label}: consent ${name} is ${size}px`);
+  }
+  if (outsideViewport(layout.strip, layout.width, layout.height)) {
+    errors.push(`${label}: consent strip overflows at ${layout.width}x${layout.height}`);
+  }
+  if (outsideViewport(layout.allowBox, layout.width, layout.height) || outsideViewport(layout.denyBox, layout.width, layout.height)) {
+    errors.push(`${label}: consent buttons overflow at ${layout.width}x${layout.height}`);
+  }
+  if (boxesOverlap(layout.strip, layout.play) || boxesOverlap(layout.allowBox, layout.play) || boxesOverlap(layout.denyBox, layout.play)) {
+    errors.push(`${label}: consent strip covers Play`);
+  }
+  const allowWidth = layout.allowBox?.width ?? 0;
+  const denyWidth = layout.denyBox?.width ?? 0;
+  if (!(allowWidth > 0) || Math.abs(allowWidth - denyWidth) > 1) {
+    errors.push(`${label}: consent buttons are not equal (${allowWidth} vs ${denyWidth})`);
+  }
+}
+
+async function openZonedPage(browser, errors, label, timezoneId) {
+  const context = await browser.newContext({
+    viewport: { width: 1280, height: 720 },
+    timezoneId,
+  });
+  const page = await context.newPage();
+  const requests = [];
+  noteConsole(page, errors, label);
+  page.on("request", (request) => {
+    const url = request.url();
+    if (url.startsWith(`${origin}/`) || url === origin || url.startsWith("data:")) return;
+    requests.push(url);
+    errors.push(`${label} unexpected network request: ${url}`);
+  });
+  await page.addInitScript(() => {
+    window.__fragSeed = 0;
+  });
+  await page.goto(`${origin}/`, { waitUntil: "load", timeout: 20_000 });
+  await waitForDrawnFrame(page, label);
+  return { context, page, requests };
+}
+
+async function assertConsentZones(browser, errors) {
+  let berlin;
+  try {
+    berlin = await openZonedPage(browser, errors, "consent-berlin", "Europe/Berlin");
+  } catch (error) {
+    const message = error instanceof Error ? error.message.split("\n")[0] : String(error);
+    errors.push(`consent berlin failed to open: ${message}`);
+    return;
+  }
+  try {
+    const wide = await readConsentLayout(berlin.page);
+    if (wide.zone !== "Europe/Berlin") errors.push(`consent berlin zone is ${wide.zone}`);
+    assertConsentFits(wide, errors, "consent 1280x720");
+    if (wide.width >= 1280 && wide.height >= 720 && outsideViewport(wide.card, wide.width, wide.height)) {
+      errors.push(`consent 1280x720: title overflows at ${wide.width}x${wide.height}`);
+    }
+    await berlin.page.locator("#title-play").focus();
+    let focused = "";
+    for (let step = 0; step < 16 && focused !== "consent-allow"; step += 1) {
+      await berlin.page.keyboard.press("ArrowDown");
+      focused = await berlin.page.evaluate(() => document.activeElement?.id ?? "");
+    }
+    if (focused !== "consent-allow") errors.push(`consent allow was not reached by keyboard (${focused})`);
+    await berlin.page.keyboard.press("Tab");
+    const tabbed = await berlin.page.evaluate(() => document.activeElement?.id ?? "");
+    if (tabbed !== "consent-deny") errors.push(`consent deny was not reached by tab (${tabbed})`);
+    await capturePage(berlin.page, "consent-title.png");
+
+    await berlin.page.setViewportSize({ width: 390, height: 844 });
+    await berlin.page.evaluate(
+      () =>
+        new Promise((resolve) => {
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve(undefined)));
+        }),
+    );
+    assertConsentFits(await readConsentLayout(berlin.page), errors, "consent 390x844");
+    await berlin.page.setViewportSize({ width: 1280, height: 720 });
+    await berlin.page.evaluate(
+      () =>
+        new Promise((resolve) => {
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve(undefined)));
+        }),
+    );
+
+    const showing = await berlin.page.locator("#consent-strip").evaluate((el) => el.hidden !== true);
+    if (!showing) errors.push("consent strip hid before play");
+    await playFromTitle(berlin.page);
+    await waitUntilPlaying(berlin.page, "consent play");
+    const played = await berlin.page.evaluate(() => ({
+      phase: document.querySelector("#app-shell")?.getAttribute("data-phase") ?? "",
+      stored: localStorage.getItem("frag:consent:v1"),
+    }));
+    if (played.phase !== "playing") errors.push(`consent play left phase ${played.phase}`);
+    if (played.stored != null) errors.push(`play wrote consent storage ${played.stored}`);
+    if (berlin.requests.length > 0) errors.push(`consent berlin third-party requests: ${berlin.requests.join(", ")}`);
+  } catch (error) {
+    const message = error instanceof Error ? error.message.split("\n")[0] : String(error);
+    errors.push(`consent berlin failed: ${message}`);
+  } finally {
+    await berlin.context.close();
+  }
+
+  let york;
+  try {
+    york = await openZonedPage(browser, errors, "consent-york", "America/New_York");
+  } catch (error) {
+    const message = error instanceof Error ? error.message.split("\n")[0] : String(error);
+    errors.push(`consent new york failed to open: ${message}`);
+    return;
+  }
+  try {
+    const layout = await readConsentLayout(york.page);
+    if (layout.zone !== "America/New_York") errors.push(`consent new york zone is ${layout.zone}`);
+    if (!layout.hidden) errors.push("consent strip showed outside Europe");
+    await york.page.locator("#title-settings").click();
+    const toggle = york.page.locator("#title-settings-form [data-setting='analytics']");
+    const opened = await york.page.locator("#title-settings-panel").evaluate((el) => el.hidden === false);
+    if (!opened) errors.push("consent settings panel did not open");
+    if (!(await toggle.isVisible())) errors.push("analytics toggle is missing in settings");
+    const openCard = await york.page.evaluate(() => {
+      const card = document.querySelector("#title-card");
+      const rect = card instanceof HTMLElement ? card.getBoundingClientRect() : null;
+      return {
+        left: rect?.left ?? -1,
+        top: rect?.top ?? -1,
+        right: rect?.right ?? 9999,
+        bottom: rect?.bottom ?? 9999,
+        width: window.innerWidth,
+        height: window.innerHeight,
+      };
+    });
+    if (outsideViewport(openCard, openCard.width, openCard.height)) {
+      errors.push(`consent settings overflows at ${openCard.width}x${openCard.height}`);
+    }
+    await capturePage(york.page, "consent-settings.png");
+    const before = await toggle.isChecked();
+    await toggle.click();
+    const stored = await york.page.evaluate(() => localStorage.getItem("frag:consent:v1"));
+    const choice = stored ? JSON.parse(stored).analytics : "";
+    if (choice !== (before ? "denied" : "granted")) {
+      errors.push(`settings toggle stored ${stored} from checked ${before}`);
+    }
+    if (york.requests.length > 0) errors.push(`consent new york third-party requests: ${york.requests.join(", ")}`);
+  } catch (error) {
+    const message = error instanceof Error ? error.message.split("\n")[0] : String(error);
+    errors.push(`consent new york failed: ${message}`);
+  } finally {
+    await york.context.close();
+  }
+}
+
+async function assertConsentProd(browser, errors) {
+  const context = await browser.newContext({
+    viewport: { width: 1280, height: 720 },
+    timezoneId: "Europe/Berlin",
+    ignoreHTTPSErrors: true,
+  });
+  const page = await context.newPage();
+  const leaked = [];
+  let gtmHits = 0;
+  noteConsole(page, errors, "consent-prod");
+  page.on("request", (request) => {
+    const url = request.url();
+    if (url.includes("google-analytics.com") || url.includes("analytics.google.com") || url.includes("doubleclick.net")) {
+      leaked.push(url);
+    }
+  });
+  try {
+    await page.addInitScript(() => {
+      window.__fragSeed = 0;
+    });
+    await page.route("**/*", async (route) => {
+      const url = route.request().url();
+      try {
+        if (url.startsWith("https://www.googletagmanager.com/")) {
+          gtmHits += 1;
+          await route.fulfill({
+            status: 200,
+            contentType: "application/javascript; charset=utf-8",
+            body: GTAG_STUB,
+          });
+          return;
+        }
+        if (url.startsWith("https://frag.n6s.ai")) {
+          const parsed = new URL(url);
+          const local = await fetchLocal(`${origin}${parsed.pathname}${parsed.search}`);
+          await route.fulfill({
+            status: local.status,
+            contentType: local.contentType,
+            body: local.body,
+          });
+          return;
+        }
+        leaked.push(url);
+        await route.abort();
+      } catch (error) {
+        const message = error instanceof Error ? error.message.split("\n")[0] : String(error);
+        leaked.push(`${url} ${message}`);
+        await route.abort().catch(() => {});
+      }
+    });
+    await page.goto("https://frag.n6s.ai/", { waitUntil: "load", timeout: 20_000 });
+    await waitForDrawnFrame(page, "consent-prod");
+    const report = await page.evaluate(() => {
+      const layer = window.dataLayer || [];
+      let firstDefault = -1;
+      let configAt = -1;
+      let signals = null;
+      for (let i = 0; i < layer.length; i += 1) {
+        const item = layer[i];
+        if (!item) continue;
+        if (item[0] === "consent" && item[1] === "default" && firstDefault < 0) firstDefault = i;
+        if (item[0] === "config" && configAt < 0) {
+          configAt = i;
+          signals = item[2] || null;
+        }
+      }
+      const regional = firstDefault >= 0 ? layer[firstDefault][2] : null;
+      return {
+        hostname: location.hostname,
+        firstDefault,
+        configAt,
+        analytics: regional ? regional.analytics_storage : "",
+        hasDe: !!(regional && Array.isArray(regional.region) && regional.region.includes("DE")),
+        signalsOff: !!(
+          signals &&
+          signals.allow_google_signals === false &&
+          signals.allow_ad_personalization_signals === false
+        ),
+        cookie: document.cookie,
+        strip: document.querySelector("#consent-strip") instanceof HTMLElement
+          ? document.querySelector("#consent-strip").hidden !== true
+          : false,
+      };
+    });
+    if (report.hostname !== "frag.n6s.ai") errors.push(`consent prod host is ${report.hostname}`);
+    if (!(report.firstDefault >= 0 && report.configAt > report.firstDefault)) {
+      errors.push(`consent default was not before config (${report.firstDefault} then ${report.configAt})`);
+    }
+    if (report.analytics !== "denied" || !report.hasDe) {
+      errors.push(`consent prod regional default is ${report.analytics}, DE ${report.hasDe}`);
+    }
+    if (!report.signalsOff) errors.push("consent prod config left Google signals on");
+    if (!report.strip) errors.push("consent prod strip was hidden before Allow");
+    const cookies = await context.cookies("https://frag.n6s.ai/");
+    const ga = cookies.filter((cookie) => cookie.name === "_ga" || cookie.name.startsWith("_ga_"));
+    const docGa = report.cookie.split(";").map((part) => part.trim()).filter((part) => part.startsWith("_ga"));
+    if (ga.length > 0 || docGa.length > 0) {
+      errors.push(`_ga was set before Allow (${JSON.stringify(ga.map((cookie) => cookie.name))} ${docGa.join("; ")})`);
+    }
+    if (gtmHits < 1) errors.push("consent prod did not request the stubbed gtag script");
+    if (leaked.length > 0) errors.push(`consent prod hit the network: ${leaked.join(", ")}`);
+  } catch (error) {
+    const message = error instanceof Error ? error.message.split("\n")[0] : String(error);
+    errors.push(`consent prod failed: ${message}`);
+  } finally {
+    await context.close();
+  }
+}
+
 async function assertTitleSettings(browser, errors) {
   const context = await browser.newContext();
   const page = await context.newPage({ viewport: { width: 1280, height: 720 } });
@@ -5701,6 +6070,8 @@ try {
     await assertCanvasAspect(page, errors, "initial viewport");
     await assertReadableType(page, errors, "720p");
     await assertTitleMenu(page, errors, "720p", true);
+    await assertConsentZones(browser, errors);
+    await assertConsentProd(browser, errors);
     await page.setViewportSize({ width: 1920, height: 1080 });
     await assertTitleMenu(page, errors, "1080p", true);
     await page.setViewportSize({ width: 1280, height: 480 });

@@ -174,12 +174,11 @@ export function mountShell(
     }
 
     if (phase === "title" && event.code === "Enter") {
-      // A credits link keeps Enter, and so does Daily. Every other focus
-      // plays. The tag check avoids DOM globals so the shell test can run
-      // without a document.
+      // A credits link keeps Enter, and so do Daily and the consent buttons.
+      // Every other focus plays. The tag check avoids DOM globals so the
+      // shell test can run without a document.
       const target = event.target;
-      if (target !== null && typeof target === "object" && "tagName" in target && target.tagName === "A") return;
-      if (target !== null && typeof target === "object" && "id" in target && target.id === "title-daily") return;
+      if (target !== null && typeof target === "object" && keepsTitleEnter(target)) return;
       event.preventDefault();
       event.stopPropagation();
       beginPlay();
@@ -301,6 +300,12 @@ export function mountShell(
       }
     },
   };
+}
+
+function keepsTitleEnter(target: object): boolean {
+  if ("tagName" in target && target.tagName === "A") return true;
+  if (!("id" in target) || typeof target.id !== "string") return false;
+  return target.id === "title-daily" || target.id === "consent-allow" || target.id === "consent-deny";
 }
 
 function required<T extends Element>(selector: string): T {
