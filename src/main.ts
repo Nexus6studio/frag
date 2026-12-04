@@ -16,6 +16,7 @@ import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { ATRIUM_JUMP_PADS, ATRIUM_PADS, ATRIUM_RAMPS, ATRIUM_SPAWN, createAtriumHull, createAtriumMover, needsRespawn } from "./atrium.ts";
 import { installAnalytics } from "./analytics.ts";
+import { mountConsent } from "./consent-ui.ts";
 import { activeChallenge, applyShareMeta, harnessSeed, randomSeed } from "./challenge.ts";
 import { dailySession } from "./daily.ts";
 import { rollWavePlan } from "./seed.ts";
@@ -141,6 +142,7 @@ const session = dailySession(window.location.search, new Date(), bootSeed());
 const run = session.run;
 applyShareMeta(run.level);
 mountTitleMenu();
+mountConsent();
 const shell = mountShell(renderer.domElement, {
   onGesture() {
     audio.prime();
