@@ -34,6 +34,7 @@ import { challengeLine } from "../src/challenge.ts";
 import { assertPress } from "./smoke-press.mjs";
 import { dailyRoll, dailyTitle, utcDateKey } from "../src/daily.ts";
 import { YARD_DECK_Y } from "../src/yard.ts";
+import { assertPortalFrame } from "./smoke-portal.mjs";
 
 const root = path.resolve(import.meta.dirname, "..");
 const host = "127.0.0.1";
@@ -6444,6 +6445,19 @@ try {
         },
       },
       { name: "yard", run: () => assertYard(browser, errors) },
+      {
+        name: "portal-iframe",
+        run: () =>
+          assertPortalFrame(browser, errors, {
+            noteConsole,
+            readTitleDraw,
+            assertTitleDraw,
+            capturePage,
+            waitForPort,
+            root,
+            host,
+          }),
+      },
       { name: "challenge", run: () => assertChallenge(browser, errors) },
       { name: "consent-zones", run: () => assertConsentZones(browser, errors) },
       { name: "charge-glow", run: () => assertChargeGlow(browser, errors) },

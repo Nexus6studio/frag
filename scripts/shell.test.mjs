@@ -2,7 +2,19 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { recapEnterAction } from "../src/hud/model.ts";
 import { createPlayerState } from "../src/player/state.ts";
+import { lockRetryVisible } from "../src/portal.ts";
 import { isPauseResume, mountShell, unlockShouldPause } from "../src/shell.ts";
+
+test("the click-to-play retry is only the refused portal lock", () => {
+  const refused = { portal: true, phase: "playing", locked: false, refused: true, dead: false };
+  assert.equal(lockRetryVisible(refused), true);
+  assert.equal(lockRetryVisible({ ...refused, portal: false }), false);
+  assert.equal(lockRetryVisible({ ...refused, locked: true }), false);
+  assert.equal(lockRetryVisible({ ...refused, refused: false }), false);
+  assert.equal(lockRetryVisible({ ...refused, dead: true }), false);
+  assert.equal(lockRetryVisible({ ...refused, phase: "paused" }), false);
+  assert.equal(lockRetryVisible({ ...refused, phase: "title" }), false);
+});
 
 test("a pointer-lock release pauses play unless that request is still in flight", () => {
   assert.equal(unlockShouldPause({ phase: "playing", requestOpen: true }), false);

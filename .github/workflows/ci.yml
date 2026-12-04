@@ -46,3 +46,13 @@ jobs:
           name: smoke-captures
           path: smoke-artifacts/
           if-no-files-found: ignore
+
+      # The downloaded artifact is frag-portal-<sha>.zip with index.html at its root.
+      # This job does not deploy that zip, and it does not add actions: write.
+      - name: Upload portal zip
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: frag-portal-${{ github.event.pull_request.head.sha || github.sha }}
+          path: dist-portal/
+          if-no-files-found: ignore

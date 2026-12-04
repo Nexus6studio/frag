@@ -5,9 +5,13 @@
 // button continues. A click on the settings block stays in the card and does
 // not ask for the pointer. A death recap does not open the pause card.
 // Play does not wait on the lock: a rejected request leaves the sim running,
-// and a later canvas click asks for the lock again.
+// and a later canvas click asks for the lock again. A portal build also asks
+// for fullscreen on that click. If the lock is refused, Click to play asks
+// again. Staging and production do not show that button.
 // Resuming stays in the session and does not show the title again.
 // M is mute. It does not start play. This module does not touch localStorage.
+
+import { lockRetryVisible, portalBuild, requestPlayFullscreen } from "./portal.ts";
 
 type Phase = "title" | "playing" | "paused";
 
@@ -85,6 +89,8 @@ export function mountShell(
   let showFps = false;
   let restartHold = false;
   let lockRequest = 0;
+  let lockRefused = false;
+  const portal = portalBuild();
   let lastTime = 0;
   let sampleMs = 0;
   let sampleFrames = 0;
@@ -95,8 +101,24 @@ export function mountShell(
     root.dataset.phase = next;
     title.hidden = next !== "title";
     pauseOverlay.hidden = next !== "paused";
-    if (next === "title") playButton.focus();
-    else if (next === "paused") pauseOverlay.focus();
+    if (next === "title") {
+      // A cross-origin iframe rejects autofocus and logs it. The click still plays.
+      if (!portal) playButton.focus();
+    } else if (next === "paused") pauseOverlay.focus();
+    syncRetry();
+  }
+
+  function syncRetry(): void {
+    if (!portal) return;
+    const button = document.querySelector<HTMLButtonElement>("#portal-lock");
+    if (!button) return;
+    button.hidden = !lockRetryVisible({
+      portal,
+      phase,
+      locked: document.pointerLockElement === canvas,
+      refused: lockRefused,
+      dead: playerIsDead(),
+    });
   }
 
   function requestLock(): void {
@@ -109,11 +131,26 @@ export function mountShell(
         if (lockRequest === request) lockRequest = 0;
       }, 0);
     };
+    if (portal) requestPlayFullscreen();
     try {
       const pending = canvas.requestPointerLock();
-      if (pending && typeof pending.then === "function") void pending.then(settle, settle);
-      else settle();
+      if (pending && typeof pending.then === "function") {
+        void pending.then(
+          () => {
+            lockRefused = false;
+            syncRetry();
+            settle();
+          },
+          () => {
+            lockRefused = true;
+            syncRetry();
+            settle();
+          },
+        );
+      } else settle();
     } catch {
+      lockRefused = true;
+      syncRetry();
       settle();
     }
   }
@@ -219,9 +256,25 @@ export function mountShell(
 
   window.addEventListener("keydown", onKeyDown, true);
 
+  const retryButton = document.querySelector<HTMLButtonElement>("#portal-lock");
+  retryButton?.addEventListener("click", (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    if (phase !== "playing") return;
+    hooks?.onGesture?.();
+    requestLock();
+  });
+
+  document.addEventListener("pointerlockerror", () => {
+    lockRefused = true;
+    syncRetry();
+  });
+
   document.addEventListener("pointerlockchange", () => {
     const locked = document.pointerLockElement === canvas;
     if (locked) {
+      lockRefused = false;
+      syncRetry();
       // Play is entered by the click or key that asked for the lock. A lock
       // that arrives after Esc, or during the title, must not undo that.
       if (phase !== "playing") {
@@ -250,6 +303,7 @@ export function mountShell(
     } else if (held && phase === "playing") {
       requestLock();
     }
+    syncRetry();
   });
 
   setPhase("title");
@@ -298,6 +352,7 @@ export function mountShell(
           fps.textContent = `${fpsLabel}  pos ${pos}  ${angles}  sens ${pose.sensitivity.toFixed(2)}  ${pose.planarSpeed.toFixed(2)} m/s  ${stance}`;
         }
       }
+      if (portal) syncRetry();
     },
   };
 }

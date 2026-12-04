@@ -1,6 +1,8 @@
 node_modules/
 /smoke-artifacts/
 dist/
+/dist-portal/
+/frag-portal-*.zip
 .env*
 /test-results/
 /playwright-report/

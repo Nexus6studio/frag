@@ -68,7 +68,7 @@ const SHOTS: ReadonlyArray<readonly [string, string]> = [
   ["/press/yard-trench.webp", "In-engine view of a Coolant Yard trench"],
 ];
 
-export function pressPage(): string {
+export function pressPage(portal = false): string {
   const facts: ReadonlyArray<readonly [string, string]> = [
     ["Title", "FRAG"],
     ["Genre", "First-person shooter"],
@@ -84,10 +84,16 @@ export function pressPage(): string {
   const factRows = facts
     .map(([term, value]) => `<div><dt>${term}</dt><dd>${value}</dd></div>`)
     .join("");
+  const shotSrc = (src: string): string => {
+    if (!portal) return src;
+    const name = src.slice(src.lastIndexOf("/") + 1);
+    return src.startsWith("/og/") ? `../og/${name}` : `./${name}`;
+  };
   const shots = SHOTS.map(
     ([src, alt]) =>
-      `<figure><img src="${src}" width="1280" height="720" alt="${alt}"><figcaption>${alt}</figcaption></figure>`,
+      `<figure><img src="${shotSrc(src)}" width="1280" height="720" alt="${alt}"><figcaption>${alt}</figcaption></figure>`,
   ).join("");
+  const privacy = portal ? "This copy does not load analytics." : PRIVACY_ASKED;
   return `<!DOCTYPE html>
 <html lang="en">
   <head>
@@ -167,11 +173,11 @@ export function pressPage(): string {
       <h2>Fact sheet</h2>
       <dl class="facts">${factRows}</dl>
       <h2>Key art</h2>
-      <img src="/og/atrium.png" width="1200" height="630" alt="FRAG key art of the Atrium">
+      <img src="${shotSrc("/og/atrium.png")}" width="1200" height="630" alt="FRAG key art of the Atrium">
       <h2>Screenshots</h2>
       ${shots}
       <h2>Privacy</h2>
-      <p>${PRIVACY_ASKED}</p>
+      <p>${privacy}</p>
       <p>${PRIVACY_LOCAL}</p>
     </main>
   </body>
