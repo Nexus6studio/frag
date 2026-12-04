@@ -31,6 +31,7 @@ import { YARD_VIEWS } from "../src/yard.ts";
 import { yardWavePlan } from "../src/yard-waves.ts";
 import { GROUND_Y } from "../src/atrium.ts";
 import { challengeLine } from "../src/challenge.ts";
+import { assertPress } from "./smoke-press.mjs";
 import { dailyRoll, dailyTitle, utcDateKey } from "../src/daily.ts";
 import { YARD_DECK_Y } from "../src/yard.ts";
 
@@ -6224,6 +6225,7 @@ try {
     await runDevSmoke(browser, errors);
     await assertYard(browser, errors);
     await assertConsentProd(errors);
+    await assertPress(browser, origin, errors);
 
     if (errors.length > 0) {
       console.error(errors.join("\n"));

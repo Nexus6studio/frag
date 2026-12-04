@@ -3,13 +3,42 @@
     "rewrite": "/index.html",
     "exclude": [
       "/assets/*",
-      "/*.{css,js,map,json,txt,svg,png,ico,webp,woff,woff2}"
+      "/sitemap.xml",
+      "/robots.txt",
+      "/llms.txt",
+      "/press/*",
+      "/og/*",
+      "/*.{css,js,map,json,txt,xml,svg,png,ico,webp,woff,woff2}"
     ]
   },
+  "mimeTypes": {
+    ".xml": "application/xml",
+    ".txt": "text/plain"
+  },
+  "routes": [
+    {
+      "route": "/sitemap.xml",
+      "headers": {
+        "Content-Type": "application/xml; charset=utf-8"
+      }
+    },
+    {
+      "route": "/robots.txt",
+      "headers": {
+        "Content-Type": "text/plain; charset=utf-8"
+      }
+    },
+    {
+      "route": "/llms.txt",
+      "headers": {
+        "Content-Type": "text/plain; charset=utf-8"
+      }
+    }
+  ],
   "globalHeaders": {
     "X-Content-Type-Options": "nosniff",
     "X-Frame-Options": "DENY",
     "Referrer-Policy": "no-referrer",
-    "Content-Security-Policy": "default-src 'self'; script-src 'self' 'sha256-bai+fQDjuiNVNnAmljm7i3RdQc/z+D9Tn2w83cSdRgQ=' https://www.googletagmanager.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.google-analytics.com https://www.googletagmanager.com; font-src 'self'; connect-src 'self' https://*.google-analytics.com https://*.analytics.google.com https://www.googletagmanager.com; worker-src 'self' blob:; frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'none'; frame-ancestors 'none'"
+    "Content-Security-Policy": "default-src 'self'; script-src 'self' 'sha256-bai+fQDjuiNVNnAmljm7i3RdQc/z+D9Tn2w83cSdRgQ=' 'sha256-AvfJuvfyzwWWY2pd+pQ5bzT5r3ywMfxaOECBGT7cdKM=' https://www.googletagmanager.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.google-analytics.com https://www.googletagmanager.com; font-src 'self'; connect-src 'self' https://*.google-analytics.com https://*.analytics.google.com https://www.googletagmanager.com; worker-src 'self' blob:; frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'none'; frame-ancestors 'none'"
   }
 }
