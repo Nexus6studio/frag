@@ -864,16 +864,9 @@ async function assertContextLoss(page, errors) {
     canvas.getContext("webgl2")?.getExtension("WEBGL_lose_context")?.restoreContext();
   });
   try {
-    // Poll on a timer. The loss check replaced requestAnimationFrame, so an
-    // rAF poll would never run.
-    await page.waitForFunction(
-      () => {
-        const panel = document.querySelector("#context-lost");
-        return panel instanceof HTMLElement && panel.hidden;
-      },
-      undefined,
-      { timeout: 10_000, polling: 50 },
-    );
+    // The loss check replaced requestAnimationFrame, so this cannot be an rAF
+    // poll. Sim may be frozen; the stall budget still waits the restore out.
+    await waitForSimState(page, (live) => live.contextLostHidden === true, "context restore");
   } catch {
     const reloadVisible = await page.locator("#context-lost-reload").isVisible();
     if (!reloadVisible) errors.push("context restore did not recover or offer a reload");
@@ -2480,6 +2473,32 @@ async function waitForSimGoal(page, read, done, label) {
   }
 }
 
+function readSimState() {
+  const canvas = document.querySelector("canvas");
+  const raw = canvas instanceof HTMLCanvasElement ? canvas.fragSim?.sim : Number.NaN;
+  const pause = document.querySelector("#pause");
+  const death = document.querySelector("#death-recap");
+  const lost = document.querySelector("#context-lost");
+  const drones = canvas instanceof HTMLCanvasElement ? canvas.fragDrones : null;
+  return {
+    sim: typeof raw === "number" ? raw : Number.NaN,
+    phase: document.querySelector("#app-shell")?.getAttribute("data-phase") ?? "",
+    pauseHidden: pause instanceof HTMLElement ? pause.hidden : null,
+    locked: document.pointerLockElement != null,
+    hud: document.querySelector("#hud")?.getAttribute("data-mode") ?? "",
+    hp: document.querySelector("#hud-hp")?.textContent ?? "",
+    deathHidden: death instanceof HTMLElement ? death.hidden : true,
+    contextLostHidden: lost instanceof HTMLElement ? lost.hidden : true,
+    dronesTime: typeof drones?.time === "number" ? drones.time : Number.NaN,
+  };
+}
+
+// Phase, HUD, and boot checks keep the sim stall budget. A 3s wall clock
+// expires while a software-GL frame is still the current task.
+async function waitForSimState(page, done, label) {
+  return waitForSimGoal(page, () => page.evaluate(readSimState), done, label);
+}
+
 async function waitSimAdvance(page, seconds, label) {
   const start = await page.evaluate(() => {
     const canvas = document.querySelector("canvas");
@@ -2845,11 +2864,7 @@ async function runDevSmoke(browser, errors) {
 
     await playFromTitle(page);
     try {
-      await page.waitForFunction(
-        () => document.querySelector("#hud")?.getAttribute("data-mode") === "play",
-        undefined,
-        { timeout: 5_000, polling: 50 },
-      );
+      await waitForSimState(page, (live) => live.hud === "play", "dev hud");
     } catch (error) {
       const message = error instanceof Error ? error.message.split("\n")[0] : String(error);
       errors.push(`dev hud did not enter play: ${message}`);
@@ -3489,17 +3504,10 @@ async function assertSimHeld(page, errors, label) {
 async function assertSimAdvances(page, errors, label) {
   const before = await readPauseProbe(page);
   try {
-    await page.waitForFunction(
-      (start) => {
-        const canvas = document.querySelector("canvas");
-        if (!(canvas instanceof HTMLCanvasElement)) return false;
-        const drones = canvas.fragDrones;
-        const sim = canvas.fragSim;
-        if (!drones || !sim) return false;
-        return drones.time > start.time && sim.sim > start.sim;
-      },
-      { time: before.time, sim: before.sim },
-      { timeout: 8_000, polling: 50 },
+    await waitForSimState(
+      page,
+      (live) => live.dronesTime > before.time && live.sim > before.sim,
+      label,
     );
   } catch (error) {
     const message = error instanceof Error ? error.message.split("\n")[0] : String(error);
@@ -3620,29 +3628,15 @@ async function assertPauseResume(browser, errors) {
   noteConsole(page, errors, "pause resume");
   try {
     await page.goto(`${origin}/`, { waitUntil: "load", timeout: 20_000 });
-    // The canvas node is appended while the WebGL context is created, before
-    // play starts and before fragSim exists. This is page load, not sim
-    // progress, so the bound stays a wall stall guard.
-    await page.waitForSelector("canvas", { timeout: 30_000 });
+    await waitForBootedCanvas(page, "pause resume boot");
     await playFromTitle(page);
-    await page.waitForFunction(
-      () => document.querySelector("#app-shell")?.getAttribute("data-phase") === "playing",
-      undefined,
-      { timeout: 8_000, polling: 50 },
-    );
+    await waitForSimState(page, (live) => live.phase === "playing", "pause resume play");
 
     await page.keyboard.press("Escape");
-    await page.waitForFunction(
-      () => {
-        const pause = document.querySelector("#pause");
-        return (
-          pause instanceof HTMLElement &&
-          !pause.hidden &&
-          document.querySelector("#app-shell")?.getAttribute("data-phase") === "paused"
-        );
-      },
-      undefined,
-      { timeout: 3_000, polling: 50 },
+    await waitForSimState(
+      page,
+      (live) => live.pauseHidden === false && live.phase === "paused",
+      "pause resume escape",
     );
     assertPauseReadable(await readPauseProbe(page), errors, "escape");
     await assertSimHeld(page, errors, "escape");
@@ -3711,29 +3705,15 @@ async function assertPauseResume(browser, errors) {
     }
 
     await page.locator("#pause-resume").click();
-    await page.waitForFunction(
-      () => {
-        const pause = document.querySelector("#pause");
-        return (
-          pause instanceof HTMLElement &&
-          pause.hidden &&
-          document.querySelector("#app-shell")?.getAttribute("data-phase") === "playing"
-        );
-      },
-      undefined,
-      { timeout: 3_000, polling: 50 },
+    await waitForSimState(
+      page,
+      (live) => live.pauseHidden === true && live.phase === "playing",
+      "pause resume click",
     );
     await assertSimAdvances(page, errors, "click resume");
 
     await page.keyboard.press("Escape");
-    await page.waitForFunction(
-      () => {
-        const pause = document.querySelector("#pause");
-        return pause instanceof HTMLElement && !pause.hidden;
-      },
-      undefined,
-      { timeout: 3_000, polling: 50 },
-    );
+    await waitForSimState(page, (live) => live.pauseHidden === false, "pause resume escape again");
     assertPauseReadable(await readPauseProbe(page), errors, "escape before enter");
     await page.evaluate(() => {
       const canvas = document.querySelector("canvas");
@@ -3741,18 +3721,10 @@ async function assertPauseResume(browser, errors) {
       canvas.requestPointerLock = () => Promise.reject(new DOMException("cooldown", "SecurityError"));
     });
     await page.keyboard.press("Enter");
-    await page.waitForFunction(
-      () => {
-        const pause = document.querySelector("#pause");
-        return (
-          pause instanceof HTMLElement &&
-          pause.hidden &&
-          document.querySelector("#app-shell")?.getAttribute("data-phase") === "playing" &&
-          document.pointerLockElement == null
-        );
-      },
-      undefined,
-      { timeout: 3_000, polling: 50 },
+    await waitForSimState(
+      page,
+      (live) => live.pauseHidden === true && live.phase === "playing" && live.locked === false,
+      "pause resume enter",
     );
     const resumed = await readPauseProbe(page);
     if (resumed.locked) errors.push("enter resume took the pointer during the cooldown");
@@ -4139,11 +4111,7 @@ async function assertChargeGlow(browser, errors) {
     // A background tab drops the sim clock, so the charge never advances.
     await page.bringToFront();
     await playFromTitle(page);
-    await page.waitForFunction(
-      () => document.querySelector("#app-shell")?.getAttribute("data-phase") === "playing",
-      undefined,
-      { timeout: 5_000 },
-    );
+    await waitForSimState(page, (live) => live.phase === "playing", "charge play");
     await page.evaluate(
       () =>
         new Promise((resolve) => {
@@ -4370,22 +4338,13 @@ async function reviveForDrawCheckpoint(page, errors) {
     });
     if (!dead) return false;
     console.log("draw checkpoint: player is dead, so the frozen frame is not the steady scene; restarting");
-    await page.waitForFunction(
-      () => {
-        const death = document.querySelector("#death-recap");
-        return death instanceof HTMLElement && death.hidden === false;
-      },
-      undefined,
-      { timeout: 3_000, polling: 50 },
-    );
+    await waitForSimState(page, (live) => live.deathHidden === false, "draw checkpoint recap");
     await new Promise((resolve) => setTimeout(resolve, 1100));
     await page.locator("#death-recap .recap-hint").click({ force: true });
-    await page.waitForFunction(
-      () =>
-        document.querySelector("#hud-hp")?.textContent === "100" &&
-        document.querySelector("#hud")?.getAttribute("data-mode") === "play",
-      undefined,
-      { timeout: 5_000, polling: 50 },
+    await waitForSimState(
+      page,
+      (live) => live.hp === "100" && live.hud === "play",
+      "draw checkpoint restart",
     );
     return true;
   } catch (error) {
@@ -4680,11 +4639,7 @@ async function measureYardFight(browser, errors) {
       return;
     }
     await playFromTitle(page);
-    await page.waitForFunction(
-      () => document.querySelector("#app-shell")?.getAttribute("data-phase") === "playing",
-      undefined,
-      { timeout: 5_000 },
-    );
+    await waitForSimState(page, (live) => live.phase === "playing", "yard fight play");
     let peak = null;
     for (const wave of [3, 4]) {
       const roster = yardRoster(wave);
@@ -4765,14 +4720,10 @@ async function assertYard(browser, errors) {
       window.__fragKeepDrawingBuffer = true;
     });
     await page.goto(`${origin}/?level=yard`, { waitUntil: "load", timeout: 20_000 });
-    await page.waitForSelector("canvas", { timeout: 15_000 });
+    await waitForDrawnFrame(page, "yard boot");
     assertTitleDraw(await readTitleDraw(page), errors, "yard");
     await playFromTitle(page);
-    await page.waitForFunction(
-      () => document.querySelector("#app-shell")?.getAttribute("data-phase") === "playing",
-      undefined,
-      { timeout: 5_000 },
-    );
+    await waitForSimState(page, (live) => live.phase === "playing", "yard play");
     await assertDrones(page, errors, "yard wave 1");
     // Same 16:9 aspect as 1280x720, a quarter of the pixels. Draw calls follow
     // the camera, not the buffer size. The pose grabs below restore 720p.
@@ -5292,7 +5243,7 @@ async function assertTitleSettings(browser, errors) {
       window.__fragSeed = 0;
     });
     await page.goto(`${origin}/`, { waitUntil: "load", timeout: 20_000 });
-    await page.waitForSelector("#title-settings", { timeout: 15_000 });
+    await waitForDrawnFrame(page, "title settings boot");
     await page.locator("#title-settings").click();
     const opened = await page.locator("#title-settings-panel").evaluate((el) => el.hidden === false);
     if (!opened) errors.push("title settings panel did not open");
@@ -5414,7 +5365,7 @@ async function assertLevelMenu(browser, errors) {
   try {
     step = "load atrium";
     await page.goto(`${origin}/`, { waitUntil: "load", timeout: 20_000 });
-    await page.waitForSelector("#title-play", { timeout: 15_000 });
+    await waitForDrawnFrame(page, "level menu atrium");
     if ((await page.locator("#title-level-atrium").getAttribute("aria-pressed")) !== "true") {
       errors.push("atrium was not the default level");
     }
@@ -5443,11 +5394,10 @@ async function assertLevelMenu(browser, errors) {
     }
     step = "url param";
     await page.goto(`${origin}/?level=yard`, { waitUntil: "load", timeout: 20_000 });
-    await page.waitForFunction(
-      () => document.querySelector("#title-level-yard")?.getAttribute("aria-pressed") === "true",
-      undefined,
-      { timeout: 20_000 },
-    );
+    await waitForDrawnFrame(page, "level menu url");
+    if ((await page.locator("#title-level-yard").getAttribute("aria-pressed")) !== "true") {
+      throw new Error("url param did not select the yard");
+    }
     console.log("level menu atrium default, yard choice, url param wins");
   } catch (error) {
     const message = error instanceof Error ? error.message.split("\n").slice(0, 4).join(" | ") : String(error);
@@ -5472,7 +5422,7 @@ async function assertBestsOnReload(page, errors) {
     }
     const stored = JSON.parse(before);
     await page.reload({ waitUntil: "load", timeout: 30_000 });
-    await page.waitForSelector("#title-bests", { timeout: 20_000 });
+    await waitForDrawnFrame(page, "bests reload");
     await expectPhase(page, errors, "title", "reload after a run");
     await page.locator("#title-bests").click();
     const shown = await page.evaluate(() => ({
