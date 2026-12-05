@@ -11,6 +11,15 @@ import { llmsTxt, pressPage, robotsTxt, sitemapXml } from "../src/crawl.ts";
 const root = path.resolve(import.meta.dirname, "..");
 const EMAIL = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i;
 
+test("preview build sets the same noindex flag as staging", () => {
+  const preview = fs.readFileSync(path.join(root, ".github/workflows/deploy-preview.yml"), "utf8");
+  const staging = fs.readFileSync(path.join(root, ".github/workflows/deploy-staging.yml"), "utf8");
+  const buildStep = (yaml) => yaml.split("- name: Build\n")[1]?.split("\n      - name:")[0] ?? "";
+  assert.match(buildStep(staging), /VITE_FRAG_NOINDEX:\s*"1"/);
+  assert.match(buildStep(preview), /VITE_FRAG_NOINDEX:\s*"1"/);
+  assert.match(preview, /^permissions:\n {2}contents: read\n/m);
+});
+
 test("robots.txt allows production and blocks staging", () => {
   const prod = robotsTxt(false);
   assert.match(prod, /^User-agent: \*$/m);
