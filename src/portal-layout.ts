@@ -15,6 +15,21 @@ html[data-frag-portal] .setting-check[hidden] {
   display: none;
 }
 
+/* Settings makes the card taller than a 960x600 or 640x360 iframe. Cap the
+   card and scroll it. The closed title does not match this, so that screen
+   stays put. The wordmark stays at the top of the scrollport instead of
+   being centered out of the frame. */
+html[data-frag-portal] .title-screen:has(#title-settings-panel:not([hidden])) {
+  align-items: flex-start;
+}
+
+html[data-frag-portal] .title-card:has(#title-settings-panel:not([hidden])) {
+  min-height: 0;
+  max-height: 100%;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
 @media (max-height: 540px) {
   html[data-frag-portal] .title-screen {
     padding: 8px 16px;

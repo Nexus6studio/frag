@@ -56,6 +56,8 @@ test("the portal build uses relative assets and omits the GA4 tag", { timeout: 1
   assert.match(html, /data-frag-portal/);
   assert.match(html, /\.setting-check\[hidden\]\s*\{[^}]*display:\s*none/);
   assert.match(html, /max-height:\s*540px/);
+  assert.match(html, /#title-settings-panel:not\(\[hidden\]\)/);
+  assert.match(html, /overflow-y:\s*auto/);
   const analyticsLabels = [
     ...html.matchAll(/<label class="setting-check"([^>]*)>\s*<input data-setting="analytics"/g),
   ];

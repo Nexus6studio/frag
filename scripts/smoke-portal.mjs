@@ -255,6 +255,133 @@ async function readTitleChrome(frame) {
   });
 }
 
+async function readOpenSettings(frame) {
+  return frame.evaluate(() => {
+    const frameBox = (el) => {
+      const rect = el.getBoundingClientRect();
+      return {
+        left: rect.left,
+        top: rect.top,
+        right: rect.right,
+        bottom: rect.bottom,
+        width: rect.width,
+        height: rect.height,
+      };
+    };
+    const shown = (el) => {
+      if (!(el instanceof HTMLElement)) return false;
+      if (el.closest("[hidden]")) return false;
+      const style = getComputedStyle(el);
+      return style.display !== "none" && style.visibility !== "hidden";
+    };
+    const card = document.querySelector("#title-card");
+    if (card instanceof HTMLElement) card.scrollTop = 0;
+    const word = document.querySelector("#title-wordmark");
+    let wordHidden = true;
+    let wordClipped = false;
+    if (word instanceof HTMLElement) {
+      const style = getComputedStyle(word);
+      wordHidden = word.closest("[hidden]") !== null || style.display === "none" || style.visibility === "hidden";
+      if (!wordHidden) {
+        const rect = word.getBoundingClientRect();
+        wordClipped =
+          !(rect.width > 0) ||
+          !(rect.height > 0) ||
+          rect.left < -1 ||
+          rect.top < -1 ||
+          rect.right > window.innerWidth + 1 ||
+          rect.bottom > window.innerHeight + 1;
+        let node = word.parentElement;
+        while (node && !wordClipped) {
+          const style = getComputedStyle(node);
+          const clips = style.overflowY === "hidden" || style.overflowY === "clip" || style.overflowY === "auto" || style.overflowY === "scroll";
+          if (clips) {
+            const port = node.getBoundingClientRect();
+            if (
+              rect.top < port.top - 1 ||
+              rect.bottom > port.bottom + 1 ||
+              rect.left < port.left - 1 ||
+              rect.right > port.right + 1
+            ) {
+              wordClipped = true;
+            }
+          }
+          node = node.parentElement;
+        }
+      }
+    }
+    const controls = [];
+    for (const label of document.querySelectorAll("#title-settings-form label")) {
+      if (!(label instanceof HTMLElement) || !shown(label)) continue;
+      // Scroll the card, not the iframe. A control that cannot be brought
+      // fully into the card's visible box is clipped, not reachable.
+      label.scrollIntoView({ block: "nearest", inline: "nearest" });
+      const box = frameBox(label);
+      const port = card instanceof HTMLElement ? card.getBoundingClientRect() : null;
+      const inCard =
+        !!port &&
+        box.top >= port.top - 1 &&
+        box.bottom <= port.bottom + 1 &&
+        box.left >= port.left - 1 &&
+        box.right <= port.right + 1;
+      controls.push({
+        text: (label.innerText ?? "").replace(/\s+/g, " ").trim(),
+        px: Number.parseFloat(getComputedStyle(label).fontSize),
+        box,
+        inside: insideViewport(box) && inCard,
+      });
+    }
+    function insideViewport(box) {
+      return (
+        box.width > 0 &&
+        box.height > 0 &&
+        box.left >= -1 &&
+        box.top >= -1 &&
+        box.right <= window.innerWidth + 1 &&
+        box.bottom <= window.innerHeight + 1
+      );
+    }
+    const panel = document.querySelector("#title-settings-panel");
+    return {
+      width: window.innerWidth,
+      height: window.innerHeight,
+      open: panel instanceof HTMLElement && panel.hidden === false,
+      wordHidden,
+      wordClipped,
+      controls,
+    };
+  });
+}
+
+function assertSettingsFit(report, errors, label) {
+  if (!report?.open) {
+    errors.push(`${label}: settings panel did not open`);
+    return;
+  }
+  if (report.wordClipped) errors.push(`${label}: wordmark clipped`);
+  const wanted = ["Mouse sensitivity", "Field of view", "Mute", "Invert Y", "Speedometer"];
+  for (const name of wanted) {
+    const control = report.controls.find((row) => row.text.startsWith(name));
+    if (!control) {
+      errors.push(`${label}: ${name} missing`);
+      continue;
+    }
+    if (!(control.px >= 14)) errors.push(`${label}: ${name} is ${control.px}px`);
+    if (!control.inside) {
+      const box = control.box;
+      errors.push(
+        `${label}: ${name} clipped at ${box.left.toFixed(0)},${box.top.toFixed(0)} ${box.right.toFixed(0)},${box.bottom.toFixed(0)} in ${report.width}x${report.height}`,
+      );
+    }
+  }
+  if (report.controls.some((row) => row.text.startsWith("Analytics"))) {
+    errors.push(`${label}: analytics row is visible`);
+  }
+  console.log(
+    `portal settings ${label}: ${report.controls.length} controls, wordmark ${report.wordHidden ? "hidden" : report.wordClipped ? "clipped" : "inside"} at ${report.width}x${report.height}`,
+  );
+}
+
 function assertTitleFits(report, errors, label) {
   if (!report) {
     errors.push(`${label}: title chrome missing`);
@@ -531,6 +658,16 @@ export async function assertPortalFrame(browser, errors, helpers) {
       }
       assertTitleFits(chrome, errors, label);
       await capturePortal(page, frame, capturePage, `portal-title-${size.width}x${size.height}.png`);
+      await frame.locator("#title-settings").click();
+      await frame.evaluate(
+        () =>
+          new Promise((resolve) => {
+            requestAnimationFrame(() => requestAnimationFrame(() => resolve(undefined)));
+          }),
+      );
+      assertSettingsFit(await readOpenSettings(frame), errors, `${label} settings`);
+      await capturePortal(page, frame, capturePage, `portal-settings-${size.width}x${size.height}.png`);
+      await frame.evaluate(() => document.querySelector("#title-settings")?.click());
     }
 
     const beforeSettings = await frame.evaluate(() => localStorage.getItem("frag:consent:v1"));
