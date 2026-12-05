@@ -6286,6 +6286,15 @@ try {
     assertTitleDraw(await readTitleDraw(page), errors, "atrium");
     await capturePage(page, "title.png");
     await page.locator("#title-settings").click();
+    const analyticsToggle = page.locator("#title-settings-form [data-setting='analytics']");
+    if (!(await analyticsToggle.isVisible())) errors.push("normal build hid the analytics toggle");
+    const analyticsDisplay = await analyticsToggle.evaluate((el) => {
+      const label = el.closest("label");
+      return label instanceof HTMLElement ? getComputedStyle(label).display : "absent";
+    });
+    if (analyticsDisplay === "none" || analyticsDisplay === "absent") {
+      errors.push(`normal build analytics row display is ${analyticsDisplay}`);
+    }
     await capturePage(page, "title-settings.png");
     await page.locator("#title-settings").click();
 
@@ -6478,6 +6487,7 @@ try {
         assertTitleDraw,
         capturePage,
         waitForPort,
+        waitForSimGoal,
         root,
         host,
       }),

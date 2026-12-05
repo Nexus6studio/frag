@@ -53,6 +53,22 @@ test("the portal build uses relative assets and omits the GA4 tag", { timeout: 1
   const html = fs.readFileSync(path.join(dist, "index.html"), "utf8");
   assert.match(html, /(?:src|href)="\.\/assets\//);
   assert.equal(rootAttrs(html).length, 0, rootAttrs(html).join(", "));
+  assert.match(html, /data-frag-portal/);
+  assert.match(html, /\.setting-check\[hidden\]\s*\{[^}]*display:\s*none/);
+  assert.match(html, /max-height:\s*540px/);
+  const analyticsLabels = [
+    ...html.matchAll(/<label class="setting-check"([^>]*)>\s*<input data-setting="analytics"/g),
+  ];
+  assert.equal(analyticsLabels.length, 2);
+  for (const label of analyticsLabels) assert.match(label[1], /\bhidden\b/);
+
+  const source = fs.readFileSync(path.join(root, "index.html"), "utf8");
+  assert.equal(
+    [...source.matchAll(/<label class="setting-check">\s*<input data-setting="analytics"/g)].length,
+    2,
+  );
+  assert.doesNotMatch(source, /data-frag-portal/);
+  assert.doesNotMatch(source, /\.setting-check\[hidden\]/);
 
   const files = walk(dist);
   const hits = [];
