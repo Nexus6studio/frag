@@ -5,6 +5,7 @@ declare module "*.css";
 interface ImportMetaEnv {
   readonly DEV: boolean;
   readonly PROD: boolean;
+  readonly VITE_FRAG_PORTAL?: string;
 }
 
 interface ImportMeta {

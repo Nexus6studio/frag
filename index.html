@@ -364,6 +364,48 @@
         outline-offset: 3px;
       }
 
+      #portal-home {
+        display: block;
+        margin-top: 8px;
+        color: #b7bdc9;
+        font-size: 14px;
+        font-weight: 400;
+        letter-spacing: 0;
+        line-height: 1.3;
+        text-transform: none;
+      }
+
+      #portal-home:focus-visible {
+        outline: 2px solid #00e5ff;
+        outline-offset: 3px;
+      }
+
+      #portal-lock {
+        position: fixed;
+        inset: 0;
+        z-index: 4;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        margin: 0;
+        padding: 0;
+        border: 0;
+        background: rgba(10, 11, 16, 0.55);
+        color: #f5a623;
+        font: inherit;
+        font-size: 28px;
+        font-weight: 700;
+        letter-spacing: 0.04em;
+        line-height: 1.2;
+        text-transform: none;
+        cursor: pointer;
+        pointer-events: auto;
+      }
+
+      #portal-lock[hidden] {
+        display: none;
+      }
+
       #consent-strip {
         position: absolute;
         top: 8px;

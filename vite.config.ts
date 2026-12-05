@@ -21,15 +21,57 @@ function stagingNoindex(): boolean {
   return env?.VITE_FRAG_NOINDEX === "1";
 }
 
+function portalMode(): boolean {
+  const env = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env;
+  return env?.VITE_FRAG_PORTAL === "1";
+}
+
+function dropPortalHostingConfig(): Promise<void> {
+  // tsconfig sets `types` to [], so this file cannot import node:fs.
+  // new Function cannot see import.meta, so the path is passed in.
+  const file = new URL("./dist-portal/staticwebapp.config.json", import.meta.url).pathname;
+  const remove = new Function(
+    "file",
+    "return import('node:fs').then((fs) => fs.rmSync(file, { force: true }))",
+  ) as (file: string) => Promise<void>;
+  return remove(file);
+}
+
 // GITHUB_SHA on a pull-request workflow is the merge commit into the base,
 // not the branch head. Local builds use `git rev-parse --short HEAD`.
 export default defineConfig(async () => {
   const id = shortBuildId(githubSha(), await readGitShort());
+  const portal = portalMode();
+  const analyticsStub = new URL("./src/analytics-stub.ts", import.meta.url).pathname;
   return {
+    // A zip opened from a subpath, or from itch's iframe, has no host rewrite.
+    base: portal ? "./" : "/",
     define: {
       __FRAG_BUILD__: JSON.stringify(id),
     },
     plugins: [
+      {
+        name: "frag-portal-analytics",
+        enforce: "pre" as const,
+        resolveId(source: string, importer: string | undefined) {
+          if (!portal) return null;
+          if (importer && !importer.includes("/src/")) return null;
+          if (source.endsWith("/analytics-stub.ts")) return null;
+          if (source === "./analytics.ts" || source.endsWith("/analytics.ts")) return analyticsStub;
+          return null;
+        },
+      },
+      {
+        name: "frag-portal-html",
+        transformIndexHtml(html: string) {
+          if (!portal) return html;
+          // Autofocus in a cross-origin iframe is a console error.
+          return html.replace(
+            '<button id="title-play" type="button" data-title-focus autofocus>',
+            '<button id="title-play" type="button" data-title-focus>',
+          );
+        },
+      },
       {
         name: "frag-robots",
         transformIndexHtml(html: string) {
@@ -43,7 +85,15 @@ export default defineConfig(async () => {
           this.emitFile({ type: "asset", fileName: "robots.txt", source: robotsTxt(stagingNoindex()) });
           this.emitFile({ type: "asset", fileName: "sitemap.xml", source: sitemapXml() });
           this.emitFile({ type: "asset", fileName: "llms.txt", source: llmsTxt() });
-          this.emitFile({ type: "asset", fileName: "press/index.html", source: pressPage() });
+          this.emitFile({ type: "asset", fileName: "press/index.html", source: pressPage(portal) });
+        },
+      },
+      {
+        name: "frag-portal-hosting",
+        apply: "build" as const,
+        async closeBundle() {
+          // The SWA file is a host rewrite plus a frame-ancestors deny. A zip has neither.
+          if (portal) await dropPortalHostingConfig();
         },
       },
     ],
@@ -57,6 +107,8 @@ export default defineConfig(async () => {
     build: {
       // three.js is one chunk. The drone and pickup code put it just over 600 kB.
       chunkSizeWarningLimit: 640,
+      outDir: portal ? "dist-portal" : "dist",
+      emptyOutDir: true,
     },
   };
 });

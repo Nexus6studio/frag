@@ -17,6 +17,7 @@ import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js"
 import { ATRIUM_JUMP_PADS, ATRIUM_PADS, ATRIUM_RAMPS, ATRIUM_SPAWN, createAtriumHull, createAtriumMover, needsRespawn } from "./atrium.ts";
 import { installAnalytics } from "./analytics.ts";
 import { mountConsent } from "./consent-ui.ts";
+import { mountPortal, portalBuild } from "./portal.ts";
 import { activeChallenge, applyShareMeta, harnessSeed, randomSeed } from "./challenge.ts";
 import { dailySession } from "./daily.ts";
 import { rollWavePlan } from "./seed.ts";
@@ -100,7 +101,8 @@ function harnessFlag(name: "__fragKeepDrawingBuffer"): boolean {
   return host[name] === true;
 }
 
-installAnalytics();
+// The portal zip aliases the analytics module out and does not call it.
+if (!portalBuild()) installAnalytics();
 
 const renderer = new WebGLRenderer({
   antialias: true,
@@ -142,7 +144,8 @@ const session = dailySession(window.location.search, new Date(), bootSeed());
 const run = session.run;
 applyShareMeta(run.level);
 mountTitleMenu();
-mountConsent();
+if (portalBuild()) mountPortal();
+else mountConsent();
 const shell = mountShell(renderer.domElement, {
   onGesture() {
     audio.prime();

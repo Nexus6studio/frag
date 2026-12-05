@@ -34,6 +34,7 @@ import { challengeLine } from "../src/challenge.ts";
 import { assertPress } from "./smoke-press.mjs";
 import { dailyRoll, dailyTitle, utcDateKey } from "../src/daily.ts";
 import { YARD_DECK_Y } from "../src/yard.ts";
+import { assertPortalFrame } from "./smoke-portal.mjs";
 
 const root = path.resolve(import.meta.dirname, "..");
 const host = "127.0.0.1";
@@ -6467,7 +6468,20 @@ try {
       { name: "consent-prod", run: () => assertConsentProd(browser, errors) },
     ];
     await runPool(queue);
-    // After the pool, so a press page cannot background a live sim.
+    // After the pool, so a press page cannot background a live sim, and the
+    // portal iframe is the only WebGL page. A second context beside the yard
+    // case left CI without the host iframe.
+    await timeCase("portal-iframe", () =>
+      assertPortalFrame(browser, errors, {
+        noteConsole,
+        readTitleDraw,
+        assertTitleDraw,
+        capturePage,
+        waitForPort,
+        root,
+        host,
+      }),
+    );
     await assertPress(browser, origin, errors);
 
     if (errors.length > 0) {
