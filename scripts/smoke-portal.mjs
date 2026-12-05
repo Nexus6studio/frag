@@ -136,8 +136,271 @@ function gestureCount(list, name) {
   return (list ?? []).filter((item) => item === name).length;
 }
 
+// Short iframes. 960x600 already clears the full title card. 640x360 does not.
+const PORTAL_VIEWPORTS = [
+  { width: 960, height: 600 },
+  { width: 640, height: 360 },
+];
+
+function outsideBox(box, width, height) {
+  if (!box || !(box.width > 0) || !(box.height > 0)) return true;
+  return box.left < -1 || box.top < -1 || box.right > width + 1 || box.bottom > height + 1;
+}
+
+async function presentPortal(page, frame, size) {
+  // Play asks for fullscreen in the same click as the pointer lock. A granted
+  // fullscreen refuses later viewport changes, so leave it before sizing.
+  // The gesture assert still counts the request.
+  await frame
+    .evaluate(async () => {
+      if (!document.fullscreenElement || typeof document.exitFullscreen !== "function") return;
+      try {
+        await document.exitFullscreen();
+      } catch {
+        // The size check below reports the viewport that remains.
+      }
+    })
+    .catch(() => {});
+  await page.setViewportSize(size);
+  await page.evaluate(() => {
+    const note = document.querySelector("p");
+    if (note instanceof HTMLElement) note.hidden = true;
+    const iframe = document.querySelector("#game");
+    if (!(iframe instanceof HTMLElement)) return;
+    iframe.style.position = "fixed";
+    iframe.style.inset = "0";
+    iframe.style.width = "100%";
+    iframe.style.height = "100%";
+    iframe.style.border = "0";
+    iframe.style.flex = "none";
+  });
+  await frame.evaluate(
+    () =>
+      new Promise((resolve) => {
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve(undefined)));
+      }),
+  );
+}
+
+async function capturePortal(page, frame, capturePage, filename) {
+  // The host page is static. The game loop is in the iframe, and a moving
+  // canvas makes the capture wait out its deadline. Parking that loop is
+  // optional: a failed shot must not fail the smoke.
+  try {
+    await frame.evaluate(() => {
+      if (window.__fragFrameHold) return;
+      const native = window.requestAnimationFrame.bind(window);
+      const queued = [];
+      window.requestAnimationFrame = (callback) => {
+        queued.push(callback);
+        return queued.length;
+      };
+      window.__fragFrameHold = { native, queued };
+    });
+    await capturePage(page, filename);
+  } catch (error) {
+    const message = error instanceof Error ? error.message.split("\n")[0] : String(error);
+    console.log(`portal capture ${filename} skipped: ${message}`);
+  } finally {
+    await frame
+      .evaluate(() => {
+        const hold = window.__fragFrameHold;
+        if (!hold) return;
+        delete window.__fragFrameHold;
+        window.requestAnimationFrame = hold.native;
+        const queued = hold.queued.splice(0);
+        for (const callback of queued) hold.native(callback);
+      })
+      .catch(() => {});
+  }
+}
+
+async function readTitleChrome(frame) {
+  return frame.evaluate(() => {
+    const describe = (el) => {
+      if (!(el instanceof HTMLElement)) return null;
+      const style = getComputedStyle(el);
+      const rect = el.getBoundingClientRect();
+      return {
+        text: (el.innerText ?? "").replace(/\s+/g, " ").trim(),
+        px: Number.parseFloat(style.fontSize),
+        hidden: el.closest("[hidden]") !== null || style.display === "none",
+        left: rect.left,
+        top: rect.top,
+        right: rect.right,
+        bottom: rect.bottom,
+        width: rect.width,
+        height: rect.height,
+      };
+    };
+    const pick = (selector) => describe(document.querySelector(selector));
+    return {
+      width: window.innerWidth,
+      height: window.innerHeight,
+      wordmark: pick("#title-wordmark"),
+      warning: pick("#title-warning"),
+      about: pick("#title-about"),
+      daily: pick("#daily-line"),
+      play: pick("#title-play"),
+      dailyButton: pick("#title-daily"),
+      settings: pick("#title-settings"),
+      bests: pick("#title-bests"),
+      level: pick("#title-level"),
+      credits: pick(".title-credits"),
+      assets: pick(".title-credits a[href*='ASSETS.md']"),
+      license: pick(".title-credits a[href*='LICENSE']"),
+      home: pick("#portal-home"),
+      build: pick("#build-hash"),
+    };
+  });
+}
+
+function assertTitleFits(report, errors, label) {
+  if (!report) {
+    errors.push(`${label}: title chrome missing`);
+    return;
+  }
+  if (report.width == null || report.height == null) {
+    errors.push(`${label}: iframe size missing`);
+    return;
+  }
+  const parts = [
+    ["wordmark", report.wordmark],
+    ["warning", report.warning],
+    ["about", report.about],
+    ["daily", report.daily],
+    ["play", report.play],
+    ["daily button", report.dailyButton],
+    ["settings", report.settings],
+    ["bests", report.bests],
+    ["level", report.level],
+    ["credits", report.credits],
+    ["assets", report.assets],
+    ["license", report.license],
+    ["play full", report.home],
+    ["build", report.build],
+  ];
+  for (const [name, part] of parts) {
+    if (!part) {
+      errors.push(`${label}: ${name} missing`);
+      continue;
+    }
+    if (part.hidden) errors.push(`${label}: ${name} hidden`);
+    if (!(part.px >= 14)) errors.push(`${label}: ${name} is ${part.px}px`);
+    if (outsideBox(part, report.width, report.height)) {
+      errors.push(
+        `${label}: ${name} clipped at ${part.left.toFixed(0)},${part.top.toFixed(0)} ${part.right.toFixed(0)},${part.bottom.toFixed(0)} in ${report.width}x${report.height}`,
+      );
+    }
+  }
+  if (report.daily && !report.daily.text.startsWith("Daily")) {
+    errors.push(`${label}: daily line is ${JSON.stringify(report.daily.text)}`);
+  }
+  if (report.home && report.home.text !== "Play full at frag.n6s.ai") {
+    errors.push(`${label}: play full text is ${JSON.stringify(report.home.text)}`);
+  }
+  console.log(
+    `portal title ${label}: wordmark ${report.wordmark?.top.toFixed(0) ?? "?"},${report.wordmark?.bottom.toFixed(0) ?? "?"} play-full ${report.home?.top.toFixed(0) ?? "?"},${report.home?.bottom.toFixed(0) ?? "?"} at ${report.width}x${report.height}`,
+  );
+}
+
+async function readPlayHud(frame) {
+  return frame.evaluate(() => {
+    const measure = (el) => {
+      if (!(el instanceof HTMLElement)) return null;
+      const rect = el.getBoundingClientRect();
+      const style = getComputedStyle(el);
+      return {
+        text: (el.innerText ?? "").replace(/\s+/g, " ").trim(),
+        px: Number.parseFloat(style.fontSize),
+        display: style.display,
+        visibility: style.visibility,
+        left: rect.left,
+        top: rect.top,
+        right: rect.right,
+        bottom: rect.bottom,
+        width: rect.width,
+        height: rect.height,
+      };
+    };
+    const stat = (id) => {
+      const root = document.querySelector(id);
+      const label = root?.querySelector(".hud-label") ?? null;
+      const value = root?.querySelector(".hud-value") ?? null;
+      return {
+        box: measure(root),
+        labelPx: label instanceof HTMLElement ? Number.parseFloat(getComputedStyle(label).fontSize) : 0,
+        valuePx: value instanceof HTMLElement ? Number.parseFloat(getComputedStyle(value).fontSize) : 0,
+      };
+    };
+    const hp = stat("#hud-hp-stat");
+    const armor = stat("#hud-armor-stat");
+    const ammo = stat("#hud-ammo-stat");
+    const overlaps = (a, b) =>
+      !!a &&
+      !!b &&
+      a.width > 0 &&
+      b.width > 0 &&
+      a.left < b.right - 0.5 &&
+      b.left < a.right - 0.5 &&
+      a.top < b.bottom - 0.5 &&
+      b.top < a.bottom - 0.5;
+    return {
+      width: window.innerWidth,
+      height: window.innerHeight,
+      mode: document.querySelector("#hud")?.getAttribute("data-mode") ?? "",
+      hp,
+      armor,
+      ammo,
+      wave: measure(document.querySelector("#hud-wave")),
+      banner: measure(document.querySelector("#wave-banner")),
+      speed: measure(document.querySelector("#hud-speed")),
+      cross: measure(document.querySelector("#crosshair")),
+      overlap: overlaps(hp.box, armor.box) || overlaps(armor.box, ammo.box) || overlaps(hp.box, ammo.box),
+    };
+  });
+}
+
+function assertHudFits(report, errors, label) {
+  if (!report) {
+    errors.push(`${label}: hud missing`);
+    return;
+  }
+  if (report.mode !== "play") errors.push(`${label}: hud mode ${report.mode}`);
+  for (const [name, stat] of [
+    ["HP", report.hp],
+    ["ARMOR", report.armor],
+    ["AMMO", report.ammo],
+  ]) {
+    if (!stat?.box || outsideBox(stat.box, report.width, report.height)) {
+      errors.push(`${label}: ${name} clipped`);
+      continue;
+    }
+    if (!(stat.labelPx >= 14)) errors.push(`${label}: ${name} label is ${stat.labelPx}px`);
+    if (!(stat.valuePx >= 14)) errors.push(`${label}: ${name} value is ${stat.valuePx}px`);
+    if (!stat.box.text) errors.push(`${label}: ${name} blank`);
+  }
+  if (report.overlap) errors.push(`${label}: hud stats overlap`);
+  for (const [name, box, required] of [
+    ["wave", report.wave, false],
+    ["banner", report.banner, false],
+    ["speed", report.speed, true],
+    ["crosshair", report.cross, true],
+  ]) {
+    const shown = !!box && box.display !== "none" && box.visibility !== "hidden" && box.width > 0 && box.height > 0;
+    if (!shown) {
+      if (required) errors.push(`${label}: ${name} clipped`);
+      continue;
+    }
+    if (outsideBox(box, report.width, report.height)) errors.push(`${label}: ${name} clipped`);
+    else if (name !== "crosshair" && !(box.px >= 14)) errors.push(`${label}: ${name} is ${box.px}px`);
+  }
+  console.log(`portal hud ${label}: mode ${report.mode} at ${report.width}x${report.height}`);
+}
+
 export async function assertPortalFrame(browser, errors, helpers) {
-  const { noteConsole, readTitleDraw, assertTitleDraw, capturePage, waitForPort, root, host } = helpers;
+  const { noteConsole, readTitleDraw, assertTitleDraw, capturePage, waitForPort, waitForSimGoal, root, host } =
+    helpers;
   const gamePort = Number(process.env.FRAG_PORTAL_PORT ?? 4185);
   const hostPort = Number(process.env.FRAG_PORTAL_HOST_PORT ?? 4186);
   const gameOrigin = `http://${host}:${gamePort}`;
@@ -188,7 +451,10 @@ export async function assertPortalFrame(browser, errors, helpers) {
     });
     await waitForPort(10_000, hostPort, hostOrigin);
 
-    context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    context = await browser.newContext({
+      viewport: { width: 1280, height: 800 },
+      timezoneId: "Europe/Berlin",
+    });
     const page = await context.newPage();
     noteConsole(page, errors, "portal");
     page.on("request", (request) => {
@@ -253,6 +519,58 @@ export async function assertPortalFrame(browser, errors, helpers) {
       if (home.text !== "Play full at frag.n6s.ai") errors.push(`portal home text is ${home.text}`);
     }
     await capturePage(page, "portal-iframe-title.png");
+    const zone = await frame.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone);
+    if (zone !== "Europe/Berlin") errors.push(`portal zone is ${zone}`);
+
+    for (const size of PORTAL_VIEWPORTS) {
+      const label = `portal ${size.width}x${size.height}`;
+      await presentPortal(page, frame, size);
+      const chrome = await readTitleChrome(frame);
+      if (chrome.width !== size.width || chrome.height !== size.height) {
+        errors.push(`${label}: iframe is ${chrome.width}x${chrome.height}`);
+      }
+      assertTitleFits(chrome, errors, label);
+      await capturePortal(page, frame, capturePage, `portal-title-${size.width}x${size.height}.png`);
+    }
+
+    const beforeSettings = await frame.evaluate(() => localStorage.getItem("frag:consent:v1"));
+    if (beforeSettings != null) errors.push(`portal stored consent before settings (${beforeSettings})`);
+    await frame.locator("#title-settings").click();
+    const consent = await frame.evaluate(() => {
+      const strip = document.querySelector("#consent-strip");
+      const rows = [...document.querySelectorAll("[data-setting='analytics']")].map((input) => {
+        const label = input instanceof Element ? input.closest("label") : null;
+        if (!(label instanceof HTMLElement)) return { display: "absent", rects: 0 };
+        return {
+          display: getComputedStyle(label).display,
+          rects: label.getClientRects().length,
+        };
+      });
+      const box = document.querySelector("#title-settings-form [data-setting='analytics']");
+      if (box instanceof HTMLElement) box.focus();
+      return {
+        stored: localStorage.getItem("frag:consent:v1"),
+        stripHidden: strip instanceof HTMLElement ? strip.hidden === true : false,
+        stripDisplay: strip instanceof HTMLElement ? getComputedStyle(strip).display : "missing",
+        rows,
+        focused: box instanceof HTMLElement && document.activeElement === box,
+        open:
+          document.querySelector("#title-settings-panel") instanceof HTMLElement &&
+          document.querySelector("#title-settings-panel").hidden === false,
+      };
+    });
+    if (!consent.open) errors.push("portal settings panel did not open");
+    if (consent.stored != null) errors.push(`portal settings wrote frag:consent:v1 ${consent.stored}`);
+    if (!consent.stripHidden || consent.stripDisplay !== "none") {
+      errors.push(`portal consent strip hidden ${consent.stripHidden} display ${consent.stripDisplay}`);
+    }
+    if (consent.rows.length === 0) {
+      console.log("portal analytics row absent");
+    } else if (consent.rows.some((row) => row.display !== "none" || row.rects > 0)) {
+      errors.push(`portal analytics row ${JSON.stringify(consent.rows)}`);
+    }
+    if (consent.focused) errors.push("portal analytics toggle is focusable");
+    await frame.locator("#title-settings").click();
 
     await armGestures(frame);
     await frame.locator("#title-play").click();
@@ -281,6 +599,38 @@ export async function assertPortalFrame(browser, errors, helpers) {
     }));
     if (playing.phase !== "playing") errors.push(`portal lock retry left phase ${playing.phase}`);
     if (playing.hidden !== true) errors.push("portal retry stayed up after the lock");
+
+    await waitForSimGoal(
+      frame,
+      () =>
+        frame.evaluate(() => {
+          const canvas = document.querySelector("canvas");
+          const sim = canvas instanceof HTMLCanvasElement ? canvas.fragSim?.sim : Number.NaN;
+          return {
+            sim,
+            mode: document.querySelector("#hud")?.getAttribute("data-mode") ?? "",
+          };
+        }),
+      (live) => live.mode === "play",
+      "portal hud",
+    );
+    for (const size of PORTAL_VIEWPORTS) {
+      const label = `portal play ${size.width}x${size.height}`;
+      await presentPortal(page, frame, size);
+      await waitForSimGoal(
+        frame,
+        () =>
+          frame.evaluate(() => {
+            const canvas = document.querySelector("canvas");
+            const sim = canvas instanceof HTMLCanvasElement ? canvas.fragSim?.sim : Number.NaN;
+            return { sim, width: window.innerWidth, height: window.innerHeight };
+          }),
+        (live) => live.width === size.width && live.height === size.height,
+        label,
+      );
+      assertHudFits(await readPlayHud(frame), errors, label);
+      await capturePortal(page, frame, capturePage, `portal-play-${size.width}x${size.height}.png`);
+    }
   } catch (error) {
     const message = error instanceof Error ? error.message.split("\n")[0] : String(error);
     errors.push(`portal iframe failed: ${message}`);

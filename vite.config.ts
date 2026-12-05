@@ -1,6 +1,7 @@
 import { defineConfig } from "vite";
 import { shortBuildId } from "./src/build.ts";
 import { llmsTxt, pressPage, robotsTxt, sitemapXml } from "./src/crawl.ts";
+import { PORTAL_LAYOUT_CSS } from "./src/portal-layout.ts";
 
 // tsconfig sets `types` to [], so this file cannot import node:child_process.
 // The loader stays inside a string so the client bundle never sees it.
@@ -24,6 +25,25 @@ function stagingNoindex(): boolean {
 function portalMode(): boolean {
   const env = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env;
   return env?.VITE_FRAG_PORTAL === "1";
+}
+
+function portalDocument(html: string): string {
+  const marked = html.includes("data-frag-portal")
+    ? html
+    : html.replace('<html lang="en">', '<html lang="en" data-frag-portal>');
+  const hidden = marked.replace(
+    /<label class="setting-check">(\s*)<input data-setting="analytics"/g,
+    '<label class="setting-check" hidden>$1<input data-setting="analytics"',
+  );
+  const played = hidden.replace(
+    '<button id="title-play" type="button" data-title-focus autofocus>',
+    '<button id="title-play" type="button" data-title-focus>',
+  );
+  if (played.includes('id="portal-layout"')) return played;
+  return played.replace(
+    "</head>",
+    `    <style id="portal-layout">\n${PORTAL_LAYOUT_CSS}\n    </style>\n  </head>`,
+  );
 }
 
 function dropPortalHostingConfig(): Promise<void> {
@@ -65,11 +85,9 @@ export default defineConfig(async () => {
         name: "frag-portal-html",
         transformIndexHtml(html: string) {
           if (!portal) return html;
-          // Autofocus in a cross-origin iframe is a console error.
-          return html.replace(
-            '<button id="title-play" type="button" data-title-focus autofocus>',
-            '<button id="title-play" type="button" data-title-focus>',
-          );
+          // Autofocus in a cross-origin iframe is a console error. The layout
+          // sheet and the hidden Analytics rows stay in this document only.
+          return portalDocument(html);
         },
       },
       {
