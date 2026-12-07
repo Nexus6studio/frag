@@ -6,6 +6,7 @@ import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
+import { dailyTitle, nextDailyLine, previousUtcDay, utcDateKey } from "../src/daily.ts";
 import { packDir, unpackZip } from "./pack-portal.mjs";
 
 const MIME = {
@@ -617,6 +618,105 @@ async function assertPortalTouchWarningHidden(frame, errors, label) {
   else if (state.shown) errors.push(`${label}: touch warning showed on a desktop pointer`);
 }
 
+function portalDailySeed(day, streak) {
+  return JSON.stringify({
+    day,
+    best: { frags: 2, wave: 1, time: 5 },
+    currentStreak: streak,
+    longestStreak: streak,
+  });
+}
+
+async function reloadPortalDaily(page, raw) {
+  const current = await gameFrame(page);
+  const url = current.url();
+  await current.evaluate((stored) => {
+    localStorage.setItem("frag:daily:v1", stored);
+  }, raw);
+  await current.goto(url, { waitUntil: "domcontentloaded", timeout: 20_000 });
+  return gameFrame(page);
+}
+
+function portalHookReport() {
+  const next = document.querySelector("#daily-countdown");
+  const keep = document.querySelector("#daily-keep");
+  const title = document.querySelector("#daily-title");
+  return {
+    title: title?.textContent ?? "",
+    countdown: next?.textContent ?? "",
+    countdownHidden: next instanceof HTMLElement ? next.hidden : true,
+    keep: keep?.textContent ?? "",
+    keepHidden: keep instanceof HTMLElement ? keep.hidden : true,
+    now: Date.now(),
+    stored: localStorage.getItem("frag:daily:v1"),
+  };
+}
+
+async function assertPortalDailyLines(page, frame, errors, capturePage) {
+  const now = new Date();
+  const today = utcDateKey(now);
+  const played = portalDailySeed(today, 3);
+  try {
+    frame = await reloadPortalDaily(page, played);
+  } catch (error) {
+    const message = error instanceof Error ? error.message.split("\n")[0] : String(error);
+    errors.push(`portal daily reload failed: ${message}`);
+    return frame;
+  }
+  for (const size of PORTAL_VIEWPORTS) {
+    const label = `portal daily ${size.width}x${size.height}`;
+    await presentPortal(page, frame, size);
+    const live = await frame.evaluate(portalHookReport);
+    if (live.stored !== played) errors.push(`${label}: storage changed ${live.stored}`);
+    if (live.title !== dailyTitle(new Date(live.now), 3)) {
+      errors.push(`${label}: title is ${JSON.stringify(live.title)}`);
+    }
+    if (live.countdownHidden || live.countdown !== nextDailyLine(new Date(live.now))) {
+      const previous = nextDailyLine(new Date(live.now - 60_000));
+      if (live.countdownHidden || (live.countdown !== previous && live.countdown !== nextDailyLine(new Date(live.now + 60_000)))) {
+        errors.push(`${label}: countdown is ${JSON.stringify(live.countdown)}`);
+      }
+    }
+    if (live.keepHidden || live.keep !== "Come back tomorrow to keep your 3-day streak") {
+      errors.push(`${label}: keep line is ${JSON.stringify(live.keep)}`);
+    }
+    const chrome = await readTitleChrome(frame);
+    assertTitleFits(chrome, errors, label);
+    await capturePortal(page, frame, capturePage, `portal-daily-${size.width}x${size.height}.png`);
+  }
+
+  const due = portalDailySeed(previousUtcDay(today), 3);
+  try {
+    frame = await reloadPortalDaily(page, due);
+  } catch (error) {
+    const message = error instanceof Error ? error.message.split("\n")[0] : String(error);
+    errors.push(`portal risk reload failed: ${message}`);
+    return frame;
+  }
+  for (const size of PORTAL_VIEWPORTS) {
+    const label = `portal risk ${size.width}x${size.height}`;
+    await presentPortal(page, frame, size);
+    const live = await frame.evaluate(portalHookReport);
+    if (live.stored !== due) errors.push(`${label}: storage changed ${live.stored}`);
+    if (live.title !== "Streak 3 · play today to keep it") {
+      errors.push(`${label}: title is ${JSON.stringify(live.title)}`);
+    }
+    if (!live.countdownHidden || !live.keepHidden) {
+      errors.push(`${label}: showed a countdown ${JSON.stringify(live.countdown)} ${JSON.stringify(live.keep)}`);
+    }
+    const chrome = await readTitleChrome(frame);
+    if (!chrome?.wordmark || chrome.wordmark.hidden || outsideBox(chrome.wordmark, chrome.width, chrome.height)) {
+      errors.push(`${label}: wordmark clipped`);
+    }
+    if (!chrome?.daily || chrome.daily.hidden || outsideBox(chrome.daily, chrome.width, chrome.height)) {
+      errors.push(`${label}: daily line clipped`);
+    }
+    if (chrome?.daily && !(chrome.daily.px >= 14)) errors.push(`${label}: daily line is ${chrome.daily.px}px`);
+    await capturePortal(page, frame, capturePage, `portal-risk-${size.width}x${size.height}.png`);
+  }
+  return frame;
+}
+
 export async function assertPortalFrame(browser, errors, helpers) {
   const { noteConsole, readTitleDraw, assertTitleDraw, capturePage, waitForPort, waitForSimGoal, root, host } =
     helpers;
@@ -764,6 +864,8 @@ export async function assertPortalFrame(browser, errors, helpers) {
       await capturePortal(page, frame, capturePage, `portal-settings-${size.width}x${size.height}.png`);
       await frame.evaluate(() => document.querySelector("#title-settings")?.click());
     }
+
+    frame = await assertPortalDailyLines(page, frame, errors, capturePage);
 
     const beforeSettings = await frame.evaluate(() => localStorage.getItem("frag:consent:v1"));
     if (beforeSettings != null) errors.push(`portal stored consent before settings (${beforeSettings})`);

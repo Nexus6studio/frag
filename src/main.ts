@@ -19,7 +19,7 @@ import { installAnalytics } from "./analytics.ts";
 import { mountConsent } from "./consent-ui.ts";
 import { mountPortal, portalBuild } from "./portal.ts";
 import { activeChallenge, applyShareMeta, harnessSeed, randomSeed } from "./challenge.ts";
-import { dailySession } from "./daily.ts";
+import { dailySession, startDailyClock } from "./daily.ts";
 import { rollWavePlan } from "./seed.ts";
 import { waveSpawnCounts } from "./waves.ts";
 import { createYardNav } from "./yard-nav.ts";
@@ -145,7 +145,7 @@ let playerDead = (): boolean => false;
 const session = dailySession(window.location.search, new Date(), bootSeed());
 const run = session.run;
 applyShareMeta(run.level);
-mountTitleMenu();
+const titleMenu = mountTitleMenu();
 mountControlCards();
 if (portalBuild()) mountPortal();
 else mountConsent();
@@ -311,6 +311,20 @@ const hud = mountHud(player, {
   },
 });
 showMute = (muted) => hud.setMuted(muted);
+let dailyPaints = 0;
+startDailyClock((now) => {
+  dailyPaints += 1;
+  titleMenu.refreshDaily(now);
+  hud.refreshDaily(now);
+});
+if (import.meta.env.DEV) {
+  Object.defineProperty(window, "__fragDailyPaints", {
+    configurable: true,
+    get() {
+      return dailyPaints;
+    },
+  });
+}
 if (muteShown) hud.setMuted(true);
 const publishSettings = (next: {
   sensitivity: number;
