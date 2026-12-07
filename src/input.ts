@@ -47,7 +47,7 @@ export interface InputState {
   firePresses: number;
 }
 
-const KEY_ACTIONS: Readonly<Record<string, Action>> = {
+export const KEY_ACTIONS: Readonly<Record<string, Action>> = {
   KeyW: "forward",
   KeyA: "left",
   KeyS: "back",
@@ -63,6 +63,15 @@ const KEY_ACTIONS: Readonly<Record<string, Action>> = {
 
 export function actionForCode(code: string): Action | null {
   return KEY_ACTIONS[code] ?? null;
+}
+
+/** Left button fires. Right button charges the burst. Other buttons do neither. */
+export const MOUSE_BUTTONS = { fire: 0, alt: 2 } as const;
+
+export function mouseAction(button: number): "fire" | "alt" | null {
+  if (button === MOUSE_BUTTONS.fire) return "fire";
+  if (button === MOUSE_BUTTONS.alt) return "alt";
+  return null;
 }
 
 export function buttonState(): ButtonState {
@@ -237,13 +246,14 @@ export function createInput(
   }
 
   function onMouseDown(event: MouseEvent): void {
-    if (event.button === 2) {
+    const which = mouseAction(event.button);
+    if (which === "alt") {
       alt = true;
       event.preventDefault();
       sync();
       return;
     }
-    if (event.button !== 0) return;
+    if (which !== "fire") return;
     fire = true;
     // One mousedown is one press. Pause and the warning are not play, so the
     // resume click is not a shot. Without the lock, only a canvas click counts,
@@ -257,12 +267,13 @@ export function createInput(
   Object.assign(onMouseDown, { fragRole: "fire" });
 
   function onMouseUp(event: MouseEvent): void {
-    if (event.button === 2) {
+    const which = mouseAction(event.button);
+    if (which === "alt") {
       alt = false;
       sync();
       return;
     }
-    if (event.button !== 0) return;
+    if (which !== "fire") return;
     fire = false;
     sync();
     hooks?.onPointerUp?.();

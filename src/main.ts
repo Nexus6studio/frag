@@ -72,6 +72,7 @@ import { subscribePlayerHurt } from "./player/hurt.ts";
 import { createPlayerState, exposePlayerDebug } from "./player/state";
 import { mountShell } from "./shell";
 import { driftPose } from "./title-drift.ts";
+import { mountControlCards } from "./controls.ts";
 import { mountTitleMenu } from "./title-menu.ts";
 import { mountTouchWarning } from "./touch-warning.ts";
 import { exposeRunDebug } from "./wisp.ts";
@@ -145,6 +146,7 @@ const session = dailySession(window.location.search, new Date(), bootSeed());
 const run = session.run;
 applyShareMeta(run.level);
 mountTitleMenu();
+mountControlCards();
 if (portalBuild()) mountPortal();
 else mountConsent();
 // Listener first, so it runs before the shell. Shown after Play takes focus.

@@ -11,7 +11,10 @@
 // Resuming stays in the session and does not show the title again.
 // M is mute. It does not start play. This module does not touch localStorage.
 
+import { MUTE_CODE } from "./controls.ts";
 import { lockRetryVisible, portalBuild, requestPlayFullscreen } from "./portal.ts";
+
+export { MUTE_CODE };
 
 type Phase = "title" | "playing" | "paused";
 
@@ -190,7 +193,7 @@ export function mountShell(
   function onKeyDown(event: KeyboardEvent): void {
     if (event.repeat) return;
 
-    if (event.code === "KeyM") {
+    if (event.code === MUTE_CODE) {
       event.preventDefault();
       event.stopPropagation();
       hooks?.onMute?.();

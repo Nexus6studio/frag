@@ -6350,6 +6350,177 @@ async function assertDesktopPointer(browser, errors) {
   }
 }
 
+const CONTROL_LINES = [
+  "WASD move",
+  "Mouse look",
+  "Space jump",
+  "Left mouse fire",
+  "Right mouse charged burst",
+  "R reload",
+  "Esc pause",
+  "M mute",
+];
+
+function readControlFit(spec) {
+  const { rootSelector, listSelector, headingSelector, anchorSelector, muteSelector } = spec;
+  const root = document.querySelector(rootSelector);
+  if (root instanceof HTMLElement) root.scrollTop = 0;
+  const anchor = document.querySelector(anchorSelector);
+  const anchorRect = anchor instanceof HTMLElement ? anchor.getBoundingClientRect() : null;
+  const heading = document.querySelector(headingSelector);
+  const headingPx = heading instanceof HTMLElement ? Number.parseFloat(getComputedStyle(heading).fontSize) : 0;
+  const lines = [...document.querySelectorAll(`${listSelector} li`)].map((el) => {
+    if (el instanceof HTMLElement) el.scrollIntoView({ block: "nearest", inline: "nearest" });
+    const rect = el.getBoundingClientRect();
+    return {
+      text: (el.textContent ?? "").replace(/\s+/g, " ").trim(),
+      px: el instanceof HTMLElement ? Number.parseFloat(getComputedStyle(el).fontSize) : 0,
+      inside:
+        rect.width > 0 &&
+        rect.height > 0 &&
+        rect.left >= -1 &&
+        rect.top >= -1 &&
+        rect.right <= window.innerWidth + 1 &&
+        rect.bottom <= window.innerHeight + 1,
+    };
+  });
+  let muteInside = true;
+  let mutePx = 14;
+  if (muteSelector) {
+    muteInside = false;
+    const mute = [...document.querySelectorAll(muteSelector)].find((el) =>
+      (el.textContent ?? "").replace(/\s+/g, " ").trim().startsWith("Mute"),
+    );
+    if (mute instanceof HTMLElement) {
+      mute.scrollIntoView({ block: "nearest", inline: "nearest" });
+      const rect = mute.getBoundingClientRect();
+      mutePx = Number.parseFloat(getComputedStyle(mute).fontSize);
+      muteInside =
+        rect.width > 0 &&
+        rect.top >= -1 &&
+        rect.bottom <= window.innerHeight + 1 &&
+        rect.left >= -1 &&
+        rect.right <= window.innerWidth + 1;
+    }
+  }
+  return {
+    heading: (heading?.textContent ?? "").replace(/\s+/g, " ").trim(),
+    headingPx,
+    lines,
+    anchorInside:
+      !!anchorRect &&
+      anchorRect.width > 0 &&
+      anchorRect.height > 0 &&
+      anchorRect.top >= -1 &&
+      anchorRect.bottom <= window.innerHeight + 1,
+    muteInside,
+    mutePx,
+    warningHidden: document.querySelector("#touch-warning") instanceof HTMLElement
+      ? document.querySelector("#touch-warning").hidden === true
+      : false,
+  };
+}
+
+function assertControlFit(fit, errors, label, mute) {
+  if (!fit) {
+    errors.push(`${label}: controls missing`);
+    return;
+  }
+  if (fit.heading !== "Controls") errors.push(`${label}: heading is ${JSON.stringify(fit.heading)}`);
+  if (!(fit.headingPx >= 14)) errors.push(`${label}: heading is ${fit.headingPx}px`);
+  if (!fit.anchorInside) errors.push(`${label}: heading anchor clipped at scroll 0`);
+  const shown = (fit.lines ?? []).map((row) => row.text);
+  if (shown.join("\n") !== CONTROL_LINES.join("\n")) {
+    errors.push(`${label}: lines are ${JSON.stringify(shown)}`);
+  }
+  for (const row of fit.lines ?? []) {
+    if (!(row.px >= 14)) errors.push(`${label}: ${JSON.stringify(row.text)} is ${row.px}px`);
+    if (!row.inside) errors.push(`${label}: ${JSON.stringify(row.text)} clipped`);
+  }
+  if (mute) {
+    if (!fit.muteInside) errors.push(`${label}: Mute is clipped`);
+    if (!(fit.mutePx >= 14)) errors.push(`${label}: Mute is ${fit.mutePx}px`);
+  }
+  if (fit.warningHidden !== true) errors.push(`${label}: touch warning covered the controls`);
+}
+
+async function assertControlCards(browser, errors) {
+  const sizes = [
+    { width: 1280, height: 720 },
+    { width: 960, height: 600 },
+    { width: 640, height: 360 },
+    { width: 390, height: 844 },
+  ];
+  let context = null;
+  let page = null;
+  try {
+    context = await browser.newContext({ viewport: sizes[0] });
+    page = await context.newPage();
+    noteConsole(page, errors, "controls");
+    page.on("request", (request) => {
+      const url = request.url();
+      if (url.startsWith(`${origin}/`) || url === origin || url.startsWith("data:")) return;
+      errors.push(`controls unexpected network request: ${url}`);
+    });
+    for (const size of sizes) {
+      const label = `controls ${size.width}x${size.height}`;
+      await page.setViewportSize(size);
+      await page.goto(`${origin}/`, { waitUntil: "load", timeout: 20_000 });
+      await waitForDrawnFrame(page, label);
+      assertControlFit(
+        await page.evaluate(readControlFit, {
+          rootSelector: "#title-card",
+          listSelector: "#title-controls",
+          headingSelector: "#title-controls-heading",
+          anchorSelector: "#title-wordmark",
+          muteSelector: "",
+        }),
+        errors,
+        label,
+        false,
+      );
+      await capturePage(page, `controls-title-${size.width}x${size.height}.png`);
+      await page.locator("#title-settings").click();
+      assertControlFit(
+        await page.evaluate(readControlFit, {
+          rootSelector: "#title-card",
+          listSelector: "#title-controls",
+          headingSelector: "#title-controls-heading",
+          anchorSelector: "#title-wordmark",
+          muteSelector: "#title-settings-form label",
+        }),
+        errors,
+        `${label} settings`,
+        true,
+      );
+      await capturePage(page, `controls-settings-${size.width}x${size.height}.png`);
+      await page.locator("#title-settings").click();
+      await playFromTitle(page);
+      await waitUntilPlaying(page, `${label} play`);
+      await page.keyboard.press("Escape");
+      await waitForSimState(page, (live) => live.phase === "paused", `${label} pause`);
+      assertControlFit(
+        await page.evaluate(readControlFit, {
+          rootSelector: "#pause .panel",
+          listSelector: "#pause-controls",
+          headingSelector: "#pause-controls-heading",
+          anchorSelector: "#pause-title",
+          muteSelector: "#pause-settings label",
+        }),
+        errors,
+        `${label} pause`,
+        true,
+      );
+      await capturePage(page, `controls-pause-${size.width}x${size.height}.png`);
+    }
+  } catch (error) {
+    const message = error instanceof Error ? error.message.split("\n")[0] : String(error);
+    errors.push(`controls card failed: ${message}`);
+  } finally {
+    await closeSmokeSurface(page, context);
+  }
+}
+
 async function assertTouchWarning(browser, errors) {
   await assertDesktopPointer(browser, errors);
   let context = null;
@@ -6734,6 +6905,7 @@ try {
     // beside another WebGL page stalled screenshots and the level-menu load.
     // Its context is closed before the portal iframe is the only WebGL page.
     await timeCase("touch-warning", () => assertTouchWarning(browser, errors));
+    await timeCase("controls-card", () => assertControlCards(browser, errors));
     // A press page cannot background a live sim. A second context beside the yard
     // case left CI without the host iframe.
     await timeCase("portal-iframe", () =>
