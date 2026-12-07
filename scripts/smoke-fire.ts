@@ -122,6 +122,23 @@ export function lookAttemptExpired(attempt: {
   return attempt.sim - attempt.dispatchedSim > lookLeaveBudgetSeconds();
 }
 
+/**
+ * Whether the walk may stop waiting and judge frag:scores:v1.
+ * The book writes in the same turn hp hits 0, and only when the run has a
+ * frag. A zero-frag recap is that refusal: more sim time will not create the key.
+ * A counted death keeps waiting until the key is present.
+ */
+export function deathScoreSettled(input: {
+  dead: boolean;
+  diedBeforeWalk: boolean;
+  stored: boolean;
+  unrecorded: boolean;
+}): boolean {
+  if (!input.dead && !input.diedBeforeWalk) return true;
+  if (input.stored) return true;
+  return input.dead && input.unrecorded;
+}
+
 /** Retry a challenge load once, and only when page.goto itself timed out. */
 export function retryChallengeNavigation(attempt: number, error: unknown): boolean {
   if (attempt !== 0 || !error || typeof error !== "object") return false;

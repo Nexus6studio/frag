@@ -26,6 +26,7 @@ import {
   lookLeaveBudgetSeconds,
   lookLockBudgetSeconds,
   quieterDraw,
+  deathScoreSettled,
   retryChallengeNavigation,
   releaseHeldFire,
   reloadBudgetSeconds,
@@ -508,6 +509,13 @@ test("lock time does not spend the look sample budget, and one retry is only a n
     }),
     true,
   );
+  assert.equal(deathScoreSettled({ dead: false, diedBeforeWalk: false, stored: false, unrecorded: false }), true);
+  assert.equal(deathScoreSettled({ dead: true, diedBeforeWalk: false, stored: true, unrecorded: false }), true);
+  assert.equal(deathScoreSettled({ dead: true, diedBeforeWalk: false, stored: false, unrecorded: true }), true);
+  assert.equal(deathScoreSettled({ dead: true, diedBeforeWalk: true, stored: false, unrecorded: false }), false);
+  assert.equal(deathScoreSettled({ dead: false, diedBeforeWalk: true, stored: false, unrecorded: false }), false);
+  assert.equal(deathScoreSettled({ dead: false, diedBeforeWalk: true, stored: true, unrecorded: false }), true);
+
   const navigationTimeout = {
     name: "TimeoutError",
     message: 'page.goto: Timeout 60000ms exceeded.\nCall log:\n  - navigating to "http://127.0.0.1:4173/", waiting until "domcontentloaded"',

@@ -22,6 +22,7 @@ import {
   judgeReload,
   judgeWave3Bolts,
   lookAttemptExpired,
+  deathScoreSettled,
   quieterDraw,
   retryChallengeNavigation,
   settleSimVerdict,
@@ -2358,16 +2359,38 @@ async function assertShellFlow(page, errors) {
     }
   }
 
-  const stored = await page.evaluate(() => ({
-    keys: Object.keys(localStorage),
-    dead: document.querySelector("#hud")?.getAttribute("data-mode") === "dead",
-  }));
-  // A walk that had to restart already died once. The score key stays after
-  // the respawn. Any other key is still a write the shell must not make.
-  const deathRecorded = stored.dead || diedBeforeWalk;
-  const unexpected = stored.keys.filter((key) => !(deathRecorded && key === "frag:scores:v1"));
+  // The book writes frag:scores:v1 in the same turn hp hits 0, and only when
+  // that run has a frag. A zero-frag recap is the refusal. Wait while sim
+  // time moves so a counted death is not judged before the key lands.
+  let stored = null;
+  try {
+    stored = await waitForSimGoal(
+      page,
+      () => page.evaluate(readDeathScore),
+      (live) =>
+        deathScoreSettled({
+          dead: live.dead === true,
+          diedBeforeWalk,
+          stored: live.stored != null,
+          unrecorded: live.unrecorded === true,
+        }),
+      "death scores",
+    );
+  } catch (error) {
+    const message = error instanceof Error ? error.message.split("\n")[0] : String(error);
+    console.log(`death scores wait ended: ${message}`);
+    stored = await page.evaluate(readDeathScore).catch(() => null);
+  }
+  const keys = stored?.keys ?? [];
+  const deadNow = stored?.dead === true;
+  const unrecorded = stored?.unrecorded === true;
+  // A walk that had to restart already died once. A counted death's key stays
+  // after the respawn. A zero-frag death never writes. Any other key is still
+  // a write the shell must not make.
+  const deathRecorded = deadNow || diedBeforeWalk;
+  const unexpected = keys.filter((key) => !(deathRecorded && key === "frag:scores:v1"));
   if (unexpected.length > 0) errors.push(`localStorage was written: ${unexpected.join(", ")}`);
-  if (deathRecorded && !stored.keys.includes("frag:scores:v1")) {
+  if (deathRecorded && !unrecorded && !keys.includes("frag:scores:v1")) {
     errors.push("death did not store local scores");
   }
 
@@ -2472,6 +2495,25 @@ async function waitForSimGoal(page, read, done, label) {
     }
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
+}
+
+function readDeathScore() {
+  const canvas = document.querySelector("canvas");
+  const raw = canvas instanceof HTMLCanvasElement ? canvas.fragSim?.sim : Number.NaN;
+  const note = document.querySelector("#recap-unrecorded");
+  const dead = document.querySelector("#hud")?.getAttribute("data-mode") === "dead";
+  const unrecorded =
+    dead === true &&
+    note instanceof HTMLElement &&
+    note.hidden !== true &&
+    (note.textContent ?? "").includes("No frags");
+  return {
+    sim: typeof raw === "number" ? raw : Number.NaN,
+    keys: Object.keys(localStorage),
+    dead: dead === true,
+    unrecorded,
+    stored: localStorage.getItem("frag:scores:v1"),
+  };
 }
 
 function readSimState() {
