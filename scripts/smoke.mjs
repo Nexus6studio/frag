@@ -6181,6 +6181,207 @@ async function assertChallengeRecap(browser, errors, spec) {
   }
 }
 
+function readTouchWarning() {
+  const dialog = document.querySelector("#touch-warning");
+  const heading = document.querySelector("#touch-warning-title");
+  const body = document.querySelector("#touch-warning-copy");
+  const button = document.querySelector("#touch-warning-dismiss");
+  const px = (el) => (el instanceof HTMLElement ? Number.parseFloat(getComputedStyle(el).fontSize) : 0);
+  const style = dialog instanceof HTMLElement ? getComputedStyle(dialog) : null;
+  const shown =
+    dialog instanceof HTMLElement &&
+    dialog.hidden !== true &&
+    style.display !== "none" &&
+    style.visibility !== "hidden";
+  return {
+    present: dialog instanceof HTMLElement,
+    shown,
+    role: dialog?.getAttribute("role") ?? "",
+    heading: (heading?.textContent ?? "").trim(),
+    body: (body?.textContent ?? "").trim(),
+    button: (button?.textContent ?? "").trim(),
+    headingPx: px(heading),
+    bodyPx: px(body),
+    buttonPx: px(button),
+    focused: document.activeElement instanceof Element ? document.activeElement.id : "",
+  };
+}
+
+function assertTouchWarningShown(state, errors, label) {
+  if (!state?.present || !state.shown) errors.push(`${label}: touch warning hidden`);
+  if (state?.role !== "alertdialog") errors.push(`${label}: role is ${JSON.stringify(state?.role)}`);
+  if (state?.heading !== "Keyboard and mouse") errors.push(`${label}: heading is ${JSON.stringify(state?.heading)}`);
+  if (state?.body !== "FRAG needs a keyboard and mouse. Touch alone can't play.") {
+    errors.push(`${label}: body is ${JSON.stringify(state?.body)}`);
+  }
+  if (state?.button !== "Play anyway") errors.push(`${label}: button is ${JSON.stringify(state?.button)}`);
+  for (const [name, size] of [
+    ["heading", state?.headingPx],
+    ["body", state?.bodyPx],
+    ["button", state?.buttonPx],
+  ]) {
+    if (!(size >= 14)) errors.push(`${label}: ${name} is ${size}px`);
+  }
+  if (state?.focused !== "touch-warning-dismiss") {
+    errors.push(`${label}: focus is ${state?.focused || "nothing"}`);
+  }
+}
+
+function assertTouchWarningHidden(state, errors, label) {
+  if (!state?.present) errors.push(`${label}: touch warning is missing`);
+  else if (state.shown) errors.push(`${label}: touch warning showed on a desktop pointer`);
+}
+
+function readStorageKeys() {
+  return {
+    local: Object.keys(localStorage).sort(),
+    session: Object.keys(sessionStorage).sort(),
+    consent: localStorage.getItem("frag:consent:v1"),
+    settings: localStorage.getItem("frag:settings:v1"),
+  };
+}
+
+function assertStorageUntouched(before, after, errors, label) {
+  if (after.consent != null) errors.push(`${label}: wrote frag:consent:v1 ${after.consent}`);
+  if (after.settings != null) errors.push(`${label}: wrote frag:settings:v1 ${after.settings}`);
+  const local = after.local.filter((key) => !before.local.includes(key));
+  const session = after.session.filter((key) => !before.session.includes(key));
+  if (local.length > 0 || session.length > 0) {
+    errors.push(`${label}: new storage keys ${local.concat(session).join(", ")}`);
+  }
+}
+
+function elementHit(selector) {
+  const el = document.querySelector(selector);
+  if (!(el instanceof HTMLElement)) return "missing";
+  const rect = el.getBoundingClientRect();
+  const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+  if (hit === el || (hit instanceof Node && el.contains(hit))) return selector;
+  return hit instanceof Element ? hit.id || hit.tagName : "none";
+}
+
+function consentBehindWarning() {
+  const strip = document.querySelector("#consent-strip");
+  const dialog = document.querySelector("#touch-warning");
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  if (!(strip instanceof HTMLElement) || !(dialog instanceof HTMLElement)) {
+    return { zone, stripHidden: true, covered: false, hit: "missing" };
+  }
+  const rect = strip.getBoundingClientRect();
+  const hit = document.elementFromPoint(Math.min(rect.right - 8, rect.left + 24), rect.top + rect.height / 2);
+  return {
+    zone,
+    stripHidden: strip.hidden === true,
+    covered: hit === dialog || dialog.contains(hit),
+    hit: hit instanceof Element ? hit.id || hit.tagName : "none",
+  };
+}
+
+async function armCoarseOnly(page) {
+  await page.addInitScript(() => {
+    const forced = {
+      "(pointer: coarse)": true,
+      "(any-pointer: fine)": false,
+      "(any-hover: hover)": false,
+    };
+    const native = window.matchMedia.bind(window);
+    const list = (query, matches) => ({
+      matches,
+      media: query,
+      onchange: null,
+      addListener() {},
+      removeListener() {},
+      addEventListener() {},
+      removeEventListener() {},
+      dispatchEvent() {
+        return false;
+      },
+    });
+    window.matchMedia = (query) => {
+      if (Object.prototype.hasOwnProperty.call(forced, query)) return list(query, forced[query]);
+      return native(query);
+    };
+  });
+}
+
+async function assertTouchWarning(browser, errors) {
+  let context = null;
+  try {
+    context = await browser.newContext({
+      viewport: { width: 1280, height: 720 },
+      timezoneId: "Europe/Berlin",
+    });
+    const page = await context.newPage();
+    noteConsole(page, errors, "touch-warning");
+    page.on("request", (request) => {
+      const url = request.url();
+      if (url.startsWith(`${origin}/`) || url === origin || url.startsWith("data:")) return;
+      errors.push(`touch-warning unexpected network request: ${url}`);
+    });
+    await armCoarseOnly(page);
+    await page.goto(`${origin}/`, { waitUntil: "load", timeout: 20_000 });
+    await waitForDrawnFrame(page, "touch-warning");
+    assertTouchWarningShown(await page.evaluate(readTouchWarning), errors, "touch-warning");
+    const stacked = await page.evaluate(consentBehindWarning);
+    if (stacked.zone !== "Europe/Berlin") errors.push(`touch-warning zone is ${stacked.zone}`);
+    if (stacked.stripHidden) errors.push("touch-warning: Berlin consent strip was hidden");
+    if (!stacked.covered) errors.push(`touch-warning: consent strip was not behind the warning (${stacked.hit})`);
+    await capturePage(page, "touch-warning.png");
+    const before = await page.evaluate(readStorageKeys);
+    if (before.local.length > 0 || before.session.length > 0) {
+      errors.push(`touch-warning stored on load: ${before.local.concat(before.session).join(", ")}`);
+    }
+    assertStorageUntouched(before, before, errors, "touch-warning load");
+    await page.keyboard.press("Escape");
+    const closed = await page.evaluate(readTouchWarning);
+    if (closed.shown) errors.push("touch-warning stayed up after Esc");
+    const restored = await page.evaluate(() => (document.activeElement instanceof Element ? document.activeElement.id : ""));
+    if (restored !== "title-play") errors.push(`touch-warning restored focus to ${restored || "nothing"}`);
+    assertConsentFits(await readConsentLayout(page), errors, "touch-warning consent");
+    const playHit = await page.evaluate(elementHit, "#title-play");
+    if (playHit !== "#title-play") errors.push(`touch-warning Play hit ${playHit}`);
+    const dailyHit = await page.evaluate(elementHit, "#title-daily");
+    if (dailyHit !== "#title-daily") errors.push(`touch-warning Daily hit ${dailyHit}`);
+    await playFromTitle(page);
+    await waitUntilPlaying(page, "touch-warning play");
+    try {
+      await page.waitForFunction(() => document.pointerLockElement != null, undefined, {
+        timeout: 2_000,
+        polling: 50,
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message.split("\n")[0] : String(error);
+      errors.push(`touch-warning play did not lock the pointer: ${message}`);
+    }
+    const playing = await page.evaluate(() => ({
+      phase: document.querySelector("#app-shell")?.getAttribute("data-phase") ?? "",
+      titleHidden:
+        document.querySelector("#title") instanceof HTMLElement ? document.querySelector("#title").hidden : null,
+    }));
+    if (playing.phase !== "playing") errors.push(`touch-warning play left phase ${playing.phase}`);
+    if (playing.titleHidden !== true) errors.push("touch-warning title stayed up after play");
+    assertStorageUntouched(before, await page.evaluate(readStorageKeys), errors, "touch-warning play");
+    await page.reload({ waitUntil: "load", timeout: 15_000 });
+    await waitForDrawnFrame(page, "touch-warning reload");
+    assertTouchWarningShown(await page.evaluate(readTouchWarning), errors, "touch-warning reload");
+    assertStorageUntouched(before, await page.evaluate(readStorageKeys), errors, "touch-warning reload");
+    await page.keyboard.press("Escape");
+    await page.locator("#title-daily").click();
+    await page.waitForURL(/[?&]daily=/, { timeout: 15_000 });
+    await waitForDrawnFrame(page, "touch-warning daily");
+    const afterDaily = await page.evaluate(readTouchWarning);
+    if (!afterDaily.shown) errors.push("touch-warning hid after Daily");
+    const dailyPhase = await page.evaluate(() => document.querySelector("#app-shell")?.getAttribute("data-phase") ?? "");
+    if (dailyPhase !== "title") errors.push(`touch-warning Daily left phase ${dailyPhase}`);
+    assertStorageUntouched(before, await page.evaluate(readStorageKeys), errors, "touch-warning daily");
+  } catch (error) {
+    const message = error instanceof Error ? error.message.split("\n")[0] : String(error);
+    errors.push(`touch-warning failed: ${message}`);
+  } finally {
+    await context?.close();
+  }
+}
+
 try {
   const smokeStarted = Date.now();
   await waitForPort(20_000);
@@ -6285,6 +6486,23 @@ try {
     }
     assertTitleDraw(await readTitleDraw(page), errors, "atrium");
     await capturePage(page, "title.png");
+    assertTouchWarningHidden(await page.evaluate(readTouchWarning), errors, "desktop 1280x720");
+    await capturePage(page, "touch-warning-desktop.png");
+    await page.setViewportSize({ width: 960, height: 600 });
+    await page.evaluate(
+      () =>
+        new Promise((resolve) => {
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve(undefined)));
+        }),
+    );
+    assertTouchWarningHidden(await page.evaluate(readTouchWarning), errors, "desktop 960x600");
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.evaluate(
+      () =>
+        new Promise((resolve) => {
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve(undefined)));
+        }),
+    );
     await page.locator("#title-settings").click();
     const analyticsToggle = page.locator("#title-settings-form [data-setting='analytics']");
     if (!(await analyticsToggle.isVisible())) errors.push("normal build hid the analytics toggle");
@@ -6470,6 +6688,7 @@ try {
       { name: "yard", run: () => assertYard(browser, errors) },
       { name: "challenge", run: () => assertChallenge(browser, errors) },
       { name: "consent-zones", run: () => assertConsentZones(browser, errors) },
+      { name: "touch-warning", run: () => assertTouchWarning(browser, errors) },
       { name: "charge-glow", run: () => assertChargeGlow(browser, errors) },
       { name: "title-settings", run: () => assertTitleSettings(browser, errors) },
       { name: "level-menu", run: () => assertLevelMenu(browser, errors) },

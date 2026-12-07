@@ -525,6 +525,18 @@ function assertHudFits(report, errors, label) {
   console.log(`portal hud ${label}: mode ${report.mode} at ${report.width}x${report.height}`);
 }
 
+async function assertPortalTouchWarningHidden(frame, errors, label) {
+  const state = await frame.evaluate(() => {
+    const dialog = document.querySelector("#touch-warning");
+    if (!(dialog instanceof HTMLElement)) return { present: false, shown: false };
+    const style = getComputedStyle(dialog);
+    const shown = dialog.hidden !== true && style.display !== "none" && style.visibility !== "hidden";
+    return { present: true, shown };
+  });
+  if (!state.present) errors.push(`${label}: touch warning is missing`);
+  else if (state.shown) errors.push(`${label}: touch warning showed on a desktop pointer`);
+}
+
 export async function assertPortalFrame(browser, errors, helpers) {
   const { noteConsole, readTitleDraw, assertTitleDraw, capturePage, waitForPort, waitForSimGoal, root, host } =
     helpers;
@@ -628,6 +640,7 @@ export async function assertPortalFrame(browser, errors, helpers) {
       if (asset.startsWith("/") && !asset.startsWith("//")) errors.push(`portal root asset ${asset}`);
     }
     assertTitleDraw(await readTitleDraw(frame), errors, "portal");
+    await assertPortalTouchWarningHidden(frame, errors, "portal desktop");
     const home = await frame.evaluate(() => {
       const link = document.querySelector("#portal-home");
       if (!(link instanceof HTMLAnchorElement)) return null;
@@ -652,6 +665,7 @@ export async function assertPortalFrame(browser, errors, helpers) {
     for (const size of PORTAL_VIEWPORTS) {
       const label = `portal ${size.width}x${size.height}`;
       await presentPortal(page, frame, size);
+      await assertPortalTouchWarningHidden(frame, errors, label);
       const chrome = await readTitleChrome(frame);
       if (chrome.width !== size.width || chrome.height !== size.height) {
         errors.push(`${label}: iframe is ${chrome.width}x${chrome.height}`);
