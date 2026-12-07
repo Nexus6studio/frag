@@ -73,6 +73,7 @@ import { createPlayerState, exposePlayerDebug } from "./player/state";
 import { mountShell } from "./shell";
 import { driftPose } from "./title-drift.ts";
 import { mountTitleMenu } from "./title-menu.ts";
+import { mountTouchWarning } from "./touch-warning.ts";
 import { exposeRunDebug } from "./wisp.ts";
 import { mountWispView } from "./wisp-view.ts";
 import { mountEnforcerView } from "./enforcer-view.ts";
@@ -146,6 +147,8 @@ applyShareMeta(run.level);
 mountTitleMenu();
 if (portalBuild()) mountPortal();
 else mountConsent();
+// Listener first, so it runs before the shell. Shown after Play takes focus.
+const touchWarning = mountTouchWarning();
 const shell = mountShell(renderer.domElement, {
   onGesture() {
     audio.prime();
@@ -162,6 +165,7 @@ const shell = mountShell(renderer.domElement, {
     saveSettings(settings);
   },
 });
+touchWarning.present();
 let onPointerDown = (): void => {};
 let onPointerUp = (): void => {};
 const input = createInput(renderer.domElement, {

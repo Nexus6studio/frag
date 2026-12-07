@@ -488,6 +488,29 @@
       #fps-readout[hidden] {
         display: none;
       }
+
+      /* Above the consent strip. Hidden until a coarse-only pointer asks for it. */
+      #touch-warning {
+        z-index: 4;
+        overflow: auto;
+      }
+
+      #touch-warning h1,
+      #touch-warning .copy,
+      #touch-warning button {
+        font-size: 16px;
+        line-height: 1.35;
+        text-transform: none;
+      }
+
+      #touch-warning h1 {
+        font-size: 28px;
+        letter-spacing: 0.04em;
+      }
+
+      #touch-warning button {
+        letter-spacing: 0.04em;
+      }
     </style>
   </head>
   <body>
@@ -591,6 +614,21 @@
             <button id="consent-deny" type="button" data-title-focus>No thanks</button>
           </div>
         </div>
+        <section
+          id="touch-warning"
+          class="overlay"
+          hidden
+          role="alertdialog"
+          aria-modal="true"
+          aria-labelledby="touch-warning-title"
+          aria-describedby="touch-warning-copy"
+        >
+          <div class="panel">
+            <h1 id="touch-warning-title">Keyboard and mouse</h1>
+            <p id="touch-warning-copy" class="copy">FRAG needs a keyboard and mouse. Touch alone can't play.</p>
+            <button id="touch-warning-dismiss" type="button">Play anyway</button>
+          </div>
+        </section>
         <p id="build-hash" class="build-hash"></p>
       </section>
 
