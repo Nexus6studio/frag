@@ -79,7 +79,15 @@
       }
 
       #pause {
+        align-items: safe center;
         overflow: auto;
+      }
+
+      #pause .panel {
+        min-height: 0;
+        max-height: 100%;
+        overflow-x: hidden;
+        overflow-y: auto;
       }
 
       .panel {
@@ -215,7 +223,7 @@
         inset: 0;
         box-sizing: border-box;
         display: flex;
-        align-items: center;
+        align-items: safe center;
         padding: 28px 32px 48px;
         pointer-events: none;
         background: transparent;
@@ -228,7 +236,11 @@
       .title-card {
         pointer-events: auto;
         width: min(400px, 100%);
+        min-height: 0;
+        max-height: 100%;
         padding: 16px 22px 12px;
+        overflow-x: hidden;
+        overflow-y: auto;
       }
 
       .wordmark {
@@ -362,6 +374,36 @@
       .title-credits a:focus-visible {
         outline: 2px solid #00e5ff;
         outline-offset: 3px;
+      }
+
+      .controls-card {
+        margin-top: 10px;
+      }
+
+      .controls-card h2 {
+        margin: 0 0 4px;
+        color: #f4f6fb;
+        font-size: 16px;
+        font-weight: 700;
+        letter-spacing: 0.04em;
+        line-height: 1.3;
+        text-transform: none;
+      }
+
+      .controls-card ul {
+        margin: 0;
+        padding: 0;
+        list-style: none;
+      }
+
+      .controls-card li {
+        margin: 0;
+        color: #d5d8e2;
+        font-size: 14px;
+        font-weight: 400;
+        letter-spacing: 0;
+        line-height: 1.35;
+        text-transform: none;
       }
 
       #portal-home {
@@ -606,6 +648,10 @@
             <a data-title-focus href="https://github.com/Nexus6studio/frag/blob/main/ASSETS.md">Assets</a>
             <a data-title-focus href="https://github.com/Nexus6studio/frag/blob/main/LICENSE">MIT license</a>
           </p>
+          <section id="title-controls" class="controls-card" aria-labelledby="title-controls-heading">
+            <h2 id="title-controls-heading">Controls</h2>
+            <ul id="title-controls-list"></ul>
+          </section>
         </div>
         <div id="consent-strip" hidden>
           <p id="consent-copy">FRAG uses Google Analytics to count plays. No ads, no accounts.</p>
@@ -644,6 +690,10 @@
         <div class="panel">
           <h1 id="pause-title">Paused</h1>
           <p class="copy">Press Enter or Resume.</p>
+          <section id="pause-controls" class="controls-card" aria-labelledby="pause-controls-heading">
+            <h2 id="pause-controls-heading">Controls</h2>
+            <ul id="pause-controls-list"></ul>
+          </section>
           <div id="pause-settings" class="settings">
             <label class="setting">
               <span class="setting-label">Mouse sensitivity</span>

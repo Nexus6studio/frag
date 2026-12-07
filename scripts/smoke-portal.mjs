@@ -233,24 +233,37 @@ async function readTitleChrome(frame) {
         height: rect.height,
       };
     };
-    const pick = (selector) => describe(document.querySelector(selector));
+    const card = document.querySelector("#title-card");
+    if (card instanceof HTMLElement) card.scrollTop = 0;
+    const wordmark = describe(document.querySelector("#title-wordmark"));
+    const reach = (selector) => {
+      const el = document.querySelector(selector);
+      if (el instanceof HTMLElement) el.scrollIntoView({ block: "nearest", inline: "nearest" });
+      return describe(el);
+    };
+    const controls = [...document.querySelectorAll("#title-controls li")].map((el) => {
+      if (el instanceof HTMLElement) el.scrollIntoView({ block: "nearest", inline: "nearest" });
+      return describe(el);
+    });
     return {
       width: window.innerWidth,
       height: window.innerHeight,
-      wordmark: pick("#title-wordmark"),
-      warning: pick("#title-warning"),
-      about: pick("#title-about"),
-      daily: pick("#daily-line"),
-      play: pick("#title-play"),
-      dailyButton: pick("#title-daily"),
-      settings: pick("#title-settings"),
-      bests: pick("#title-bests"),
-      level: pick("#title-level"),
-      credits: pick(".title-credits"),
-      assets: pick(".title-credits a[href*='ASSETS.md']"),
-      license: pick(".title-credits a[href*='LICENSE']"),
-      home: pick("#portal-home"),
-      build: pick("#build-hash"),
+      wordmark,
+      warning: reach("#title-warning"),
+      about: reach("#title-about"),
+      daily: reach("#daily-line"),
+      play: reach("#title-play"),
+      dailyButton: reach("#title-daily"),
+      settings: reach("#title-settings"),
+      bests: reach("#title-bests"),
+      level: reach("#title-level"),
+      credits: reach(".title-credits"),
+      assets: reach(".title-credits a[href*='ASSETS.md']"),
+      license: reach(".title-credits a[href*='LICENSE']"),
+      home: reach("#portal-home"),
+      build: reach("#build-hash"),
+      controlsHeading: reach("#title-controls-heading"),
+      controls,
     };
   });
 }
@@ -353,6 +366,54 @@ async function readOpenSettings(frame) {
   });
 }
 
+const PORTAL_CONTROL_LINES = [
+  "WASD move",
+  "Mouse look",
+  "Space jump",
+  "Left mouse fire",
+  "Right mouse charged burst",
+  "R reload",
+  "Esc pause",
+  "M mute",
+];
+
+async function assertPortalControlsOpen(frame, errors, label) {
+  const fit = await frame.evaluate(() => {
+    const card = document.querySelector("#title-card");
+    if (card instanceof HTMLElement) card.scrollTop = 0;
+    const word = document.querySelector("#title-wordmark");
+    const wordRect = word instanceof HTMLElement ? word.getBoundingClientRect() : null;
+    const lines = [...document.querySelectorAll("#title-controls li")].map((el) => {
+      if (el instanceof HTMLElement) el.scrollIntoView({ block: "nearest", inline: "nearest" });
+      const rect = el.getBoundingClientRect();
+      return {
+        text: (el.textContent ?? "").replace(/\s+/g, " ").trim(),
+        px: Number.parseFloat(getComputedStyle(el).fontSize),
+        inside:
+          rect.height > 0 &&
+          rect.top >= -1 &&
+          rect.bottom <= window.innerHeight + 1 &&
+          rect.left >= -1 &&
+          rect.right <= window.innerWidth + 1,
+      };
+    });
+    return {
+      wordInside:
+        !!wordRect && wordRect.height > 0 && wordRect.top >= -1 && wordRect.bottom <= window.innerHeight + 1,
+      lines,
+    };
+  });
+  if (!fit.wordInside) errors.push(`${label}: wordmark clipped at scroll 0`);
+  const shown = fit.lines.map((row) => row.text);
+  if (shown.join("\n") !== PORTAL_CONTROL_LINES.join("\n")) {
+    errors.push(`${label}: controls are ${JSON.stringify(shown)}`);
+  }
+  for (const row of fit.lines) {
+    if (!(row.px >= 14)) errors.push(`${label}: ${JSON.stringify(row.text)} is ${row.px}px`);
+    if (!row.inside) errors.push(`${label}: ${JSON.stringify(row.text)} clipped`);
+  }
+}
+
 function assertSettingsFit(report, errors, label) {
   if (!report?.open) {
     errors.push(`${label}: settings panel did not open`);
@@ -406,7 +467,23 @@ function assertTitleFits(report, errors, label) {
     ["license", report.license],
     ["play full", report.home],
     ["build", report.build],
+    ["controls", report.controlsHeading],
   ];
+  const controlLines = [
+    "WASD move",
+    "Mouse look",
+    "Space jump",
+    "Left mouse fire",
+    "Right mouse charged burst",
+    "R reload",
+    "Esc pause",
+    "M mute",
+  ];
+  const shownLines = (report.controls ?? []).map((row) => row.text);
+  if (shownLines.join("\n") !== controlLines.join("\n")) {
+    errors.push(`${label}: controls are ${JSON.stringify(shownLines)}`);
+  }
+  parts.push(...controlLines.map((line, index) => [line, report.controls?.[index]]));
   for (const [name, part] of parts) {
     if (!part) {
       errors.push(`${label}: ${name} missing`);
@@ -422,6 +499,9 @@ function assertTitleFits(report, errors, label) {
   }
   if (report.daily && !report.daily.text.startsWith("Daily")) {
     errors.push(`${label}: daily line is ${JSON.stringify(report.daily.text)}`);
+  }
+  if (report.controlsHeading && report.controlsHeading.text !== "Controls") {
+    errors.push(`${label}: controls heading is ${JSON.stringify(report.controlsHeading.text)}`);
   }
   if (report.home && report.home.text !== "Play full at frag.n6s.ai") {
     errors.push(`${label}: play full text is ${JSON.stringify(report.home.text)}`);
@@ -680,6 +760,7 @@ export async function assertPortalFrame(browser, errors, helpers) {
           }),
       );
       assertSettingsFit(await readOpenSettings(frame), errors, `${label} settings`);
+      await assertPortalControlsOpen(frame, errors, `${label} settings`);
       await capturePortal(page, frame, capturePage, `portal-settings-${size.width}x${size.height}.png`);
       await frame.evaluate(() => document.querySelector("#title-settings")?.click());
     }

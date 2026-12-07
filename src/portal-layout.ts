@@ -57,9 +57,19 @@ html[data-frag-portal] .title-card:has(#title-settings-panel:not([hidden])) {
   html[data-frag-portal] .title-credits,
   html[data-frag-portal] .title-menu button,
   html[data-frag-portal] .title-choice button,
+  html[data-frag-portal] .controls-card h2,
+  html[data-frag-portal] .controls-card li,
   html[data-frag-portal] #portal-home {
     font-size: 14px;
     line-height: 1.25;
+  }
+
+  html[data-frag-portal] .controls-card {
+    margin-top: 4px;
+  }
+
+  html[data-frag-portal] .controls-card h2 {
+    margin: 0 0 2px;
   }
 
   html[data-frag-portal] .title-about {
