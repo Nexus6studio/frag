@@ -3,6 +3,8 @@
 // localStorage key and is written only when a daily run ends. A load does
 // not write. A missing or corrupt record becomes an empty streak and does
 // not log. A link for any other day plays that seed as a normal challenge.
+// The countdown and the streak nudge are read from that same record and the
+// same UTC clock. They are not stored, and a past-day link does not show them.
 
 import { clampSeed, parseChallenge, resolveRun, SEED_MAX, type ResolvedRun } from "./challenge.ts";
 import type { LevelId } from "./level.ts";
@@ -42,6 +44,18 @@ export interface DailyView {
   currentStreak: number;
   longestStreak: number;
   title: string;
+  /** A run has already been recorded for this UTC day. */
+  playedToday: boolean;
+  /** `Next daily in 14h 22m`, once today has been played. */
+  countdown: string | null;
+  /** Come-back copy once a streak of 2 or more has been played today. */
+  keep: string | null;
+}
+
+export interface DailyChrome {
+  title: string;
+  countdown: string | null;
+  keep: string | null;
 }
 
 export interface DailySession {
@@ -52,7 +66,7 @@ export interface DailySession {
 }
 
 export interface DailyBook {
-  view(): DailyView;
+  view(at?: Date): DailyView;
   record(run: RunScore): DailyView;
 }
 
@@ -185,6 +199,123 @@ export function dailyStreakLine(streak: number): string {
   return `streak ${shown}`;
 }
 
+function shownStreak(streak: number): number {
+  const n = Math.floor(streak);
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
+
+/** The next UTC midnight. That is the following UTC date, including across a year. */
+export function nextUtcMidnight(now: Date): Date {
+  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1));
+}
+
+/**
+ * Time until the next UTC midnight.
+ * `Xh Ym` at an hour or more, `Ym` under an hour, `<1m` under a minute.
+ */
+export function countdownLabel(now: Date): string {
+  const ms = nextUtcMidnight(now).getTime() - now.getTime();
+  if (!(ms >= 60_000)) return "<1m";
+  const minutes = Math.floor(ms / 60_000);
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  if (hours < 1) return `${rest}m`;
+  return `${hours}h ${rest}m`;
+}
+
+export function nextDailyLine(now: Date): string {
+  return `Next daily in ${countdownLabel(now)}`;
+}
+
+/** Streak copy. Null below 2, so a new streak and a missed day stay quiet. */
+export function streakAtRiskLine(streak: number, playedToday: boolean): string | null {
+  const n = shownStreak(streak);
+  if (n < 2) return null;
+  if (playedToday) return `Come back tomorrow to keep your ${n}-day streak`;
+  return `Streak ${n} · play today to keep it`;
+}
+
+/** Delay until the next UTC minute. Exactly on a minute, the next one is a full minute away. */
+export function msUntilNextUtcMinute(now: Date): number {
+  const ms = now.getTime();
+  if (!Number.isFinite(ms)) return 60_000;
+  const into = ((ms % 60_000) + 60_000) % 60_000;
+  if (into === 0) return 60_000;
+  return 60_000 - into;
+}
+
+export interface DailyClock {
+  stop(): void;
+}
+
+/**
+ * Paint immediately, then once per UTC minute. The callback is not tied to
+ * the frame loop. Stopping cancels the pending minute.
+ */
+export function startDailyClock(
+  paint: (now: Date) => void,
+  now: () => Date = () => new Date(),
+  schedule: (fn: () => void, delayMs: number) => number = (fn, delayMs) => setTimeout(fn, delayMs) as unknown as number,
+  cancel: (id: number) => void = (id) => clearTimeout(id),
+): DailyClock {
+  let timer = 0;
+  let stopped = false;
+  const arm = (): void => {
+    if (stopped) return;
+    const date = now();
+    paint(date);
+    timer = schedule(() => {
+      arm();
+    }, msUntilNextUtcMinute(date));
+  };
+  arm();
+  return {
+    stop(): void {
+      stopped = true;
+      cancel(timer);
+    },
+  };
+}
+
+/** A daily link for any day other than this one. An ordinary URL is not one. */
+export function isPastDailyLink(search: string, today: string): boolean {
+  const day = parseDailyDay(paramsOf(search)?.get("daily"));
+  return day !== null && day !== today;
+}
+
+/** Title copy. A past-day link keeps the date line and hides both nudges. */
+export function dailyChrome(view: DailyView, search: string): DailyChrome {
+  if (isPastDailyLink(search, view.day)) {
+    return { title: view.title, countdown: null, keep: null };
+  }
+  if (!view.playedToday) {
+    const risk = streakAtRiskLine(view.currentStreak, false);
+    if (risk) return { title: risk, countdown: null, keep: null };
+    return { title: view.title, countdown: null, keep: null };
+  }
+  return { title: view.title, countdown: view.countdown, keep: view.keep };
+}
+
+/** Recap copy after a recording daily. A past day and a rolled-over clock hide it. */
+export function recapHook(recorded: boolean, view: DailyView): { countdown: string | null; keep: string | null } {
+  if (!recorded || !view.playedToday) return { countdown: null, keep: null };
+  return { countdown: view.countdown, keep: view.keep };
+}
+
+/** Write a line only when the text or the hidden flag changed. */
+export function paintOptionalLine(
+  el: { hidden: boolean | string; textContent: string | null },
+  text: string | null,
+): boolean {
+  const shown = text ?? "";
+  const hide = shown === "";
+  const hiddenNow = el.hidden === true || el.hidden === "";
+  if ((el.textContent ?? "") === shown && hiddenNow === hide) return false;
+  if ((el.textContent ?? "") !== shown) el.textContent = shown;
+  if (hiddenNow !== hide) el.hidden = hide;
+  return true;
+}
+
 function whole(value: unknown, min: number): number | null {
   if (typeof value !== "number" || !Number.isInteger(value) || value < min) return null;
   return value;
@@ -279,12 +410,16 @@ function project(stored: StoredDaily | null, today: string, now: Date): DailyVie
   const yesterday = previousUtcDay(today);
   const live = stored !== null && (stored.day === today || stored.day === yesterday);
   const streak = live && stored ? stored.currentStreak : 0;
+  const playedToday = stored !== null && stored.day === today;
   return {
     day: today,
     best: stored && stored.day === today ? stored.best : null,
     currentStreak: streak,
     longestStreak: stored?.longestStreak ?? 0,
     title: dailyTitle(now, streak),
+    playedToday,
+    countdown: playedToday ? nextDailyLine(now) : null,
+    keep: playedToday ? streakAtRiskLine(streak, true) : null,
   };
 }
 
@@ -315,8 +450,8 @@ function defaultHost(): ScoreHost {
 export function createDailyBook(store: ScoreHost = defaultHost(), now: () => Date = () => new Date()): DailyBook {
   let memory = readStored(store);
   return {
-    view(): DailyView {
-      const clock = now();
+    view(at?: Date): DailyView {
+      const clock = at ?? now();
       return project(memory, utcDateKey(clock), clock);
     },
     record(run: RunScore): DailyView {

@@ -5,17 +5,27 @@ import test from "node:test";
 import { PROD_ORIGIN, challengeLine, shareText } from "../src/challenge.ts";
 import {
   DAILY_KEY,
+  countdownLabel,
   createDailyBook,
   dailyBestLine,
+  dailyChrome,
   dailyNavigation,
   dailyQuery,
   dailyRoll,
   dailySession,
   dailyStreakLine,
   dailyTitle,
+  isPastDailyLink,
+  msUntilNextUtcMinute,
+  nextDailyLine,
+  nextUtcMidnight,
   onDailyUrl,
+  paintOptionalLine,
   previousUtcDay,
+  recapHook,
   recordIfDaily,
+  startDailyClock,
+  streakAtRiskLine,
   utcDateKey,
 } from "../src/daily.ts";
 import { deathRecapText, fragsLabel, paintRecap } from "../src/hud/model.ts";
@@ -261,4 +271,236 @@ test("the Daily button is in the title menu and keyboard-reachable", () => {
   const menu = html.slice(html.indexOf('class="title-menu"'), html.indexOf('id="title-settings-panel"'));
   assert.match(menu, /id="title-daily"/);
   assert.match(html, /id="daily-line"/);
+  assert.match(html, /id="daily-title"/);
+  assert.match(html, /id="daily-countdown"/);
+  assert.match(html, /id="daily-keep"/);
+});
+
+test("countdown text hits 23:59:30, midnight, noon, and a year boundary", () => {
+  const late = new Date("2026-06-15T23:59:30.000Z");
+  const midnight = new Date("2026-06-15T00:00:00.000Z");
+  const noon = new Date("2026-06-15T12:00:00.000Z");
+  assert.equal(countdownLabel(late), "<1m");
+  assert.equal(nextDailyLine(late), "Next daily in <1m");
+  assert.equal(countdownLabel(midnight), "24h 0m");
+  assert.equal(nextDailyLine(midnight), "Next daily in 24h 0m");
+  assert.equal(countdownLabel(noon), "12h 0m");
+  assert.equal(nextDailyLine(noon), "Next daily in 12h 0m");
+  assert.equal(countdownLabel(new Date("2026-12-04T09:38:00.000Z")), "14h 22m");
+  assert.equal(nextDailyLine(new Date("2026-12-04T09:38:00.000Z")), "Next daily in 14h 22m");
+  assert.equal(countdownLabel(new Date("2026-12-04T23:15:00.000Z")), "45m");
+  assert.equal(countdownLabel(new Date("2026-12-04T23:00:00.000Z")), "1h 0m");
+  assert.equal(countdownLabel(new Date("2026-12-04T23:59:00.000Z")), "1m");
+  assert.equal(countdownLabel(new Date("2026-12-04T23:59:59.999Z")), "<1m");
+
+  const nye = new Date("2026-12-31T23:59:30.000Z");
+  const newYear = new Date("2027-01-01T00:00:00.000Z");
+  assert.equal(utcDateKey(nye), "2026-12-31");
+  assert.equal(countdownLabel(nye), "<1m");
+  assert.equal(nextUtcMidnight(nye).toISOString(), "2027-01-01T00:00:00.000Z");
+  assert.equal(utcDateKey(newYear), "2027-01-01");
+  assert.equal(countdownLabel(newYear), "24h 0m");
+  assert.equal(nextUtcMidnight(newYear).toISOString(), "2027-01-02T00:00:00.000Z");
+  assert.equal(msUntilNextUtcMinute(nye), 30_000);
+  assert.equal(msUntilNextUtcMinute(newYear), 60_000);
+  assert.equal(msUntilNextUtcMinute(new Date("2026-06-15T12:00:00.500Z")), 59_500);
+});
+
+test("streak-at-risk copy is quiet at 0 and 1, names 2, and drops after a missed day", () => {
+  assert.equal(streakAtRiskLine(0, false), null);
+  assert.equal(streakAtRiskLine(0, true), null);
+  assert.equal(streakAtRiskLine(1, false), null);
+  assert.equal(streakAtRiskLine(1, true), null);
+  assert.equal(streakAtRiskLine(2, false), "Streak 2 · play today to keep it");
+  assert.equal(streakAtRiskLine(2, true), "Come back tomorrow to keep your 2-day streak");
+  assert.equal(streakAtRiskLine(3, true), "Come back tomorrow to keep your 3-day streak");
+
+  const clock = { t: new Date("2026-12-31T12:00:00.000Z") };
+  const storage = memory();
+  const book = createDailyBook(host(storage), () => clock.t);
+  assert.equal(book.view().playedToday, false);
+  assert.equal(dailyChrome(book.view(), "").countdown, null);
+  assert.equal(dailyChrome(book.view(), "").keep, null);
+  assert.equal(streakAtRiskLine(book.view().currentStreak, false), null);
+
+  book.record({ wave: 1, frags: 1, time: 4 });
+  const first = book.view();
+  assert.equal(first.playedToday, true);
+  assert.equal(first.currentStreak, 1);
+  assert.equal(first.countdown, "Next daily in 12h 0m");
+  assert.equal(first.keep, null);
+  assert.equal(dailyChrome(first, "").title, "Daily · Thu Dec 31 · streak 1");
+  assert.equal(recapHook(true, first).countdown, "Next daily in 12h 0m");
+  assert.equal(recapHook(true, first).keep, null);
+  assert.equal(recapHook(false, first).countdown, null);
+
+  clock.t = new Date("2027-01-01T00:00:00.000Z");
+  const rolled = book.view();
+  assert.equal(rolled.playedToday, false, "midnight still counted as played");
+  assert.equal(rolled.currentStreak, 1);
+  assert.equal(rolled.countdown, null);
+  assert.equal(dailyChrome(rolled, "").title, "Daily · Fri Jan 1 · streak 1");
+  assert.equal(dailyChrome(rolled, "").countdown, null);
+  assert.equal(storage.getItem(DAILY_KEY).includes("2026-12-31"), true);
+
+  book.record({ wave: 1, frags: 2, time: 5 });
+  const second = book.view();
+  assert.equal(second.currentStreak, 2);
+  assert.equal(second.keep, "Come back tomorrow to keep your 2-day streak");
+  assert.equal(dailyChrome(second, "").countdown, "Next daily in 24h 0m");
+
+  clock.t = new Date("2027-01-02T15:00:00.000Z");
+  const due = book.view();
+  assert.equal(due.playedToday, false);
+  assert.equal(due.currentStreak, 2);
+  assert.equal(dailyChrome(due, "").title, "Streak 2 · play today to keep it");
+  assert.equal(dailyChrome(due, "").countdown, null);
+  assert.equal(dailyChrome(due, "").keep, null);
+
+  clock.t = new Date("2027-01-04T12:00:00.000Z");
+  const missed = book.view();
+  assert.equal(missed.currentStreak, 0, "a missed day still nudged");
+  assert.equal(missed.playedToday, false);
+  assert.equal(streakAtRiskLine(missed.currentStreak, false), null);
+  assert.equal(dailyChrome(missed, "").title, "Daily · Mon Jan 4 · streak 0");
+  assert.equal(dailyChrome(missed, "").countdown, null);
+  assert.equal(missed.keep, null);
+});
+
+test("a past-day link shows no countdown or streak nudge and does not touch storage", () => {
+  const clock = { t: new Date("2027-01-03T12:00:00.000Z") };
+  const storage = memory([
+    [
+      DAILY_KEY,
+      JSON.stringify({
+        day: "2027-01-02",
+        best: { frags: 4, wave: 2, time: 9 },
+        currentStreak: 3,
+        longestStreak: 3,
+      }),
+    ],
+  ]);
+  const book = createDailyBook(host(storage), () => clock.t);
+  const before = storage.getItem(DAILY_KEY);
+  const view = book.view();
+  assert.equal(view.currentStreak, 3);
+  assert.equal(view.playedToday, false);
+  assert.equal(isPastDailyLink("?daily=2026-12-03", view.day), true);
+  assert.equal(isPastDailyLink("", view.day), false);
+  assert.equal(isPastDailyLink(`?daily=${view.day}`, view.day), false);
+  const open = dailyChrome(view, "");
+  assert.equal(open.title, "Streak 3 · play today to keep it");
+  assert.equal(open.countdown, null);
+  const past = dailyChrome(view, "?level=yard&seed=8&daily=2026-12-03");
+  assert.equal(past.title, "Daily · Sun Jan 3 · streak 3");
+  assert.equal(past.countdown, null);
+  assert.equal(past.keep, null);
+  assert.equal(recapHook(false, view).countdown, null);
+  assert.equal(recapHook(false, view).keep, null);
+  const session = dailySession("?level=yard&seed=8&daily=2026-12-03", clock.t, 99);
+  assert.equal(session.record, false);
+  assert.equal(recordIfDaily(book, session, { wave: 2, frags: 6, time: 8 }), null);
+  assert.equal(storage.getItem(DAILY_KEY), before);
+
+  clock.t = new Date("2027-01-03T09:38:00.000Z");
+  storage.setItem(
+    DAILY_KEY,
+    JSON.stringify({
+      day: "2027-01-03",
+      best: { frags: 3, wave: 1, time: 6 },
+      currentStreak: 3,
+      longestStreak: 4,
+    }),
+  );
+  const played = createDailyBook(host(storage), () => clock.t);
+  const live = played.view();
+  assert.equal(live.countdown, "Next daily in 14h 22m");
+  assert.equal(live.keep, "Come back tomorrow to keep your 3-day streak");
+  const hidden = dailyChrome(live, "?daily=2026-12-01");
+  assert.equal(hidden.countdown, null);
+  assert.equal(hidden.keep, null);
+  assert.equal(hidden.title, live.title);
+  const saved = storage.getItem(DAILY_KEY);
+  for (let i = 0; i < 4; i += 1) dailyChrome(played.view(), "?daily=2026-12-01");
+  assert.equal(storage.getItem(DAILY_KEY), saved);
+});
+
+test("the daily clock paints once a minute and rolls the title over at 00:00 UTC", () => {
+  const storage = memory([
+    [
+      DAILY_KEY,
+      JSON.stringify({
+        day: "2026-12-31",
+        best: { frags: 2, wave: 1, time: 4 },
+        currentStreak: 3,
+        longestStreak: 3,
+      }),
+    ],
+  ]);
+  let now = new Date("2026-12-31T23:59:30.000Z");
+  const book = createDailyBook(host(storage), () => now);
+  const seen = [];
+  let queued = null;
+  let paints = 0;
+  const clock = startDailyClock(
+    (date) => {
+      paints += 1;
+      seen.push(dailyChrome(book.view(date), ""));
+    },
+    () => now,
+    (fn, ms) => {
+      queued = { fn, ms };
+      return 7;
+    },
+    (id) => {
+      assert.equal(id, 7);
+      queued = null;
+    },
+  );
+  assert.equal(paints, 1);
+  assert.equal(queued.ms, 30_000);
+  assert.equal(seen[0].title, "Daily · Thu Dec 31 · streak 3");
+  assert.equal(seen[0].countdown, "Next daily in <1m");
+  assert.equal(seen[0].keep, "Come back tomorrow to keep your 3-day streak");
+  const before = storage.getItem(DAILY_KEY);
+  for (let frame = 0; frame < 400; frame += 1) now = new Date(now.getTime() + 16);
+  assert.equal(paints, 1, "frames repainted the countdown");
+  assert.equal(storage.getItem(DAILY_KEY), before);
+  now = new Date("2027-01-01T00:00:00.000Z");
+  queued.fn();
+  assert.equal(paints, 2);
+  assert.equal(seen[1].title, "Streak 3 · play today to keep it");
+  assert.equal(seen[1].countdown, null);
+  assert.equal(seen[1].keep, null);
+  assert.equal(queued.ms, 60_000);
+  assert.equal(storage.getItem(DAILY_KEY), before);
+  const noon = new Date("2026-06-15T12:00:00.000Z");
+  assert.equal(dailyChrome(book.view(noon), "?daily=2020-01-01").countdown, null);
+  const pending = queued.fn;
+  clock.stop();
+  assert.equal(queued, null);
+  pending();
+  assert.equal(paints, 2, "a stopped clock painted again");
+
+  const line = { hidden: true, textContent: "" };
+  assert.equal(paintOptionalLine(line, null), false);
+  assert.equal(paintOptionalLine(line, "Next daily in 12h 0m"), true);
+  assert.equal(line.hidden, false);
+  assert.equal(paintOptionalLine(line, "Next daily in 12h 0m"), false);
+  assert.equal(paintOptionalLine(line, null), true);
+  assert.equal(line.textContent, "");
+  assert.equal(line.hidden, true);
+});
+
+test("the frame loop does not paint the daily clock", () => {
+  const main = fs.readFileSync(path.join(root, "src/main.ts"), "utf8");
+  const start = main.indexOf("function frame(");
+  const end = main.lastIndexOf("requestAnimationFrame(frame);");
+  assert.ok(start > 0 && end > start);
+  const body = main.slice(start, end);
+  assert.equal(body.includes("refreshDaily"), false);
+  assert.equal(body.includes("startDailyClock"), false);
+  assert.equal(body.includes("dailyChrome"), false);
+  assert.equal(body.includes("textContent"), false);
+  assert.match(main, /startDailyClock\(/);
 });

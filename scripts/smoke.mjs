@@ -32,7 +32,7 @@ import { yardWavePlan } from "../src/yard-waves.ts";
 import { GROUND_Y } from "../src/atrium.ts";
 import { challengeLine } from "../src/challenge.ts";
 import { assertPress } from "./smoke-press.mjs";
-import { dailyRoll, dailyTitle, utcDateKey } from "../src/daily.ts";
+import { dailyRoll, dailyTitle, nextDailyLine, previousUtcDay, utcDateKey } from "../src/daily.ts";
 import { YARD_DECK_Y } from "../src/yard.ts";
 import { assertPortalFrame } from "./smoke-portal.mjs";
 
@@ -5955,6 +5955,169 @@ async function readCopiedLine(page) {
   });
 }
 
+function acceptsCountdown(text, nowMs) {
+  if (typeof text !== "string" || text.length === 0) return false;
+  return [nowMs - 60_000, nowMs, nowMs + 60_000].some((stamp) => text === nextDailyLine(new Date(stamp)));
+}
+
+function dailySeed(day, streak) {
+  return JSON.stringify({
+    day,
+    best: { frags: 2, wave: 1, time: 5 },
+    currentStreak: streak,
+    longestStreak: streak,
+  });
+}
+
+function readDailyFit() {
+  const card = document.querySelector("#title-card");
+  if (card instanceof HTMLElement) card.scrollTop = 0;
+  const word = document.querySelector("#title-wordmark");
+  const wordRect = word instanceof HTMLElement ? word.getBoundingClientRect() : null;
+  const cardRect = card instanceof HTMLElement ? card.getBoundingClientRect() : null;
+  const row = (selector) => {
+    const el = document.querySelector(selector);
+    if (!(el instanceof HTMLElement)) return null;
+    const hidden = el.hidden || el.closest("[hidden]") !== null;
+    if (!hidden) el.scrollIntoView({ block: "nearest", inline: "nearest" });
+    const rect = el.getBoundingClientRect();
+    return {
+      text: (el.textContent ?? "").replace(/\s+/g, " ").trim(),
+      hidden,
+      px: Number.parseFloat(getComputedStyle(el).fontSize),
+      inside:
+        rect.width > 0 &&
+        rect.height > 0 &&
+        rect.top >= -1 &&
+        rect.left >= -1 &&
+        rect.bottom <= window.innerHeight + 1 &&
+        rect.right <= window.innerWidth + 1,
+    };
+  };
+  const inside = (rect) =>
+    !!rect &&
+    rect.height > 0 &&
+    rect.top >= -1 &&
+    rect.left >= -1 &&
+    rect.bottom <= window.innerHeight + 1 &&
+    rect.right <= window.innerWidth + 1;
+  return {
+    width: window.innerWidth,
+    height: window.innerHeight,
+    wordInside: inside(wordRect),
+    cardInside: inside(cardRect),
+    title: row("#daily-title"),
+    countdown: row("#daily-countdown"),
+    keep: row("#daily-keep"),
+    stored: localStorage.getItem("frag:daily:v1"),
+  };
+}
+
+function assertDailyFit(report, errors, label) {
+  if (!report) {
+    errors.push(`${label}: daily fit missing`);
+    return;
+  }
+  if (!report.wordInside) errors.push(`${label}: wordmark clipped at ${report.width}x${report.height}`);
+  if (!report.cardInside) errors.push(`${label}: title card clipped at ${report.width}x${report.height}`);
+  for (const row of [report.title, report.countdown, report.keep]) {
+    if (!row || row.hidden) continue;
+    if (!(row.px >= 14)) errors.push(`${label}: ${JSON.stringify(row.text)} is ${row.px}px`);
+    if (!row.inside) errors.push(`${label}: ${JSON.stringify(row.text)} clipped at ${report.width}x${report.height}`);
+  }
+}
+
+function readRecapFit() {
+  const root = document.querySelector("#death-recap");
+  if (root instanceof HTMLElement) root.scrollTop = 0;
+  const rows = [];
+  for (const selector of ["#recap-daily", "#recap-streak", "#recap-next", "#recap-keep", "#copy-score", ".recap-hint"]) {
+    const el = document.querySelector(selector);
+    if (!(el instanceof HTMLElement)) {
+      rows.push({ selector, missing: true, hidden: true, text: "", px: 0, inside: false });
+      continue;
+    }
+    const hidden = el.hidden || getComputedStyle(el).display === "none";
+    if (!hidden) el.scrollIntoView({ block: "nearest", inline: "nearest" });
+    const rect = el.getBoundingClientRect();
+    rows.push({
+      selector,
+      missing: false,
+      hidden,
+      text: (el.textContent ?? "").replace(/\s+/g, " ").trim(),
+      px: Number.parseFloat(getComputedStyle(el).fontSize),
+      inside:
+        rect.width > 0 &&
+        rect.height > 0 &&
+        rect.top >= -1 &&
+        rect.left >= -1 &&
+        rect.bottom <= window.innerHeight + 1 &&
+        rect.right <= window.innerWidth + 1,
+    });
+  }
+  return { width: window.innerWidth, height: window.innerHeight, rows };
+}
+
+function assertRecapInside(report, errors, label) {
+  if (!report) {
+    errors.push(`${label}: recap fit missing`);
+    return;
+  }
+  for (const row of report.rows ?? []) {
+    if (row.missing) {
+      errors.push(`${label}: ${row.selector} missing`);
+      continue;
+    }
+    if (row.hidden) continue;
+    if (!(row.px >= 14)) errors.push(`${label}: ${row.selector} is ${row.px}px`);
+    if (!row.inside) errors.push(`${label}: ${row.selector} clipped at ${report.width}x${report.height}`);
+  }
+}
+
+async function assertDailyPaintsQuiet(page, errors, label) {
+  await page.evaluate(() => {
+    const host = window;
+    if (host.__fragDailyFrameWatch) return;
+    host.__fragDailyFrameWatch = 0;
+    const step = () => {
+      host.__fragDailyFrameWatch += 1;
+      requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  });
+  const started = Date.now();
+  let lastFrames = -1;
+  let lastAdvance = started;
+  let sample = { frames: 0, paints: 0, startPaints: 0 };
+  const startPaints = await page.evaluate(() => (typeof window.__fragDailyPaints === "number" ? window.__fragDailyPaints : 0));
+  for (;;) {
+    sample = await page.evaluate(() => ({
+      frames: window.__fragDailyFrameWatch ?? 0,
+      paints: typeof window.__fragDailyPaints === "number" ? window.__fragDailyPaints : 0,
+    }));
+    if (sample.frames >= 8) break;
+    const now = Date.now();
+    if (sample.frames > lastFrames) {
+      lastFrames = sample.frames;
+      lastAdvance = now;
+    } else if (now - lastAdvance >= SIM_STALL_MS) {
+      errors.push(`${label}: daily paint watch stalled at ${sample.frames} frames`);
+      return;
+    }
+    if (now - started >= SIM_CEILING_MS) {
+      errors.push(`${label}: daily paint watch ceiling at ${sample.frames} frames`);
+      return;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  const elapsed = Date.now() - started;
+  const allowed = Math.floor(elapsed / 60_000) + 1;
+  const delta = sample.paints - startPaints;
+  if (delta > allowed) {
+    errors.push(`${label}: daily text painted ${delta} times across ${sample.frames} frames in ${elapsed}ms`);
+  }
+}
+
 async function assertDailyRun(browser, errors) {
   const now = new Date();
   const today = utcDateKey(now);
@@ -5998,6 +6161,7 @@ async function assertDailyRun(browser, errors) {
     }
     const shown = await page.evaluate(() => document.querySelector("#daily-line")?.textContent ?? "");
     if (shown !== expectedTitle) errors.push(`daily title after navigation ${JSON.stringify(shown)}`);
+    await assertDailyPaintsQuiet(page, errors, "daily title");
     assertTitleDraw(await readTitleDraw(page), errors, "daily");
     await capturePage(page, "daily-title.png");
     await playFromTitle(page);
@@ -6060,6 +6224,32 @@ async function assertDailyRun(browser, errors) {
       errors.push(`daily best line ${JSON.stringify(recap)}`);
     }
     if (recap.streak !== "streak 1") errors.push(`daily streak line ${JSON.stringify(recap.streak)}`);
+    const hooked = await page.evaluate(() => {
+      const next = document.querySelector("#recap-next");
+      const keep = document.querySelector("#recap-keep");
+      return {
+        next: next?.textContent ?? "",
+        nextHidden: next instanceof HTMLElement ? next.hidden : true,
+        keep: keep?.textContent ?? "",
+        keepHidden: keep instanceof HTMLElement ? keep.hidden : true,
+        now: Date.now(),
+        keys: Object.keys(localStorage).sort(),
+      };
+    });
+    if (hooked.nextHidden || !acceptsCountdown(hooked.next, hooked.now)) {
+      errors.push(`daily countdown is ${JSON.stringify(hooked.next)} hidden ${hooked.nextHidden}`);
+    }
+    if (!hooked.keepHidden || hooked.keep !== "") {
+      errors.push(`streak 1 showed a keep line ${JSON.stringify(hooked.keep)}`);
+    }
+    const extraKeys = hooked.keys.filter((key) => key !== "frag:daily:v1" && key !== "frag:scores:v1");
+    if (extraKeys.length > 0) errors.push(`daily storage keys ${hooked.keys.join(", ")}`);
+    assertRecapInside(await page.evaluate(readRecapFit), errors, "daily recap 1280x720");
+    await page.setViewportSize({ width: 390, height: 844 });
+    await settleFrames(page);
+    assertRecapInside(await page.evaluate(readRecapFit), errors, "daily recap 390x844");
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await settleFrames(page);
     let saved = null;
     try {
       saved = JSON.parse(recap.stored ?? "");
@@ -6098,11 +6288,230 @@ async function assertDailyRun(browser, errors) {
     if (copiedUrl !== expectedUrl || !/^FRAG — Wave 1 \| 1 frag \| \d{2}:\d{2}$/.test(copiedLine ?? "")) {
       errors.push(`daily copy is ${JSON.stringify(copied)}`);
     }
+    await page.reload({ waitUntil: "domcontentloaded", timeout: 60_000 });
+    await waitForDrawnFrame(page, "daily return");
+    const returned = await page.evaluate(() => ({
+      title: document.querySelector("#daily-title")?.textContent ?? "",
+      countdown: document.querySelector("#daily-countdown")?.textContent ?? "",
+      countdownHidden:
+        document.querySelector("#daily-countdown") instanceof HTMLElement
+          ? document.querySelector("#daily-countdown").hidden
+          : true,
+      keepHidden:
+        document.querySelector("#daily-keep") instanceof HTMLElement
+          ? document.querySelector("#daily-keep").hidden
+          : true,
+      now: Date.now(),
+    }));
+    const returnedDay = new Date(returned.now);
+    if (returned.title !== dailyTitle(returnedDay, 1)) {
+      errors.push(`daily title after the run is ${JSON.stringify(returned.title)}`);
+    }
+    if (returned.countdownHidden || !acceptsCountdown(returned.countdown, returned.now)) {
+      errors.push(`title countdown after the run is ${JSON.stringify(returned.countdown)}`);
+    }
+    if (!returned.keepHidden) errors.push("title keep line showed for streak 1");
   } catch (error) {
     const message = error instanceof Error ? error.message.split("\n")[0] : String(error);
     errors.push(`daily run failed: ${message}`);
   } finally {
     await page.close();
+  }
+}
+
+async function openHookPage(context, errors, label, seed, url) {
+  const page = await context.newPage();
+  noteConsole(page, errors, label);
+  page.on("request", (request) => {
+    const req = request.url();
+    if (req.startsWith(`${origin}/`) || req === origin || req.startsWith(`${devOrigin}/`) || req === devOrigin || req.startsWith("data:")) return;
+    errors.push(`${label} unexpected network request: ${req}`);
+  });
+  await page.addInitScript((raw) => {
+    localStorage.setItem("frag:daily:v1", raw);
+  }, seed);
+  await page.goto(url, { waitUntil: "domcontentloaded", timeout: 60_000 });
+  await waitForDrawnFrame(page, label);
+  return page;
+}
+
+async function assertDailyHook(browser, errors) {
+  const now = new Date();
+  const today = utcDateKey(now);
+  const yesterday = previousUtcDay(today);
+  const seed = dailySeed(yesterday, 2);
+  const roll = dailyRoll(today);
+  let context = null;
+  try {
+    context = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+    const risk = await openHookPage(context, errors, "daily-risk", seed, `${devOrigin}/`);
+    try {
+      const fit = await risk.evaluate(readDailyFit);
+      if (fit.stored !== seed) errors.push(`risk load rewrote daily storage ${fit.stored}`);
+      if (fit.title?.text !== "Streak 2 · play today to keep it" || fit.title.hidden) {
+        errors.push(`risk title is ${JSON.stringify(fit.title)}`);
+      }
+      if (!fit.countdown?.hidden || !fit.keep?.hidden) {
+        errors.push(`risk showed a countdown ${JSON.stringify(fit.countdown)} ${JSON.stringify(fit.keep)}`);
+      }
+      assertDailyFit(fit, errors, "daily risk 1280x720");
+      await capturePage(risk, "daily-risk-1280x720.png");
+      await risk.setViewportSize({ width: 390, height: 844 });
+      await settleFrames(risk);
+      assertDailyFit(await risk.evaluate(readDailyFit), errors, "daily risk 390x844");
+      await capturePage(risk, "daily-risk-390x844.png");
+      await assertDailyPaintsQuiet(risk, errors, "daily risk");
+      await risk.setViewportSize({ width: 1280, height: 720 });
+      await risk.goto(`${devOrigin}/?seed=4&daily=2020-01-02`, { waitUntil: "domcontentloaded", timeout: 60_000 });
+      await waitForDrawnFrame(risk, "daily-past");
+      const past = await risk.evaluate(readDailyFit);
+      if (past.stored !== seed) errors.push(`past-day link rewrote daily storage ${past.stored}`);
+      if (!past.title?.text?.startsWith("Daily ·") || past.title.text.includes("play today")) {
+        errors.push(`past-day title is ${JSON.stringify(past.title)}`);
+      }
+      if (!past.countdown?.hidden || !past.keep?.hidden) {
+        errors.push(`past-day title showed a nudge ${JSON.stringify(past.countdown)} ${JSON.stringify(past.keep)}`);
+      }
+      assertDailyFit(past, errors, "daily past 1280x720");
+      await playFromTitle(risk);
+      await waitUntilPlaying(risk, "daily-past");
+      const granted = await risk.evaluate(() => {
+        const run = window.__fragRun;
+        if (!run || typeof run.grantFrags !== "function") return 0;
+        return run.grantFrags(1);
+      });
+      if (!(granted >= 1)) errors.push(`past-day frag grant returned ${granted}`);
+      const killed = await risk.evaluate(() => {
+        if (typeof window.__fragDamage !== "function") return false;
+        window.__fragDamage(500);
+        return true;
+      });
+      if (!killed) errors.push("past-day damage hook missing");
+      await waitForSimGoal(
+        risk,
+        () =>
+          risk.evaluate(() => {
+            const canvas = document.querySelector("canvas");
+            const sim = canvas instanceof HTMLCanvasElement ? canvas.fragSim?.sim : Number.NaN;
+            const next = document.querySelector("#recap-next");
+            const keep = document.querySelector("#recap-keep");
+            const streak = document.querySelector("#recap-streak");
+            const best = document.querySelector("#recap-daily");
+            return {
+              sim,
+              dead: document.querySelector("#hud")?.getAttribute("data-mode") === "dead",
+              nextHidden: next instanceof HTMLElement ? next.hidden : true,
+              keepHidden: keep instanceof HTMLElement ? keep.hidden : true,
+              streakHidden: streak instanceof HTMLElement ? streak.hidden : true,
+              bestHidden: best instanceof HTMLElement ? best.hidden : true,
+              stored: localStorage.getItem("frag:daily:v1"),
+            };
+          }),
+        (live) => live.dead && live.nextHidden && live.keepHidden && live.streakHidden && live.bestHidden,
+        "daily-past",
+      );
+      const afterPast = await risk.evaluate(() => localStorage.getItem("frag:daily:v1"));
+      if (afterPast !== seed) errors.push(`past-day recap rewrote daily storage ${afterPast}`);
+      await capturePage(risk, "daily-past-recap.png");
+    } finally {
+      await risk.close().catch(() => {});
+    }
+
+    const played = await openHookPage(
+      context,
+      errors,
+      "daily-keep",
+      seed,
+      `${devOrigin}/?level=${roll.level}&seed=${roll.seed}&daily=${today}`,
+    );
+    try {
+      const before = await played.evaluate(readDailyFit);
+      if (before.stored !== seed) errors.push(`keep load rewrote daily storage ${before.stored}`);
+      if (before.title?.text !== "Streak 2 · play today to keep it") {
+        errors.push(`keep title before play is ${JSON.stringify(before.title)}`);
+      }
+      assertDailyFit(before, errors, "daily keep 1280x720");
+      await playFromTitle(played);
+      await waitUntilPlaying(played, "daily-keep");
+      const granted = await played.evaluate(() => {
+        const run = window.__fragRun;
+        if (!run || typeof run.grantFrags !== "function") return 0;
+        return run.grantFrags(1);
+      });
+      if (!(granted >= 1)) {
+        errors.push(`keep frag grant returned ${granted}`);
+        return;
+      }
+      const killed = await played.evaluate(() => {
+        if (typeof window.__fragDamage !== "function") return false;
+        window.__fragDamage(500);
+        return true;
+      });
+      if (!killed) {
+        errors.push("keep damage hook missing");
+        return;
+      }
+      await waitForSimGoal(
+        played,
+        () =>
+          played.evaluate(() => {
+            const canvas = document.querySelector("canvas");
+            const sim = canvas instanceof HTMLCanvasElement ? canvas.fragSim?.sim : Number.NaN;
+            const next = document.querySelector("#recap-next");
+            const keep = document.querySelector("#recap-keep");
+            const streak = document.querySelector("#recap-streak");
+            return {
+              sim,
+              dead: document.querySelector("#hud")?.getAttribute("data-mode") === "dead",
+              next: next?.textContent ?? "",
+              nextHidden: next instanceof HTMLElement ? next.hidden : true,
+              keep: keep?.textContent ?? "",
+              keepHidden: keep instanceof HTMLElement ? keep.hidden : true,
+              streak: streak?.textContent ?? "",
+              now: Date.now(),
+            };
+          }),
+        (live) => live.dead && live.nextHidden === false && live.keepHidden === false && live.streak === "streak 3",
+        "daily-keep",
+      );
+      const recap = await played.evaluate(() => {
+        const next = document.querySelector("#recap-next");
+        const keep = document.querySelector("#recap-keep");
+        return {
+          next: next?.textContent ?? "",
+          keep: keep?.textContent ?? "",
+          streak: document.querySelector("#recap-streak")?.textContent ?? "",
+          now: Date.now(),
+          stored: localStorage.getItem("frag:daily:v1"),
+        };
+      });
+      if (recap.streak !== "streak 3") errors.push(`keep recap streak ${JSON.stringify(recap.streak)}`);
+      if (!acceptsCountdown(recap.next, recap.now)) errors.push(`keep countdown ${JSON.stringify(recap.next)}`);
+      if (recap.keep !== "Come back tomorrow to keep your 3-day streak") {
+        errors.push(`keep line ${JSON.stringify(recap.keep)}`);
+      }
+      let saved = null;
+      try {
+        saved = JSON.parse(recap.stored ?? "");
+      } catch {
+        saved = null;
+      }
+      if (!saved || saved.day !== today || saved.currentStreak !== 3 || saved.longestStreak !== 3) {
+        errors.push(`keep storage ${recap.stored}`);
+      }
+      assertRecapInside(await played.evaluate(readRecapFit), errors, "daily keep recap 1280x720");
+      await played.setViewportSize({ width: 390, height: 844 });
+      await settleFrames(played);
+      assertRecapInside(await played.evaluate(readRecapFit), errors, "daily keep recap 390x844");
+      await capturePage(played, "daily-keep-recap.png");
+    } finally {
+      await played.close().catch(() => {});
+    }
+  } catch (error) {
+    const message = error instanceof Error ? error.message.split("\n")[0] : String(error);
+    errors.push(`daily hook failed: ${message}`);
+  } finally {
+    await context?.close().catch(() => {});
   }
 }
 
@@ -6467,6 +6876,40 @@ async function assertControlCards(browser, errors) {
       await page.setViewportSize(size);
       await page.goto(`${origin}/`, { waitUntil: "load", timeout: 20_000 });
       await waitForDrawnFrame(page, label);
+      if (size.width === 1280 && size.height === 720) {
+        const fold = await page.evaluate(() => {
+          const card = document.querySelector("#title-card");
+          if (!(card instanceof HTMLElement)) return null;
+          card.scrollTop = 0;
+          const last = card.querySelector("#title-controls li:last-child");
+          const cardBox = card.getBoundingClientRect();
+          const lastBox = last instanceof HTMLElement ? last.getBoundingClientRect() : null;
+          return {
+            scrollTop: card.scrollTop,
+            scrollHeight: card.scrollHeight,
+            clientHeight: card.clientHeight,
+            lastText: last instanceof HTMLElement ? (last.textContent ?? "").replace(/\s+/g, " ").trim() : "",
+            lastTop: lastBox?.top ?? -1,
+            lastBottom: lastBox?.bottom ?? -1,
+            cardTop: cardBox.top,
+            cardBottom: cardBox.bottom,
+          };
+        });
+        if (!fold) errors.push("controls 1280x720: title card missing");
+        else if (fold.scrollTop !== 0 || fold.scrollHeight > fold.clientHeight + 1) {
+          errors.push(
+            `controls 1280x720: title card scrolls at scrollTop ${fold.scrollTop} (${fold.scrollHeight} > ${fold.clientHeight})`,
+          );
+        } else if (
+          fold.lastText !== "M mute" ||
+          fold.lastBottom > fold.cardBottom + 1 ||
+          fold.lastTop < fold.cardTop - 1
+        ) {
+          errors.push(
+            `controls 1280x720: last control ${JSON.stringify(fold.lastText)} sits outside the card (${fold.lastTop.toFixed(0)}–${fold.lastBottom.toFixed(0)} vs ${fold.cardTop.toFixed(0)}–${fold.cardBottom.toFixed(0)})`,
+          );
+        }
+      }
       assertControlFit(
         await page.evaluate(readControlFit, {
           rootSelector: "#title-card",
@@ -6906,6 +7349,7 @@ try {
     // Its context is closed before the portal iframe is the only WebGL page.
     await timeCase("touch-warning", () => assertTouchWarning(browser, errors));
     await timeCase("controls-card", () => assertControlCards(browser, errors));
+    await timeCase("daily-hook", () => assertDailyHook(browser, errors));
     // A press page cannot background a live sim. A second context beside the yard
     // case left CI without the host iframe.
     await timeCase("portal-iframe", () =>

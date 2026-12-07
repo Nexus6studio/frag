@@ -3,7 +3,7 @@
 // Enter is the shell's Play key, except on a credits link.
 
 import { paintChallenge } from "./challenge.ts";
-import { createDailyBook, dailyNavigation } from "./daily.ts";
+import { createDailyBook, dailyChrome, dailyNavigation, paintOptionalLine } from "./daily.ts";
 import { applyLevelChoice, levelId, type LevelId, type LevelLocation } from "./level.ts";
 import { formatBestReadout, loadBests } from "./scores.ts";
 
@@ -31,7 +31,7 @@ export function visibleTitleFocus(): HTMLElement[] {
   return visible;
 }
 
-export function mountTitleMenu(location: LevelLocation = window.location): void {
+export function mountTitleMenu(location: LevelLocation = window.location): { refreshDaily(at?: Date): void } {
   const panels = {
     settings: required<HTMLElement>("#title-settings-panel"),
     bests: required<HTMLElement>("#title-bests-panel"),
@@ -49,7 +49,12 @@ export function mountTitleMenu(location: LevelLocation = window.location): void 
   const yard = required<HTMLButtonElement>("#title-level-yard");
   const dailyButton = required<HTMLButtonElement>("#title-daily");
   const dailyLine = required<HTMLElement>("#daily-line");
+  const dailyTitleText = required<HTMLElement>("#daily-title");
+  const dailyCountdown = required<HTMLElement>("#daily-countdown");
+  const dailyKeep = required<HTMLElement>("#daily-keep");
   const credits = required<HTMLElement>(".title-credits");
+  const dailyBook = createDailyBook();
+  let dailyTucked = false;
 
   function paintBests(): void {
     const readout = formatBestReadout(loadBests());
@@ -58,8 +63,13 @@ export function mountTitleMenu(location: LevelLocation = window.location): void 
     bestTime.textContent = readout.time;
   }
 
-  function paintDaily(): void {
-    dailyLine.textContent = createDailyBook().view().title;
+  function refreshDaily(at?: Date): void {
+    const chrome = dailyChrome(dailyBook.view(at), location.search);
+    paintOptionalLine(dailyTitleText, chrome.title);
+    paintOptionalLine(dailyCountdown, chrome.countdown);
+    paintOptionalLine(dailyKeep, chrome.keep);
+    if (dailyTucked) dailyLine.hidden = true;
+    else if (dailyLine.hidden) dailyLine.hidden = false;
   }
 
   function paintLevel(): void {
@@ -78,8 +88,10 @@ export function mountTitleMenu(location: LevelLocation = window.location): void 
     // Settings is the tallest panel. The daily line and the credits come back
     // when it closes, which keeps the card inside 1280x720.
     const tuck = opening && name === "settings";
-    dailyLine.hidden = tuck;
+    dailyTucked = tuck;
     credits.hidden = tuck;
+    if (tuck) dailyLine.hidden = true;
+    else refreshDaily();
     if (name === "bests" && opening) paintBests();
   }
 
@@ -132,8 +144,8 @@ export function mountTitleMenu(location: LevelLocation = window.location): void 
   window.addEventListener("keydown", onArrow);
   paintBests();
   paintLevel();
-  paintDaily();
   paintChallenge(location.search);
+  return { refreshDaily };
 }
 
 function arrowDirection(code: string): 1 | -1 | 0 {

@@ -401,8 +401,10 @@ html[data-cursor="none"] canvas {
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
+  justify-content: safe center;
   gap: 8px;
+  overflow-x: hidden;
+  overflow-y: auto;
   margin: 0;
   padding: 24px;
   border: 0;
@@ -423,7 +425,9 @@ html[data-cursor="none"] canvas {
 #recap-challenge,
 #recap-unrecorded,
 #recap-daily,
-#recap-streak {
+#recap-streak,
+#recap-next,
+#recap-keep {
   margin: 0;
 }
 
@@ -438,7 +442,9 @@ html[data-cursor="none"] canvas {
 
 #recap-challenge[hidden],
 #recap-daily[hidden],
-#recap-streak[hidden] {
+#recap-streak[hidden],
+#recap-next[hidden],
+#recap-keep[hidden] {
   display: none;
 }
 

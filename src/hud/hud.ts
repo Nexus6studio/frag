@@ -6,7 +6,7 @@ import { acceptRestartClick, bindHud, recapAcceptsInput, recapClickAction, recap
 import { announcementView, type CalloutSample } from "./callouts";
 import { speedReadout, type PlanarVelocity } from "./speed";
 import { challengeVerdict, shareText, type ChallengeTarget, type RunShare } from "../challenge.ts";
-import { createDailyBook, dailyBestLine, dailyStreakLine, recordIfDaily, type DailySession, type DailyView } from "../daily.ts";
+import { createDailyBook, dailyBestLine, dailyStreakLine, paintOptionalLine, recapHook, recordIfDaily, type DailySession, type DailyView } from "../daily.ts";
 import { COPY_LABEL, COPIED_LABEL, applyCopyFeedback, copyLabel, createScoreBook, readClipboard, scoreFromRecap, scoreLine, unrecordedLine, writeScoreLine } from "../scores.ts";
 import { isPauseResume } from "../shell";
 
@@ -29,6 +29,7 @@ export function mountHud(
   paintAnnouncements(sample: CalloutSample): void;
   setSpeed(velocity: PlanarVelocity): void;
   setSpeedometer(on: boolean): void;
+  refreshDaily(at?: Date): void;
 } {
   const root = document.createElement("div");
   root.id = "hud";
@@ -115,6 +116,12 @@ export function mountHud(
   const dailyStreak = document.createElement("p");
   dailyStreak.id = "recap-streak";
   dailyStreak.hidden = true;
+  const dailyNext = document.createElement("p");
+  dailyNext.id = "recap-next";
+  dailyNext.hidden = true;
+  const dailyKeep = document.createElement("p");
+  dailyKeep.id = "recap-keep";
+  dailyKeep.hidden = true;
   const copy = document.createElement("button");
   copy.type = "button";
   copy.id = "copy-score";
@@ -127,7 +134,20 @@ export function mountHud(
   fallback.spellcheck = false;
   fallback.autocomplete = "off";
   fallback.setAttribute("aria-label", "Score");
-  death.append(waveStat.row, fragsStat.row, timeStat.row, note, verdict, dailyBest, dailyStreak, hint, copy, fallback);
+  death.append(
+    waveStat.row,
+    fragsStat.row,
+    timeStat.row,
+    note,
+    verdict,
+    dailyBest,
+    dailyStreak,
+    dailyNext,
+    dailyKeep,
+    hint,
+    copy,
+    fallback,
+  );
 
   const mute = document.createElement("p");
   mute.id = "hud-mute";
@@ -181,6 +201,18 @@ export function mountHud(
   const scores = createScoreBook();
   const dailyBook = hooks?.daily ? createDailyBook() : null;
   let dailyView: DailyView | null = null;
+  let recordedDaily = false;
+
+  const refreshDaily = (at?: Date): void => {
+    if (!recordedDaily || !dailyBook) {
+      paintOptionalLine(dailyNext, null);
+      paintOptionalLine(dailyKeep, null);
+      return;
+    }
+    const hook = recapHook(true, dailyBook.view(at));
+    paintOptionalLine(dailyNext, hook.countdown);
+    paintOptionalLine(dailyKeep, hook.keep);
+  };
   const bound = bindHud(player, els, () => shell?.getAttribute("data-phase") ?? null, syncCursor, {
     getRecap: hooks?.getRecap,
     onDeath: (recap) => {
@@ -234,10 +266,13 @@ export function mountHud(
       note.hidden = true;
       note.textContent = "";
       dailyView = null;
+      recordedDaily = false;
       dailyBest.hidden = true;
       dailyBest.textContent = "";
       dailyStreak.hidden = true;
       dailyStreak.textContent = "";
+      paintOptionalLine(dailyNext, null);
+      paintOptionalLine(dailyKeep, null);
     } else {
       const recap = hooks?.getRecap?.();
       const quiet = unrecordedLine(scoreFromRecap(recap ?? { wave: 1, frags: 0, timeAlive: 0 }));
@@ -250,6 +285,10 @@ export function mountHud(
       dailyBest.textContent = dailyView ? dailyBestLine(dailyView.best) : "";
       dailyStreak.hidden = dailyView === null;
       dailyStreak.textContent = dailyView ? dailyStreakLine(dailyView.currentStreak) : "";
+      if (!recordedDaily && dailyView) {
+        recordedDaily = true;
+        refreshDaily();
+      }
     }
   });
 
@@ -423,6 +462,7 @@ export function mountHud(
       speed.hidden = !showSpeed;
       lines.hidden = !high;
     },
+    refreshDaily,
     setCombat(sample: FeedbackSample): void {
       const flash = sample.marker;
       marker.dataset.kind = flash.kind;

@@ -244,7 +244,7 @@
       }
 
       .wordmark {
-        margin: 0 0 14px;
+        margin: 0 0 8px;
         color: #f4f6fb;
         font-family: ui-sans-serif, system-ui, sans-serif;
         font-size: 64px;
@@ -259,7 +259,7 @@
         content: "";
         display: block;
         height: 4px;
-        margin-top: 12px;
+        margin-top: 8px;
         background: linear-gradient(90deg, #00e5ff 0 68%, #ff2e9f 68% 100%);
       }
 
@@ -274,7 +274,7 @@
       }
 
       .title-about {
-        margin: 10px 0 0;
+        margin: 6px 0 0;
         color: #d5d8e2;
         font-size: 16px;
         font-weight: 400;
@@ -288,6 +288,17 @@
         margin-top: 6px;
       }
 
+      #daily-title,
+      #daily-countdown,
+      #daily-keep {
+        display: block;
+      }
+
+      #daily-countdown[hidden],
+      #daily-keep[hidden] {
+        display: none;
+      }
+
       #challenge-line[hidden],
       #daily-line[hidden],
       .title-credits[hidden],
@@ -298,15 +309,15 @@
       .title-menu {
         display: flex;
         flex-direction: column;
-        gap: 6px;
-        margin-top: 12px;
+        gap: 4px;
+        margin-top: 8px;
       }
 
       .title-menu button,
       .title-choice button {
         width: 100%;
         margin-top: 0;
-        padding: 6px 14px;
+        padding: 5px 14px;
         border: 1px solid rgba(0, 229, 255, 0.85);
         background: transparent;
         color: #f4f6fb;
@@ -357,7 +368,7 @@
       }
 
       .title-credits {
-        margin: 10px 0 0;
+        margin: 6px 0 0;
         color: #d5d8e2;
         font-size: 16px;
         font-weight: 400;
@@ -377,7 +388,7 @@
       }
 
       .controls-card {
-        margin-top: 10px;
+        margin-top: 6px;
       }
 
       .controls-card h2 {
@@ -565,7 +576,7 @@
             FRAG is a free browser FPS. Fight in a cyberpunk arena with no install. Two levels come with it: the Atrium and the Coolant Yard.
           </p>
           <p id="challenge-line" class="title-warning" hidden></p>
-          <p id="daily-line" class="title-warning"></p>
+          <p id="daily-line" class="title-warning"><span id="daily-title"></span><span id="daily-countdown" hidden></span><span id="daily-keep" hidden></span></p>
           <nav class="title-menu" aria-label="Title">
             <button id="title-play" type="button" data-title-focus autofocus>Play</button>
             <button id="title-daily" type="button" data-title-focus>Daily</button>
