@@ -6277,8 +6277,22 @@ function consentBehindWarning() {
   };
 }
 
-async function armCoarseOnly(page) {
-  await page.addInitScript(() => {
+async function closeSmokeSurface(page, context) {
+  if (page) {
+    await page
+      .evaluate(() => {
+        if (document.pointerLockElement) document.exitPointerLock();
+      })
+      .catch(() => {});
+    await page.close().catch(() => {});
+  }
+  await context?.close().catch(() => {});
+}
+
+// Installed on this context before its page exists, and nowhere else.
+// browser.newPage shares the default context.
+async function armCoarseOnly(context) {
+  await context.addInitScript(() => {
     const forced = {
       "(pointer: coarse)": true,
       "(any-pointer: fine)": false,
@@ -6304,21 +6318,55 @@ async function armCoarseOnly(page) {
   });
 }
 
-async function assertTouchWarning(browser, errors) {
+async function assertDesktopPointer(browser, errors) {
   let context = null;
+  let page = null;
+  try {
+    context = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+    page = await context.newPage();
+    noteConsole(page, errors, "touch-desktop");
+    page.on("request", (request) => {
+      const url = request.url();
+      if (url.startsWith(`${origin}/`) || url === origin || url.startsWith("data:")) return;
+      errors.push(`touch-desktop unexpected network request: ${url}`);
+    });
+    await page.goto(`${origin}/`, { waitUntil: "load", timeout: 20_000 });
+    await waitForDrawnFrame(page, "touch-desktop");
+    assertTouchWarningHidden(await page.evaluate(readTouchWarning), errors, "desktop 1280x720");
+    await capturePage(page, "touch-warning-desktop.png");
+    await page.setViewportSize({ width: 960, height: 600 });
+    await page.evaluate(
+      () =>
+        new Promise((resolve) => {
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve(undefined)));
+        }),
+    );
+    assertTouchWarningHidden(await page.evaluate(readTouchWarning), errors, "desktop 960x600");
+  } catch (error) {
+    const message = error instanceof Error ? error.message.split("\n")[0] : String(error);
+    errors.push(`touch-desktop failed: ${message}`);
+  } finally {
+    await closeSmokeSurface(page, context);
+  }
+}
+
+async function assertTouchWarning(browser, errors) {
+  await assertDesktopPointer(browser, errors);
+  let context = null;
+  let page = null;
   try {
     context = await browser.newContext({
       viewport: { width: 1280, height: 720 },
       timezoneId: "Europe/Berlin",
     });
-    const page = await context.newPage();
+    await armCoarseOnly(context);
+    page = await context.newPage();
     noteConsole(page, errors, "touch-warning");
     page.on("request", (request) => {
       const url = request.url();
       if (url.startsWith(`${origin}/`) || url === origin || url.startsWith("data:")) return;
       errors.push(`touch-warning unexpected network request: ${url}`);
     });
-    await armCoarseOnly(page);
     await page.goto(`${origin}/`, { waitUntil: "load", timeout: 20_000 });
     await waitForDrawnFrame(page, "touch-warning");
     assertTouchWarningShown(await page.evaluate(readTouchWarning), errors, "touch-warning");
@@ -6361,6 +6409,9 @@ async function assertTouchWarning(browser, errors) {
     if (playing.phase !== "playing") errors.push(`touch-warning play left phase ${playing.phase}`);
     if (playing.titleHidden !== true) errors.push("touch-warning title stayed up after play");
     assertStorageUntouched(before, await page.evaluate(readStorageKeys), errors, "touch-warning play");
+    await page.evaluate(() => {
+      if (document.pointerLockElement) document.exitPointerLock();
+    });
     await page.reload({ waitUntil: "load", timeout: 15_000 });
     await waitForDrawnFrame(page, "touch-warning reload");
     assertTouchWarningShown(await page.evaluate(readTouchWarning), errors, "touch-warning reload");
@@ -6378,7 +6429,7 @@ async function assertTouchWarning(browser, errors) {
     const message = error instanceof Error ? error.message.split("\n")[0] : String(error);
     errors.push(`touch-warning failed: ${message}`);
   } finally {
-    await context?.close();
+    await closeSmokeSurface(page, context);
   }
 }
 
@@ -6487,22 +6538,6 @@ try {
     assertTitleDraw(await readTitleDraw(page), errors, "atrium");
     await capturePage(page, "title.png");
     assertTouchWarningHidden(await page.evaluate(readTouchWarning), errors, "desktop 1280x720");
-    await capturePage(page, "touch-warning-desktop.png");
-    await page.setViewportSize({ width: 960, height: 600 });
-    await page.evaluate(
-      () =>
-        new Promise((resolve) => {
-          requestAnimationFrame(() => requestAnimationFrame(() => resolve(undefined)));
-        }),
-    );
-    assertTouchWarningHidden(await page.evaluate(readTouchWarning), errors, "desktop 960x600");
-    await page.setViewportSize({ width: 1280, height: 720 });
-    await page.evaluate(
-      () =>
-        new Promise((resolve) => {
-          requestAnimationFrame(() => requestAnimationFrame(() => resolve(undefined)));
-        }),
-    );
     await page.locator("#title-settings").click();
     const analyticsToggle = page.locator("#title-settings-form [data-setting='analytics']");
     if (!(await analyticsToggle.isVisible())) errors.push("normal build hid the analytics toggle");
@@ -6688,7 +6723,6 @@ try {
       { name: "yard", run: () => assertYard(browser, errors) },
       { name: "challenge", run: () => assertChallenge(browser, errors) },
       { name: "consent-zones", run: () => assertConsentZones(browser, errors) },
-      { name: "touch-warning", run: () => assertTouchWarning(browser, errors) },
       { name: "charge-glow", run: () => assertChargeGlow(browser, errors) },
       { name: "title-settings", run: () => assertTitleSettings(browser, errors) },
       { name: "level-menu", run: () => assertLevelMenu(browser, errors) },
@@ -6696,8 +6730,11 @@ try {
       { name: "consent-prod", run: () => assertConsentProd(browser, errors) },
     ];
     await runPool(queue);
-    // After the pool, so a press page cannot background a live sim, and the
-    // portal iframe is the only WebGL page. A second context beside the yard
+    // After the pool. The touch case locks the pointer and reloads; doing that
+    // beside another WebGL page stalled screenshots and the level-menu load.
+    // Its context is closed before the portal iframe is the only WebGL page.
+    await timeCase("touch-warning", () => assertTouchWarning(browser, errors));
+    // A press page cannot background a live sim. A second context beside the yard
     // case left CI without the host iframe.
     await timeCase("portal-iframe", () =>
       assertPortalFrame(browser, errors, {
