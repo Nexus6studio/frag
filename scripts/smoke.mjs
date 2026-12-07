@@ -6830,6 +6830,60 @@ function readControlFit(spec) {
   };
 }
 
+function readTitleFold() {
+  const card = document.querySelector("#title-card");
+  const screen = document.querySelector(".title-screen");
+  if (!(card instanceof HTMLElement) || !(screen instanceof HTMLElement)) return null;
+  card.scrollTop = 0;
+  const last = card.querySelector("#title-controls li:last-child");
+  const cardBox = card.getBoundingClientRect();
+  const lastBox = last instanceof HTMLElement ? last.getBoundingClientRect() : null;
+  const screenStyle = getComputedStyle(screen);
+  const cardStyle = getComputedStyle(card);
+  const pad = Number.parseFloat(screenStyle.paddingTop) + Number.parseFloat(screenStyle.paddingBottom);
+  const border = Number.parseFloat(cardStyle.borderTopWidth) + Number.parseFloat(cardStyle.borderBottomWidth);
+  const countdown = document.querySelector("#daily-countdown");
+  const keep = document.querySelector("#daily-keep");
+  return {
+    scrollTop: card.scrollTop,
+    scrollHeight: card.scrollHeight,
+    clientHeight: card.clientHeight,
+    limit: Math.round(screen.clientHeight - pad - border),
+    lastText: last instanceof HTMLElement ? (last.textContent ?? "").replace(/\s+/g, " ").trim() : "",
+    lastTop: lastBox?.top ?? -1,
+    lastBottom: lastBox?.bottom ?? -1,
+    cardTop: cardBox.top,
+    cardBottom: cardBox.bottom,
+    countdown: (countdown?.textContent ?? "").replace(/\s+/g, " ").trim(),
+    countdownHidden: countdown instanceof HTMLElement ? countdown.hidden : true,
+    keep: (keep?.textContent ?? "").replace(/\s+/g, " ").trim(),
+    keepHidden: keep instanceof HTMLElement ? keep.hidden : true,
+  };
+}
+
+function assertTitleFold(fold, errors, label) {
+  if (!fold) {
+    errors.push(`${label}: title card missing`);
+    return;
+  }
+  console.log(
+    `title card ${label}: scrollHeight ${fold.scrollHeight} clientHeight ${fold.clientHeight} limit ${fold.limit}`,
+  );
+  if (fold.scrollTop !== 0 || fold.scrollHeight > fold.clientHeight + 1) {
+    errors.push(
+      `${label}: title card scrolls at scrollTop ${fold.scrollTop} (${fold.scrollHeight} > ${fold.clientHeight})`,
+    );
+  } else if (
+    fold.lastText !== "M mute" ||
+    fold.lastBottom > fold.cardBottom + 1 ||
+    fold.lastTop < fold.cardTop - 1
+  ) {
+    errors.push(
+      `${label}: last control ${JSON.stringify(fold.lastText)} sits outside the card (${fold.lastTop.toFixed(0)}–${fold.lastBottom.toFixed(0)} vs ${fold.cardTop.toFixed(0)}–${fold.cardBottom.toFixed(0)})`,
+    );
+  }
+}
+
 function assertControlFit(fit, errors, label, mute) {
   if (!fit) {
     errors.push(`${label}: controls missing`);
@@ -6877,38 +6931,34 @@ async function assertControlCards(browser, errors) {
       await page.goto(`${origin}/`, { waitUntil: "load", timeout: 20_000 });
       await waitForDrawnFrame(page, label);
       if (size.width === 1280 && size.height === 720) {
-        const fold = await page.evaluate(() => {
-          const card = document.querySelector("#title-card");
-          if (!(card instanceof HTMLElement)) return null;
-          card.scrollTop = 0;
-          const last = card.querySelector("#title-controls li:last-child");
-          const cardBox = card.getBoundingClientRect();
-          const lastBox = last instanceof HTMLElement ? last.getBoundingClientRect() : null;
-          return {
-            scrollTop: card.scrollTop,
-            scrollHeight: card.scrollHeight,
-            clientHeight: card.clientHeight,
-            lastText: last instanceof HTMLElement ? (last.textContent ?? "").replace(/\s+/g, " ").trim() : "",
-            lastTop: lastBox?.top ?? -1,
-            lastBottom: lastBox?.bottom ?? -1,
-            cardTop: cardBox.top,
-            cardBottom: cardBox.bottom,
-          };
+        const fold = await page.evaluate(readTitleFold);
+        assertTitleFold(fold, errors, "controls 1280x720");
+        await page.evaluate(() => {
+          const now = new Date();
+          const day = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}-${String(now.getUTCDate()).padStart(2, "0")}`;
+          localStorage.setItem(
+            "frag:daily:v1",
+            JSON.stringify({
+              day,
+              best: { frags: 2, wave: 1, time: 5 },
+              currentStreak: 12,
+              longestStreak: 12,
+            }),
+          );
         });
-        if (!fold) errors.push("controls 1280x720: title card missing");
-        else if (fold.scrollTop !== 0 || fold.scrollHeight > fold.clientHeight + 1) {
-          errors.push(
-            `controls 1280x720: title card scrolls at scrollTop ${fold.scrollTop} (${fold.scrollHeight} > ${fold.clientHeight})`,
-          );
-        } else if (
-          fold.lastText !== "M mute" ||
-          fold.lastBottom > fold.cardBottom + 1 ||
-          fold.lastTop < fold.cardTop - 1
-        ) {
-          errors.push(
-            `controls 1280x720: last control ${JSON.stringify(fold.lastText)} sits outside the card (${fold.lastTop.toFixed(0)}–${fold.lastBottom.toFixed(0)} vs ${fold.cardTop.toFixed(0)}–${fold.cardBottom.toFixed(0)})`,
-          );
+        await page.reload({ waitUntil: "domcontentloaded", timeout: 20_000 });
+        await waitForDrawnFrame(page, "controls 1280x720 countdown");
+        const hooked = await page.evaluate(readTitleFold);
+        if (!hooked?.countdown.startsWith("Next daily in ") || hooked.countdownHidden) {
+          errors.push(`controls 1280x720 countdown line is ${JSON.stringify(hooked?.countdown)}`);
         }
+        if (hooked?.keep !== "Come back tomorrow to keep your 12-day streak" || hooked.keepHidden) {
+          errors.push(`controls 1280x720 streak line is ${JSON.stringify(hooked?.keep)}`);
+        }
+        assertTitleFold(hooked, errors, "controls 1280x720 countdown+streak");
+        await page.evaluate(() => localStorage.removeItem("frag:daily:v1"));
+        await page.reload({ waitUntil: "domcontentloaded", timeout: 20_000 });
+        await waitForDrawnFrame(page, "controls 1280x720 reset");
       }
       assertControlFit(
         await page.evaluate(readControlFit, {
