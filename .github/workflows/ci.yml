@@ -40,11 +40,12 @@ jobs:
         run: npm run smoke
 
       - name: Upload smoke captures
-        if: always()
+        if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: smoke-captures
           path: smoke-artifacts/
+          retention-days: 1
           if-no-files-found: ignore
 
       # The downloaded artifact is frag-portal-<sha>.zip with index.html at its root.
