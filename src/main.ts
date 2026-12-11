@@ -18,6 +18,7 @@ import { ATRIUM_JUMP_PADS, ATRIUM_PADS, ATRIUM_RAMPS, ATRIUM_SPAWN, createAtrium
 import { installAnalytics } from "./analytics.ts";
 import { mountConsent } from "./consent-ui.ts";
 import { mountPortal, portalBuild } from "./portal.ts";
+import { bootPwa } from "./pwa.ts";
 import { activeChallenge, applyShareMeta, harnessSeed, randomSeed } from "./challenge.ts";
 import { dailySession, startDailyClock } from "./daily.ts";
 import { rollWavePlan } from "./seed.ts";
@@ -105,6 +106,7 @@ function harnessFlag(name: "__fragKeepDrawingBuffer"): boolean {
 
 // The portal zip aliases the analytics module out and does not call it.
 if (!portalBuild()) installAnalytics();
+bootPwa();
 
 const renderer = new WebGLRenderer({
   antialias: true,

@@ -5116,6 +5116,7 @@ function contentTypeFor(file) {
   const ext = path.extname(file);
   if (ext === ".html") return "text/html";
   if (ext === ".js") return "text/javascript";
+  if (ext === ".webmanifest") return "application/manifest+json";
   if (ext === ".css") return "text/css";
   if (ext === ".json") return "application/json";
   if (ext === ".svg") return "image/svg+xml";
@@ -5140,8 +5141,9 @@ function fileForProdPath(pathname) {
   return null;
 }
 
-function installProdRoutes(page, state) {
-  return page.route("**/*", (route) => {
+function installProdRoutes(context, state) {
+  // context.route covers the service worker script. page.route does not.
+  return context.route("**/*", (route) => {
     const url = route.request().url();
     let parsed = null;
     try {
@@ -5181,6 +5183,7 @@ async function assertConsentProd(browser, errors) {
   let page = null;
   const state = { gtmHits: 0, gaHits: 0, leaked: [] };
   try {
+    await installProdRoutes(context, state);
     let booted = false;
     let lastError = null;
     for (let attempt = 0; attempt < 2 && !booted; attempt += 1) {
@@ -5189,7 +5192,6 @@ async function assertConsentProd(browser, errors) {
       await page.addInitScript(() => {
         window.__fragSeed = 0;
       });
-      await installProdRoutes(page, state);
       try {
         await page.goto("https://frag.n6s.ai/", { waitUntil: "domcontentloaded", timeout: 20_000 });
       } catch (error) {
