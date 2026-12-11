@@ -6,6 +6,8 @@ Asset binaries live under `public/` or `src/assets/`. CI job `build` runs `scrip
 
 | path | type | source (AI tool name + version, or CC0 source URL) | license | author/creator | date added |
 | --- | --- | --- | --- | --- | --- |
+| public/icons/icon-192.png | image | Procedural install icon drawn by scripts/pwa-icons.mjs. No external asset. | MIT | Nexus6 Studio | 2026-12-11 |
+| public/icons/icon-512.png | image | Procedural install icon drawn by scripts/pwa-icons.mjs. No external asset. | MIT | Nexus6 Studio | 2026-12-11 |
 | public/og/atrium.png | image | In-engine render of the Atrium from the Frag client, FRAG wordmark composited in scripts/og.mjs. No external asset. | MIT | Nexus6 Studio | 2026-11-30 |
 | public/og/yard.png | image | In-engine render of the Coolant Yard from the Frag client, FRAG wordmark composited in scripts/og.mjs. No external asset. | MIT | Nexus6 Studio | 2026-11-30 |
 | public/press/atrium.webp | image | In-engine capture of the Atrium from the Frag client. No external asset. | MIT | Nexus6 Studio | 2026-12-04 |

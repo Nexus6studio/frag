@@ -8,12 +8,18 @@
       "/llms.txt",
       "/press/*",
       "/og/*",
+      "/sw.js",
+      "/manifest.webmanifest",
+      "/icons/*",
       "/*.{css,js,map,json,txt,xml,svg,png,ico,webp,woff,woff2}"
     ]
   },
   "mimeTypes": {
     ".xml": "application/xml",
-    ".txt": "text/plain"
+    ".txt": "text/plain",
+    ".js": "application/javascript",
+    ".webmanifest": "application/manifest+json",
+    ".png": "image/png"
   },
   "routes": [
     {
@@ -32,6 +38,25 @@
       "route": "/llms.txt",
       "headers": {
         "Content-Type": "text/plain; charset=utf-8"
+      }
+    },
+    {
+      "route": "/sw.js",
+      "headers": {
+        "Content-Type": "application/javascript",
+        "Cache-Control": "no-cache"
+      }
+    },
+    {
+      "route": "/manifest.webmanifest",
+      "headers": {
+        "Content-Type": "application/manifest+json"
+      }
+    },
+    {
+      "route": "/icons/*",
+      "headers": {
+        "Content-Type": "image/png"
       }
     }
   ],

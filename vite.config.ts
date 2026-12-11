@@ -2,6 +2,7 @@ import { defineConfig } from "vite";
 import { shortBuildId } from "./src/build.ts";
 import { llmsTxt, pressPage, robotsTxt, sitemapXml } from "./src/crawl.ts";
 import { PORTAL_LAYOUT_CSS } from "./src/portal-layout.ts";
+import { manifestBody, precacheUrls, serviceWorkerKillSource, serviceWorkerSource } from "./src/sw-doc.ts";
 
 // tsconfig sets `types` to [], so this file cannot import node:child_process.
 // The loader stays inside a string so the client bundle never sees it.
@@ -27,6 +28,11 @@ function portalMode(): boolean {
   return env?.VITE_FRAG_PORTAL === "1";
 }
 
+function swDisabled(): boolean {
+  const env = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env;
+  return env?.VITE_FRAG_DISABLE_SW === "1";
+}
+
 function portalDocument(html: string): string {
   const marked = html.includes("data-frag-portal")
     ? html
@@ -39,22 +45,27 @@ function portalDocument(html: string): string {
     '<button id="title-play" type="button" data-title-focus autofocus>',
     '<button id="title-play" type="button" data-title-focus>',
   );
-  if (played.includes('id="portal-layout"')) return played;
-  return played.replace(
+  const unmarked = played.replace(/\n\s*<link rel="manifest" href="\/manifest\.webmanifest"\s*\/?>/, "");
+  if (unmarked.includes('id="portal-layout"')) return unmarked;
+  return unmarked.replace(
     "</head>",
     `    <style id="portal-layout">\n${PORTAL_LAYOUT_CSS}\n    </style>\n  </head>`,
   );
 }
 
-function dropPortalHostingConfig(): Promise<void> {
+function dropPortalHostingConfig(outDir: string): Promise<void> {
   // tsconfig sets `types` to [], so this file cannot import node:fs.
-  // new Function cannot see import.meta, so the path is passed in.
-  const file = new URL("./dist-portal/staticwebapp.config.json", import.meta.url).pathname;
+  // new Function cannot see the closure, so the directory is passed in.
   const remove = new Function(
-    "file",
-    "return import('node:fs').then((fs) => fs.rmSync(file, { force: true }))",
-  ) as (file: string) => Promise<void>;
-  return remove(file);
+    "outDir",
+    "return import('node:fs').then((fs) => Promise.all([" +
+      "fs.promises.rm(outDir + '/staticwebapp.config.json', { force: true })," +
+      "fs.promises.rm(outDir + '/sw.js', { force: true })," +
+      "fs.promises.rm(outDir + '/manifest.webmanifest', { force: true })," +
+      "fs.promises.rm(outDir + '/icons', { recursive: true, force: true })," +
+      "]))",
+  ) as (outDir: string) => Promise<void>;
+  return remove(outDir);
 }
 
 // GITHUB_SHA on a pull-request workflow is the merge commit into the base,
@@ -62,12 +73,15 @@ function dropPortalHostingConfig(): Promise<void> {
 export default defineConfig(async () => {
   const id = shortBuildId(githubSha(), await readGitShort());
   const portal = portalMode();
+  const disableSw = swDisabled();
   const analyticsStub = new URL("./src/analytics-stub.ts", import.meta.url).pathname;
+  let buildOutDir = "";
   return {
     // A zip opened from a subpath, or from itch's iframe, has no host rewrite.
     base: portal ? "./" : "/",
     define: {
       __FRAG_BUILD__: JSON.stringify(id),
+      __FRAG_PWA__: JSON.stringify(portal ? "off" : disableSw ? "kill" : "on"),
     },
     plugins: [
       {
@@ -107,11 +121,33 @@ export default defineConfig(async () => {
         },
       },
       {
+        name: "frag-pwa",
+        apply: "build" as const,
+        generateBundle(_options: unknown, bundle: Record<string, unknown>) {
+          void _options;
+          if (portal) return;
+          this.emitFile({ type: "asset", fileName: "manifest.webmanifest", source: manifestBody() });
+          if (disableSw) {
+            this.emitFile({ type: "asset", fileName: "sw.js", source: serviceWorkerKillSource() });
+            return;
+          }
+          this.emitFile({
+            type: "asset",
+            fileName: "sw.js",
+            source: serviceWorkerSource(id, precacheUrls(Object.keys(bundle))),
+          });
+        },
+      },
+      {
         name: "frag-portal-hosting",
         apply: "build" as const,
+        configResolved(config: { build: { outDir: string } }) {
+          buildOutDir = config.build.outDir;
+        },
         async closeBundle() {
           // The SWA file is a host rewrite plus a frame-ancestors deny. A zip has neither.
-          if (portal) await dropPortalHostingConfig();
+          // Public icons are copied before this hook. The portal zip does not ship them.
+          if (portal) await dropPortalHostingConfig(buildOutDir);
         },
       },
     ],
