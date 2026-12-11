@@ -56,6 +56,35 @@ function bypass(url) {
   return false;
 }
 
+let stopped = false;
+const pending = new Set();
+
+function dropFragCaches() {
+  return caches.keys().then((keys) => Promise.all(keys.filter((key) => key.startsWith("frag-v-")).map((key) => caches.delete(key))));
+}
+
+function track(work) {
+  const job = work.finally(() => pending.delete(job));
+  pending.add(job);
+  return job;
+}
+
+self.addEventListener("message", (event) => {
+  if (event.data !== "frag-nosw") return;
+  stopped = true;
+  const port = event.ports && event.ports[0];
+  const inflight = [...pending];
+  event.waitUntil(
+    Promise.allSettled(inflight)
+      .then(() => dropFragCaches())
+      .then(() => {
+        if (!port) return;
+        port.postMessage("ok");
+        port.close();
+      }),
+  );
+});
+
 self.addEventListener("install", (event) => {
   event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(PRECACHE)).then(() => self.skipWaiting()));
 });
@@ -70,37 +99,78 @@ self.addEventListener("activate", (event) => {
 });
 
 self.addEventListener("fetch", (event) => {
-  if (event.request.method !== "GET") return;
+  if (stopped || event.request.method !== "GET") return;
   const url = new URL(event.request.url);
-  if (bypass(url)) return;
-  if (event.request.mode === "navigate" || url.pathname === "/" || url.pathname === "/index.html") {
-    event.respondWith(networkFirst(event.request));
+  if (url.searchParams.get("nosw") === "1") {
+    stopped = true;
     return;
   }
-  if (url.pathname.startsWith("/assets/") || PRECACHE.includes(url.pathname)) {
-    event.respondWith(cacheFirst(event.request));
-  }
+  if (bypass(url)) return;
+  event.respondWith(handle(event, url));
 });
 
+async function handle(event, url) {
+  if (stopped) return fetch(event.request);
+  if (await pageOptedOut(event) || stopped) return fetch(event.request);
+  if (event.request.mode === "navigate" || url.pathname === "/" || url.pathname === "/index.html") {
+    return networkFirst(event.request);
+  }
+  if (url.pathname.startsWith("/assets/") || PRECACHE.includes(url.pathname)) {
+    return cacheFirst(event.request);
+  }
+  return fetch(event.request);
+}
+
+async function pageOptedOut(event) {
+  const id = event.clientId || event.resultingClientId;
+  if (!id || !self.clients) return false;
+  const client = await self.clients.get(id);
+  if (!client) return false;
+  let opted = false;
+  try {
+    opted = new URL(client.url).searchParams.get("nosw") === "1";
+  } catch {
+    opted = false;
+  }
+  if (opted) stopped = true;
+  return opted;
+}
+
+function store(request, response) {
+  if (stopped) return Promise.resolve();
+  return track((async () => {
+    const cache = await caches.open(CACHE);
+    if (stopped) {
+      await caches.delete(CACHE);
+      return;
+    }
+    try {
+      await cache.put(request, response);
+    } catch {
+      const keys = await cache.keys();
+      if (keys.length === 0 || stopped) await caches.delete(CACHE);
+    }
+    if (stopped) await caches.delete(CACHE);
+  })());
+}
+
 async function networkFirst(request) {
-  const cache = await caches.open(CACHE);
   try {
     const fresh = await fetch(request);
-    if (fresh && fresh.ok && fresh.type === "basic") await cache.put("/", fresh.clone());
+    if (fresh && fresh.ok && fresh.type === "basic") await store("/", fresh.clone());
     return fresh;
   } catch (error) {
-    const cached = (await cache.match("/")) || (await cache.match("/index.html"));
+    const cached = (await caches.match("/")) || (await caches.match("/index.html"));
     if (cached) return cached;
     throw error;
   }
 }
 
 async function cacheFirst(request) {
-  const cache = await caches.open(CACHE);
-  const cached = await cache.match(request);
+  const cached = await caches.match(request);
   if (cached) return cached;
   const fresh = await fetch(request);
-  if (fresh && fresh.ok && fresh.type === "basic") await cache.put(request, fresh.clone());
+  if (fresh && fresh.ok && fresh.type === "basic") await store(request, fresh.clone());
   return fresh;
 }
 `;
@@ -108,7 +178,21 @@ async function cacheFirst(request) {
 
 /** A disable build still answers /sw.js, then drops every frag cache and unregisters. */
 export function serviceWorkerKillSource(): string {
-  return `self.addEventListener("install", (event) => {
+  return `self.addEventListener("message", (event) => {
+  if (event.data !== "frag-nosw") return;
+  const port = event.ports && event.ports[0];
+  event.waitUntil(
+    caches
+      .keys()
+      .then((keys) => Promise.all(keys.filter((key) => key.startsWith("frag-v-")).map((key) => caches.delete(key))))
+      .then(() => {
+        if (!port) return;
+        port.postMessage("ok");
+        port.close();
+      }),
+  );
+});
+self.addEventListener("install", (event) => {
   event.waitUntil(self.skipWaiting());
 });
 self.addEventListener("activate", (event) => {

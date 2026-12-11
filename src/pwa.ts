@@ -11,6 +11,10 @@ export function serviceWorkerDisabled(search: string, disableFlag: string | unde
   return new URLSearchParams(query).get("nosw") === "1";
 }
 
+interface WorkerLike {
+  postMessage(message: unknown, transfer?: Transferable[]): void;
+}
+
 interface RegistrationLike {
   unregister(): Promise<boolean>;
 }
@@ -20,11 +24,41 @@ interface CacheStorageLike {
   delete(name: string): Promise<boolean>;
 }
 
+const STOP_MESSAGE = "frag-nosw";
+
+/** Tell the controlling worker to stop opening caches, and wait until it has. */
+function signalStop(worker: WorkerLike): Promise<void> {
+  return new Promise((resolve) => {
+    const channel = new MessageChannel();
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      channel.port1.close();
+      resolve();
+    };
+    channel.port1.onmessage = () => finish();
+    try {
+      worker.postMessage(STOP_MESSAGE, [channel.port2]);
+    } catch {
+      finish();
+    }
+  });
+}
+
 export async function killFragServiceWorker(host: {
-  serviceWorker: { getRegistrations(): Promise<readonly RegistrationLike[]> };
+  serviceWorker: {
+    controller?: WorkerLike | null;
+    getRegistrations(): Promise<readonly RegistrationLike[]>;
+  };
   caches?: CacheStorageLike;
 }): Promise<void> {
-  const regs = await host.serviceWorker.getRegistrations();
+  const container = host.serviceWorker;
+  // The controlling worker can still open frag-v-* while this page loads.
+  // Stop it before unregister, then drop caches so an in-flight open cannot linger.
+  const stopping = container.controller ? signalStop(container.controller) : Promise.resolve();
+  const regs = await container.getRegistrations();
+  await stopping;
   await Promise.all(regs.map((reg) => reg.unregister()));
   const cacheStorage = host.caches;
   if (!cacheStorage) return;

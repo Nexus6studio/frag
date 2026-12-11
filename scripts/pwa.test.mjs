@@ -62,6 +62,42 @@ test("the kill switch is the nosw query or the disable flag", async () => {
   });
   assert.deepEqual(deleted, ["frag-v-aaaaaaa", "frag-v-bbbbbbb"]);
   assert.equal(unregistered, 1);
+
+  const order = [];
+  await killFragServiceWorker({
+    serviceWorker: {
+      controller: {
+        postMessage(message, transfer) {
+          order.push(`stop:${message}`);
+          const port = transfer?.[0];
+          port?.postMessage("ok");
+          port?.close();
+        },
+      },
+      async getRegistrations() {
+        order.push("regs");
+        return [
+          {
+            async unregister() {
+              order.push("unregister");
+              return true;
+            },
+          },
+        ];
+      },
+    },
+    caches: {
+      async keys() {
+        order.push("keys");
+        return ["frag-v-aaaaaaa"];
+      },
+      async delete(name) {
+        order.push(`delete:${name}`);
+        return true;
+      },
+    },
+  });
+  assert.deepEqual(order, ["stop:frag-nosw", "regs", "unregister", "keys", "delete:frag-v-aaaaaaa"]);
 });
 
 test("install icons are the procedural originals", () => {
