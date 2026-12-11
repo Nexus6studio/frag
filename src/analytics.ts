@@ -39,8 +39,10 @@ export function installAnalytics(store: ConsentHost = window): void {
   const dataLayer: unknown[] = host.dataLayer ?? [];
   host.dataLayer = dataLayer;
 
-  function gtag(...args: unknown[]): void {
-    dataLayer.push(args);
+  // gtag.js only executes [object Arguments] entries. A rest array is ignored.
+  function gtag(...args: unknown[]): void;
+  function gtag() {
+    dataLayer.push(arguments);
   }
   host.gtag = gtag;
   emit = gtag;

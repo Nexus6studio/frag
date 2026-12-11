@@ -152,7 +152,8 @@ test("gtag loads only on frag.n6s.ai", () => {
     assert.ok(configAt > 1, "consent default was not queued before config");
     assert.equal(prod.win.dataLayer[configAt - 1][0], "js");
     assert.ok(prod.win.dataLayer[configAt - 1][1] instanceof Date);
-    assert.deepEqual(prod.win.dataLayer[configAt], ["config", GA_MEASUREMENT_ID, GA_CONFIG]);
+    assert.deepEqual([...prod.win.dataLayer[configAt]], ["config", GA_MEASUREMENT_ID, GA_CONFIG]);
+    assertArgumentsEntries(prod.win.dataLayer);
   } finally {
     prod.restore();
   }
@@ -182,6 +183,12 @@ test("the tag is installed once from main and not inlined in index.html", () => 
   const main = fs.readFileSync(path.join(root, "src/main.ts"), "utf8");
   assert.equal(main.match(/installAnalytics\(/g)?.length, 1);
 });
+
+function assertArgumentsEntries(layer) {
+  for (const entry of layer) {
+    assert.equal(Object.prototype.toString.call(entry), "[object Arguments]");
+  }
+}
 
 function adKeys(command) {
   return Object.keys(command)
@@ -222,6 +229,7 @@ test("a stored choice and a settings change update analytics_storage", () => {
     const updates = layer.filter((item) => item[0] === "consent" && item[1] === "update");
     assert.deepEqual(updates.at(-1)[2], { analytics_storage: "denied" });
     assert.deepEqual(JSON.parse(storage.getItem(CONSENT_KEY)), { analytics: "denied" });
+    assertArgumentsEntries(layer);
   } finally {
     prod.restore();
   }
