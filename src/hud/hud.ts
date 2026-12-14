@@ -21,6 +21,10 @@ export function mountHud(
     daily?: DailySession | null;
     /** One window mousedown already exists for fire. Death tracking uses that. */
     trackPointer?: (down: () => void, up: () => void) => void;
+    /** Once per death. Streak is the daily streak after this run, otherwise 0. */
+    onRunEnd?: (stats: { wave: number; frags: number; streak: number }) => void;
+    /** Clipboard copy succeeded. */
+    onShare?: () => void;
   },
 ): {
   setWave(wave: number): void;
@@ -219,6 +223,9 @@ export function mountHud(
       const scored = scoreFromRecap(recap);
       const fresh = scores.record(scored).fresh;
       dailyView = dailyBook && hooks?.daily ? recordIfDaily(dailyBook, hooks.daily, scored) : null;
+      const n = dailyView ? Math.floor(dailyView.currentStreak) : 0;
+      const streak = Number.isFinite(n) && n > 0 ? n : 0;
+      hooks?.onRunEnd?.({ wave: scored.wave, frags: scored.frags, streak });
       return fresh;
     },
   });
@@ -340,6 +347,7 @@ export function mountHud(
             if (ticket !== copyTicket) return;
             if (copy.textContent === COPIED_LABEL) copy.textContent = idle;
           }, 2000);
+          hooks?.onShare?.();
           return;
         }
         try {

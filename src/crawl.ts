@@ -12,7 +12,7 @@ const GAME_URL = `${PROD_ORIGIN}/`;
 const KEY_ART = `${PROD_ORIGIN}/og/atrium.png`;
 
 const PRIVACY_ASKED =
-  "Frag uses Google Analytics on frag.n6s.ai to count visits and plays, and players in the EU, UK and Switzerland are asked first.";
+  "Frag uses Google Analytics on frag.n6s.ai to count visits, plays, and installs, and players in the EU, UK and Switzerland are asked first.";
 const PRIVACY_LOCAL =
   "There are no ads and no accounts, and scores stay on your device.";
 

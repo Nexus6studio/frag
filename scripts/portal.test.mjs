@@ -87,6 +87,7 @@ test("the portal build uses relative assets and omits the GA4 tag", { timeout: 1
   assert.doesNotMatch(bundled, new RegExp(GA_ID));
   assert.doesNotMatch(bundled, /googletagmanager/);
   assert.doesNotMatch(bundled, /gtag\s*\(/);
+  assertNoGtagReach(bundled, "portal bundle");
   assert.doesNotMatch(html, new RegExp(GA_ID));
   assert.doesNotMatch(html, /googletagmanager/);
   assert.doesNotMatch(html, /gtag\s*\(/);
@@ -102,6 +103,11 @@ test("the portal build uses relative assets and omits the GA4 tag", { timeout: 1
   unpackZip(zip, unzipped);
   assert.equal(fs.existsSync(path.join(unzipped, "index.html")), true);
   assert.equal(fs.existsSync(path.join(unzipped, "dist-portal", "index.html")), false);
+  for (const file of walk(unzipped)) {
+    const ext = path.extname(file);
+    if (ext !== ".js" && ext !== ".html") continue;
+    assertNoGtagReach(fs.readFileSync(file, "utf8"), path.relative(unzipped, file));
+  }
   fs.rmSync(zip, { force: true });
   fs.rmSync(unzipped, { recursive: true, force: true });
 });
@@ -120,6 +126,23 @@ function walk(dir) {
 
 function rootAttrs(html) {
   return [...html.matchAll(/(?:src|href)\s*=\s*(["'])(\/(?!\/)[^"']*)\1/gi)].map((match) => match[2]);
+}
+
+const PRODUCT_EVENTS = ["play_start", "run_end", "challenge_open", "share_copy", "app_installed", "launch_standalone"];
+
+function assertNoGtagReach(text, label) {
+  assert.doesNotMatch(text, /gtag|dataLayer|googletagmanager|google-analytics/, label);
+  assert.doesNotMatch(text, new RegExp(GA_ID), label);
+  for (const name of PRODUCT_EVENTS) {
+    let from = 0;
+    for (;;) {
+      const at = text.indexOf(name, from);
+      if (at < 0) break;
+      const slice = text.slice(Math.max(0, at - 160), at + name.length + 160);
+      assert.doesNotMatch(slice, /gtag|dataLayer|googletagmanager/, `${label} ${name}`);
+      from = at + name.length;
+    }
+  }
 }
 
 function rootAssetRefs(text) {

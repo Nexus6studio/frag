@@ -118,6 +118,14 @@ export function activeChallenge(parsed: { beat: number | null; wave: number | nu
   return { beat: parsed.beat, wave: parsed.wave };
 }
 
+export type PlayMode = "free" | "daily" | "challenge";
+
+/** A recording daily wins. A valid `seed` is a challenge. Otherwise the run is free. */
+export function playMode(search: string, daily: boolean): PlayMode {
+  if (daily) return "daily";
+  return parseChallenge(search).seed === null ? "free" : "challenge";
+}
+
 export function paintChallenge(search: string, root: ParentNode = document): void {
   const line = root.querySelector("#challenge-line");
   if (!(line instanceof HTMLElement)) return;

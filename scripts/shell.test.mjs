@@ -351,6 +351,27 @@ test("enter on pause does not confirm death when hp is already 0", (t) => {
   assert.equal(restarts, 1, "an armed enter on the recap itself did not restart");
 });
 
+test("a run starts from the title and a resume does not start another", (t) => {
+  const h = createHarness();
+  t.after(() => h.restore());
+  let starts = 0;
+  const shell = mountShell(h.canvas, {
+    onStart() {
+      starts += 1;
+    },
+  });
+  h.elements.get("title-play").dispatch("click", clickEvent());
+  assert.equal(shell.phase, "playing");
+  assert.equal(starts, 1);
+  h.key("Escape");
+  assert.equal(shell.phase, "paused");
+  h.elements.get("pause-resume").dispatch("click", clickEvent());
+  assert.equal(shell.phase, "playing");
+  assert.equal(starts, 1);
+  shell.holdLock();
+  assert.equal(starts, 1);
+});
+
 test("losing the pointer pauses even inside the first second, but not mid-request", async (t) => {
   const h = createHarness();
   t.after(() => h.restore());
