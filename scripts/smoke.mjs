@@ -111,6 +111,31 @@ const errors = [];
 const caseTimings = [];
 const SMOKE_POOL = 2;
 
+async function assertNoGa(page, errors, label) {
+  let report;
+  try {
+    report = await page.evaluate(() => {
+      const layer = window.dataLayer || [];
+      let events = 0;
+      for (const item of layer) {
+        if (item && item[0] === "event") events += 1;
+      }
+      let ga = false;
+      for (const script of document.scripts) {
+        if (/googletagmanager|google-analytics/i.test(script.src || "")) ga = true;
+      }
+      return { gtag: typeof window.gtag, events, ga };
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message.split("\n")[0] : String(error);
+    errors.push(`${label}: analytics probe failed: ${message}`);
+    return;
+  }
+  if (report.gtag !== "undefined" || report.events !== 0 || report.ga) {
+    errors.push(`${label}: analytics leaked ${JSON.stringify(report)}`);
+  }
+}
+
 function noteConsole(page, errors, label) {
   const prefix = label ? `${label} ` : "";
   page.on("console", (message) => {
@@ -3209,6 +3234,7 @@ async function runDevSmoke(browser, errors) {
     if (copiedUrl !== challengeUrl || !/^FRAG — Wave 1 \| 1 frag \| \d{2}:\d{2}$/.test(copiedLine ?? "")) {
       errors.push(`1-frag copy is ${JSON.stringify(copied.text)}`);
     }
+    await assertNoGa(page, errors, "dev run copy");
     await page.evaluate(() => {
       const active = document.activeElement;
       if (active instanceof HTMLElement) active.blur();
@@ -5695,6 +5721,7 @@ async function assertChallenge(browser, errors) {
     const first = await readSpots(page);
     await playFromTitle(page);
     await waitUntilPlaying(page, "challenge play");
+    await assertNoGa(page, errors, "challenge play");
     const played = await readSpots(page);
     if (!(Math.abs((played.y ?? 99) - YARD_DECK_Y) < 0.05)) {
       errors.push(`challenge play was not the yard (y ${played.y})`);
@@ -7270,6 +7297,7 @@ try {
     await page.setViewportSize({ width: 1280, height: 720 });
 
     await assertShellFlow(page, errors);
+    await assertNoGa(page, errors, "preview play");
     await assertReadableType(page, errors, "720p");
     await assertHudLayout(page, errors, "720p");
 

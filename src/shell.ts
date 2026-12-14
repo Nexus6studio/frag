@@ -70,7 +70,13 @@ export interface DebugPose {
 
 export function mountShell(
   canvas: HTMLCanvasElement,
-  hooks?: { onGesture?: () => void; onMute?: () => void; dead?: () => boolean },
+  hooks?: {
+    onGesture?: () => void;
+    onMute?: () => void;
+    dead?: () => boolean;
+    /** Title to play only. Pause resume does not start a run. */
+    onStart?: () => void;
+  },
 ): {
   readonly phase: Phase;
   /** True while the FPS readout (and the dev target volume) is showing. */
@@ -160,8 +166,10 @@ export function mountShell(
 
   function beginPlay(): void {
     if (phase !== "title" && phase !== "paused") return;
+    const starting = phase === "title";
     hooks?.onGesture?.();
     setPhase("playing");
+    if (starting) hooks?.onStart?.();
     requestLock();
   }
 

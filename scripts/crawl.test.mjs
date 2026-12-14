@@ -112,6 +112,7 @@ test("the built site serves crawl files and a press page", { timeout: 180_000 },
 
   const html = fs.readFileSync(path.join(prodDir, "press/index.html"), "utf8");
   assert.equal(html, pressPage());
+  assert.match(html, /count visits, plays, and installs/);
   assert.doesNotMatch(html, /mailto:/i);
   assert.doesNotMatch(html, EMAIL);
   assert.doesNotMatch(html, /<script[^>]+src=/i);

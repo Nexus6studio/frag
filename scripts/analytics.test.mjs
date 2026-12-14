@@ -2,8 +2,16 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
-import { GA_CONFIG, GA_MEASUREMENT_ID, installAnalytics, publishAnalyticsChoice } from "../src/analytics.ts";
-import { PROD_ORIGIN } from "../src/challenge.ts";
+import {
+  GA_CONFIG,
+  GA_MEASUREMENT_ID,
+  installAnalytics,
+  mountProductAnalytics,
+  publishAnalyticsChoice,
+  track,
+} from "../src/analytics.ts";
+import { installAnalytics as installStub, mountProductAnalytics as mountStub, track as trackStub } from "../src/analytics-stub.ts";
+import { PROD_ORIGIN, playMode } from "../src/challenge.ts";
 import {
   CONSENT_KEY,
   CONSENT_WAIT_MS,
@@ -268,6 +276,312 @@ test("corrupt consent storage resets cleanly", () => {
   assert.equal(analyticsToggleChecked(null, "America/New_York"), true);
   assert.equal(analyticsToggleChecked("denied", "America/New_York"), false);
   assert.equal(analyticsToggleChecked("granted", "Europe/Paris"), true);
+});
+
+function events(layer) {
+  return [...(layer ?? [])].filter((item) => item[0] === "event").map((item) => ({ name: item[1], params: item[2] }));
+}
+
+function assertSafeParams(params) {
+  const blob = JSON.stringify(params);
+  assert.doesNotMatch(blob, /seed|https?:|:\/\/|www\./i);
+  for (const [key, value] of Object.entries(params)) {
+    assert.notEqual(key, "seed");
+    assert.notEqual(key, "url");
+    if (typeof value === "string") {
+      assert.ok(value.length <= 16, `${key}=${value}`);
+      assert.doesNotMatch(value, /seed|https?:|:\/\/|www\./i);
+    } else {
+      assert.equal(typeof value, "number");
+      assert.equal(Number.isInteger(value), true);
+      assert.ok(value >= 0);
+    }
+  }
+}
+
+function stubZone(zone) {
+  const real = Intl.DateTimeFormat;
+  Intl.DateTimeFormat = function DateTimeFormat() {
+    return { resolvedOptions: () => ({ timeZone: zone }) };
+  };
+  return () => {
+    Intl.DateTimeFormat = real;
+  };
+}
+
+function grantedProd() {
+  const storage = memory();
+  writeAnalyticsChoice("granted", { localStorage: storage });
+  const prod = page("frag.n6s.ai", storage);
+  installAnalytics();
+  return prod;
+}
+
+test("play mode is daily, else a seed, else free", () => {
+  assert.equal(playMode("", false), "free");
+  assert.equal(playMode("?level=yard", false), "free");
+  assert.equal(playMode("?seed=", false), "free");
+  assert.equal(playMode("?seed=nope", false), "free");
+  assert.equal(playMode("?seed=1.5", false), "free");
+  assert.equal(playMode("?seed=1", false), "challenge");
+  assert.equal(playMode("?level=yard&seed=8&beat=14&wave=5", false), "challenge");
+  assert.equal(playMode("?seed=4&beat=0&wave=1", false), "challenge");
+  assert.equal(playMode("?seed=1", true), "daily");
+  assert.equal(playMode("", true), "daily");
+});
+
+test("each product event fires once with its params", () => {
+  const prod = grantedProd();
+  try {
+    const expected = [
+      ["play_start", { level: "atrium", mode: "free" }],
+      ["play_start", { level: "yard", mode: "daily" }],
+      ["play_start", { level: "atrium", mode: "challenge" }],
+      ["run_end", { level: "atrium", mode: "free", wave: 1, frags: 0, streak: 0 }],
+      ["run_end", { level: "yard", mode: "daily", wave: 4, frags: 9, streak: 3 }],
+      ["challenge_open", { level: "yard" }],
+      ["share_copy", { level: "atrium", mode: "challenge" }],
+      ["app_installed", {}],
+      ["launch_standalone", {}],
+    ];
+    for (const [name, params] of expected) track(name, params);
+    const fired = events(prod.win.dataLayer);
+    assert.equal(fired.length, expected.length);
+    for (let i = 0; i < expected.length; i += 1) {
+      assert.equal(fired[i].name, expected[i][0]);
+      assert.deepEqual(fired[i].params, expected[i][1]);
+      assertSafeParams(fired[i].params);
+    }
+    assertArgumentsEntries(prod.win.dataLayer);
+    const held = fired.length;
+    track("challenge_open", { level: "atrium" });
+    track("launch_standalone", {});
+    assert.equal(events(prod.win.dataLayer).length, held);
+    track("play_start", { level: "yard", mode: "free" });
+    track("share_copy", { level: "yard", mode: "free" });
+    assert.equal(events(prod.win.dataLayer).length, held + 2);
+    assert.equal(prod.scripts.length, 1);
+  } finally {
+    prod.restore();
+  }
+});
+
+test("track does nothing unless the prod tag is already loaded and consent allows it", () => {
+  const parked = page("localhost");
+  try {
+    installAnalytics();
+    parked.restore();
+    const storage = memory();
+    writeAnalyticsChoice("granted", { localStorage: storage });
+    const prod = page("frag.n6s.ai", storage);
+    try {
+      track("play_start", { level: "atrium", mode: "free" });
+      track("app_installed");
+      assert.equal(prod.scripts.length, 0);
+      assert.equal(prod.win.dataLayer, undefined);
+      assert.equal(prod.win.gtag, undefined);
+    } finally {
+      prod.restore();
+    }
+  } finally {
+    parked.restore();
+  }
+
+  for (const hostname of ["localhost", "127.0.0.1", "white-stone-012345678-staging.azurestaticapps.net"]) {
+    const storage = memory();
+    writeAnalyticsChoice("granted", { localStorage: storage });
+    const host = page(hostname, storage);
+    try {
+      installAnalytics();
+      track("run_end", { level: "yard", mode: "challenge", wave: 2, frags: 3, streak: 0 });
+      mountProductAnalytics("?seed=8", "yard");
+      assert.equal(host.scripts.length, 0, hostname);
+      assert.equal(host.win.dataLayer, undefined, hostname);
+      assert.equal(events(host.win.dataLayer).length, 0, hostname);
+    } finally {
+      host.restore();
+    }
+  }
+
+  const deniedZone = stubZone("America/New_York");
+  const deniedStore = memory();
+  writeAnalyticsChoice("denied", { localStorage: deniedStore });
+  const denied = page("frag.n6s.ai", deniedStore);
+  try {
+    installAnalytics();
+    const beforeEvents = events(denied.win.dataLayer).length;
+    track("play_start", { level: "atrium", mode: "free" });
+    track("run_end", { level: "atrium", mode: "free", wave: 1, frags: 1, streak: 0 });
+    track("share_copy", { level: "atrium", mode: "free" });
+    track("app_installed");
+    mountProductAnalytics("?seed=3&level=yard", "yard");
+    assert.equal(events(denied.win.dataLayer).length, beforeEvents);
+    publishAnalyticsChoice("granted");
+    track("play_start", { level: "yard", mode: "challenge" });
+    const afterGrant = events(denied.win.dataLayer);
+    assert.deepEqual(afterGrant.at(-1), { name: "play_start", params: { level: "yard", mode: "challenge" } });
+    publishAnalyticsChoice("denied");
+    const held = events(denied.win.dataLayer).length;
+    track("share_copy", { level: "yard", mode: "challenge" });
+    assert.equal(events(denied.win.dataLayer).length, held);
+  } finally {
+    denied.restore();
+    deniedZone();
+  }
+
+  const europe = stubZone("Europe/Berlin");
+  const unset = page("frag.n6s.ai", memory());
+  try {
+    installAnalytics();
+    const beforeEvents = events(unset.win.dataLayer).length;
+    track("play_start", { level: "atrium", mode: "free" });
+    mountProductAnalytics("?seed=1", "atrium");
+    assert.equal(events(unset.win.dataLayer).length, beforeEvents);
+    assert.equal(unset.scripts.length, 1);
+  } finally {
+    unset.restore();
+    europe();
+  }
+
+  const europeGrant = stubZone("Europe/Berlin");
+  const europeStore = memory();
+  writeAnalyticsChoice("granted", { localStorage: europeStore });
+  const allowed = page("frag.n6s.ai", europeStore);
+  try {
+    installAnalytics();
+    track("share_copy", { level: "atrium", mode: "daily" });
+    assert.deepEqual(events(allowed.win.dataLayer).at(-1), {
+      name: "share_copy",
+      params: { level: "atrium", mode: "daily" },
+    });
+  } finally {
+    allowed.restore();
+    europeGrant();
+  }
+
+  const york = stubZone("America/New_York");
+  const open = page("frag.n6s.ai", memory());
+  try {
+    installAnalytics();
+    track("play_start", { level: "yard", mode: "free" });
+    assert.deepEqual(events(open.win.dataLayer).at(-1), {
+      name: "play_start",
+      params: { level: "yard", mode: "free" },
+    });
+  } finally {
+    open.restore();
+    york();
+  }
+});
+
+test("page-load events fire once and a bad seed does not", () => {
+  const storage = memory();
+  writeAnalyticsChoice("granted", { localStorage: storage });
+  const prod = page("frag.n6s.ai", storage);
+  const listeners = [];
+  prod.win.addEventListener = (type, fn) => {
+    listeners.push([type, fn]);
+  };
+  prod.win.matchMedia = (query) => ({ matches: query === "(display-mode: standalone)" });
+  try {
+    installAnalytics();
+    mountProductAnalytics("?level=atrium&seed=4", "yard");
+    mountProductAnalytics("?seed=9", "atrium");
+    const fired = events(prod.win.dataLayer);
+    assert.deepEqual(
+      fired.map((item) => item.name),
+      ["challenge_open", "launch_standalone"],
+    );
+    assert.deepEqual(fired[0].params, { level: "yard" });
+    assert.deepEqual(fired[1].params, {});
+    const installed = listeners.filter(([type]) => type === "appinstalled");
+    assert.equal(installed.length, 1);
+    installed[0][1]();
+    const names = events(prod.win.dataLayer).map((item) => item.name);
+    assert.deepEqual(names, ["challenge_open", "launch_standalone", "app_installed"]);
+    assert.deepEqual(events(prod.win.dataLayer).at(-1).params, {});
+    for (const item of events(prod.win.dataLayer)) assertSafeParams(item.params);
+  } finally {
+    prod.restore();
+  }
+
+  for (const search of ["", "?level=yard", "?seed=", "?seed=abc", "?seed=1.2", "?SEED=1"]) {
+    const host = grantedProd();
+    host.win.matchMedia = () => ({ matches: false });
+    host.win.addEventListener = () => {};
+    try {
+      mountProductAnalytics(search, "atrium");
+      const names = events(host.win.dataLayer).map((item) => item.name);
+      assert.deepEqual(names, [], search);
+    } finally {
+      host.restore();
+    }
+  }
+});
+
+test("no event param is a long string, a seed, or a url", () => {
+  const prod = grantedProd();
+  try {
+    track("run_end", {
+      level: "yard",
+      mode: "daily",
+      wave: 3,
+      frags: 8,
+      streak: 2,
+      seed: 1654321987,
+      url: "https://frag.n6s.ai/?seed=1654321987",
+      note: "seventeen chars!!",
+    });
+    track("play_start", {
+      level: "https://frag.n6s.ai/?seed=1",
+      mode: "free text that is too long",
+      wave: 1.5,
+      frags: -4,
+      streak: Number.NaN,
+    });
+    const fired = events(prod.win.dataLayer);
+    assert.deepEqual(fired[0], {
+      name: "run_end",
+      params: { level: "yard", mode: "daily", wave: 3, frags: 8, streak: 2 },
+    });
+    assert.deepEqual(fired[1], { name: "play_start", params: {} });
+    const blob = JSON.stringify(fired);
+    assert.doesNotMatch(blob, /seed|https?:|:\/\/|frag\.n6s|seventeen/i);
+    for (const item of fired) assertSafeParams(item.params);
+  } finally {
+    prod.restore();
+  }
+});
+
+test("the frame loop does not call track", () => {
+  const main = fs.readFileSync(path.join(root, "src/main.ts"), "utf8");
+  const frameStart = main.indexOf("function frame(");
+  const frameEnd = main.indexOf("requestAnimationFrame(frame)");
+  assert.ok(frameStart > 0 && frameEnd > frameStart);
+  assert.doesNotMatch(main.slice(frameStart, frameEnd), /\btrack\(/);
+  assert.match(main, /track\("play_start"/);
+  assert.match(main, /track\("run_end"/);
+  assert.match(main, /track\("share_copy"/);
+  assert.match(main, /mountProductAnalytics\(/);
+  assert.doesNotMatch(fs.readFileSync(path.join(root, "src/hud/hud.ts"), "utf8"), /from "\.\.\/analytics/);
+  assert.doesNotMatch(fs.readFileSync(path.join(root, "src/shell.ts"), "utf8"), /analytics/);
+});
+
+test("the portal stub cannot reach gtag", () => {
+  const stub = fs.readFileSync(path.join(root, "src/analytics-stub.ts"), "utf8");
+  assert.doesNotMatch(stub, /gtag|dataLayer|googletagmanager|G-CQ2QTB54NZ/);
+  const host = page("frag.n6s.ai");
+  try {
+    installStub();
+    mountStub("?seed=1", "yard");
+    trackStub("play_start", { level: "atrium", mode: "free" });
+    trackStub("run_end", { level: "yard", mode: "daily", wave: 2, frags: 4, streak: 1 });
+    assert.equal(host.scripts.length, 0);
+    assert.equal(host.win.gtag, undefined);
+    assert.equal(host.win.dataLayer, undefined);
+  } finally {
+    host.restore();
+  }
 });
 
 test("the game CSP allows only the GA4 hosts", () => {

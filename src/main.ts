@@ -15,11 +15,11 @@ import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { ATRIUM_JUMP_PADS, ATRIUM_PADS, ATRIUM_RAMPS, ATRIUM_SPAWN, createAtriumHull, createAtriumMover, needsRespawn } from "./atrium.ts";
-import { installAnalytics } from "./analytics.ts";
+import { installAnalytics, mountProductAnalytics, track } from "./analytics.ts";
 import { mountConsent } from "./consent-ui.ts";
 import { mountPortal, portalBuild } from "./portal.ts";
 import { bootPwa } from "./pwa.ts";
-import { activeChallenge, applyShareMeta, harnessSeed, randomSeed } from "./challenge.ts";
+import { activeChallenge, applyShareMeta, harnessSeed, playMode, randomSeed } from "./challenge.ts";
 import { dailySession, startDailyClock } from "./daily.ts";
 import { rollWavePlan } from "./seed.ts";
 import { waveSpawnCounts } from "./waves.ts";
@@ -147,6 +147,11 @@ let playerDead = (): boolean => false;
 const session = dailySession(window.location.search, new Date(), bootSeed());
 const run = session.run;
 applyShareMeta(run.level);
+const mode = playMode(window.location.search, session.record);
+mountProductAnalytics(window.location.search, run.level);
+const notePlay = (): void => {
+  track("play_start", { level: run.level, mode });
+};
 const titleMenu = mountTitleMenu();
 mountControlCards();
 if (portalBuild()) mountPortal();
@@ -154,6 +159,9 @@ else mountConsent();
 // Listener first, so it runs before the shell. Shown after Play takes focus.
 const touchWarning = mountTouchWarning();
 const shell = mountShell(renderer.domElement, {
+  onStart() {
+    notePlay();
+  },
   onGesture() {
     audio.prime();
   },
@@ -276,6 +284,7 @@ let announcedFrags = 0;
 let announcedClears = 0;
 
 function restartRun(): void {
+  notePlay();
   // The click that leaves the recap is not a shot on the next frame.
   audio.prime();
   audio.cut();
@@ -307,6 +316,18 @@ const hud = mountHud(player, {
   share: () => ({ level: run.level, seed: run.seed, daily: session.record ? session.day : null }),
   challenge: activeChallenge(run),
   daily: session,
+  onRunEnd(stats) {
+    track("run_end", {
+      level: run.level,
+      mode,
+      wave: stats.wave,
+      frags: stats.frags,
+      streak: stats.streak,
+    });
+  },
+  onShare() {
+    track("share_copy", { level: run.level, mode });
+  },
   trackPointer(down, up) {
     onPointerDown = down;
     onPointerUp = up;

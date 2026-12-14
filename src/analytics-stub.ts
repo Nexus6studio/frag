@@ -8,3 +8,8 @@ export function installAnalytics(): void {}
 export function publishAnalyticsChoice(choice: AnalyticsChoice, store: ConsentHost = window): void {
   writeAnalyticsChoice(choice, store);
 }
+
+/** The portal zip has no tag, so events stop here. */
+export function track(): void {}
+
+export function mountProductAnalytics(): void {}
