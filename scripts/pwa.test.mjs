@@ -189,9 +189,19 @@ test("the built app is installable offline and the kill switch clears it", { tim
       assert.equal(armed.urls.includes("/sitemap.xml"), false);
       assert.equal(armed.urls.includes("/llms.txt"), false);
       assert.equal(armed.urls.some((url) => url.startsWith("/press/")), false);
+      assert.equal(armed.urls.some((url) => url.includes("/guide")), false);
       await page.evaluate(() => fetch("/robots.txt"));
       const afterBypass = await page.evaluate(readSw);
       assert.equal(afterBypass.urls.includes("/robots.txt"), false);
+      await page.evaluate(async () => {
+        const response = await fetch("/guide/");
+        if (!response.ok) throw new Error(`guide ${response.status}`);
+        const text = await response.text();
+        if (!text.includes('id="faq"')) throw new Error("guide fetch was not the guide");
+        if (text.includes('id="title-play"')) throw new Error("guide fetch was the game");
+      });
+      const afterGuide = await page.evaluate(readSw);
+      assert.equal(afterGuide.urls.some((url) => url.includes("/guide")), false);
 
       trackAssets = true;
       await page.context().setOffline(true);
@@ -233,6 +243,20 @@ test("the built app is installable offline and the kill switch clears it", { tim
       assert.equal(playing.phase, "playing");
       assert.deepEqual(pageErrors, []);
       assert.deepEqual([...outcomes.entries()].filter(([, value]) => value !== "ok"), []);
+
+      const guideTab = await page.context().newPage();
+      let servedGame = false;
+      try {
+        await guideTab.goto(`${origin}/guide/`, { waitUntil: "commit", timeout: 15_000 });
+        const offlineHtml = await guideTab.content();
+        servedGame = offlineHtml.includes('id="title-play"') || offlineHtml.includes('id="app-shell"');
+      } catch {
+        servedGame = false;
+      }
+      assert.equal(servedGame, false);
+      const offlineCaches = await page.evaluate(readSw);
+      assert.equal(offlineCaches.urls.some((url) => url.includes("/guide")), false);
+      await guideTab.close();
     });
 
     await withContext(browser, origin, async (page) => {
@@ -349,7 +373,7 @@ function assertShell(dir, sha) {
   assert.match(html, /<link rel="manifest" href="\/manifest\.webmanifest"\s*\/?>/);
   const sw = fs.readFileSync(path.join(dir, "sw.js"), "utf8");
   assert.match(sw, new RegExp(`frag-v-${sha}`));
-  for (const token of ["/press/", "/robots.txt", "/sitemap.xml", "/llms.txt", "googletagmanager.com", "google-analytics.com"]) {
+  for (const token of ["/press/", "/guide/", "/robots.txt", "/sitemap.xml", "/llms.txt", "googletagmanager.com", "google-analytics.com"]) {
     assert.ok(sw.includes(token), token);
   }
   const precache = JSON.parse(sw.match(/const PRECACHE = (\[[\s\S]*?\]);/)[1]);
@@ -357,6 +381,7 @@ function assertShell(dir, sha) {
   assert.equal(precache.includes("/sitemap.xml"), false);
   assert.equal(precache.includes("/llms.txt"), false);
   assert.equal(precache.some((url) => url.startsWith("/press/")), false);
+  assert.equal(precache.some((url) => url.includes("/guide")), false);
   const shipped = fs
     .readdirSync(path.join(dir, "assets"))
     .filter((name) => name.endsWith(".js") || name.endsWith(".css"))
@@ -400,7 +425,7 @@ function assertDisableBuild(dir) {
 
 function assertHostingConfig() {
   const config = JSON.parse(fs.readFileSync(path.join(root, "public/staticwebapp.config.json"), "utf8"));
-  for (const exclude of ["/sw.js", "/manifest.webmanifest", "/icons/*"]) {
+  for (const exclude of ["/sw.js", "/manifest.webmanifest", "/icons/*", "/guide/*"]) {
     assert.ok(config.navigationFallback.exclude.includes(exclude), exclude);
   }
   assert.equal(config.mimeTypes[".js"], "application/javascript");
@@ -446,7 +471,7 @@ function serve(req, res, rootOf, replaceOf) {
     res.end();
     return;
   }
-  if (pathname === "/") pathname = "/index.html";
+  if (pathname.endsWith("/")) pathname += "index.html";
   const rootDir = path.resolve(rootOf());
   const full = path.resolve(rootDir, pathname.slice(1));
   if (full !== rootDir && !full.startsWith(rootDir + path.sep)) {

@@ -1,6 +1,8 @@
 import { defineConfig } from "vite";
 import { shortBuildId } from "./src/build.ts";
+import { PROD_ORIGIN } from "./src/challenge.ts";
 import { llmsTxt, pressPage, robotsTxt, sitemapXml } from "./src/crawl.ts";
+import { guidePage } from "./src/guide.ts";
 import { PORTAL_LAYOUT_CSS } from "./src/portal-layout.ts";
 import { manifestBody, precacheUrls, serviceWorkerKillSource, serviceWorkerSource } from "./src/sw-doc.ts";
 
@@ -34,9 +36,16 @@ function swDisabled(): boolean {
 }
 
 function portalDocument(html: string): string {
-  const marked = html.includes("data-frag-portal")
-    ? html
-    : html.replace('<html lang="en">', '<html lang="en" data-frag-portal>');
+  const guideAttr = `id="title-guide" href="${PROD_ORIGIN}/guide/" target="_blank" rel="noopener"`;
+  let linked = html;
+  if (linked.includes('id="title-guide" href="/guide/"')) {
+    linked = linked.replace('id="title-guide" href="/guide/"', guideAttr);
+  } else if (!linked.includes(guideAttr)) {
+    throw new Error("portal guide link missing");
+  }
+  const marked = linked.includes("data-frag-portal")
+    ? linked
+    : linked.replace('<html lang="en">', '<html lang="en" data-frag-portal>');
   const hidden = marked.replace(
     /<label class="setting-check">(\s*)<input data-setting="analytics"/g,
     '<label class="setting-check" hidden>$1<input data-setting="analytics"',
@@ -118,6 +127,7 @@ export default defineConfig(async () => {
           this.emitFile({ type: "asset", fileName: "sitemap.xml", source: sitemapXml() });
           this.emitFile({ type: "asset", fileName: "llms.txt", source: llmsTxt() });
           this.emitFile({ type: "asset", fileName: "press/index.html", source: pressPage(portal) });
+          this.emitFile({ type: "asset", fileName: "guide/index.html", source: guidePage(portal) });
         },
       },
       {
