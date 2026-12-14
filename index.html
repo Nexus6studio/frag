@@ -513,10 +513,40 @@
         text-transform: none;
       }
 
-      #build-hash {
+      #title-footer {
         position: absolute;
         right: 16px;
         bottom: 12px;
+        display: flex;
+        flex-wrap: nowrap;
+        gap: 8px;
+        align-items: center;
+        margin: 0;
+        pointer-events: none;
+        white-space: nowrap;
+      }
+
+      #title-guide {
+        pointer-events: auto;
+        padding: 2px 6px;
+        background: #0a0b10;
+        color: #d5d8e2;
+        font-size: 14px;
+        font-weight: 400;
+        letter-spacing: 0.04em;
+        line-height: 1.2;
+        text-decoration: underline;
+        text-underline-offset: 2px;
+        text-transform: none;
+      }
+
+      #title-guide:focus-visible {
+        outline: 2px solid #00e5ff;
+        outline-offset: 3px;
+      }
+
+      #build-hash {
+        position: static;
         margin: 0;
         padding: 2px 6px;
         background: #0a0b10;
@@ -687,7 +717,10 @@
             <button id="touch-warning-dismiss" type="button">Play anyway</button>
           </div>
         </section>
-        <p id="build-hash" class="build-hash"></p>
+        <p id="title-footer">
+          <a id="title-guide" href="/guide/">Guide</a>
+          <span id="build-hash" class="build-hash"></span>
+        </p>
       </section>
 
       <section

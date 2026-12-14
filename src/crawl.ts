@@ -3,6 +3,7 @@
 // when VITE_FRAG_NOINDEX=1.
 
 import { PROD_ORIGIN } from "./challenge.ts";
+import { GUIDE_URL } from "./guide.ts";
 
 export const PRESS_PITCH =
   "FRAG is a free first-person shooter that runs in a desktop browser, with nothing to install. You take a flechette carbine into the Atrium or the Coolant Yard and fight until you drop.";
@@ -22,7 +23,7 @@ export function robotsTxt(noindex: boolean): string {
 }
 
 export function sitemapXml(): string {
-  const urls = [GAME_URL, PRESS_URL];
+  const urls = [GAME_URL, PRESS_URL, GUIDE_URL];
   const body = urls.map((loc) => `  <url><loc>${loc}</loc></url>`).join("\n");
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${body}\n</urlset>\n`;
 }
@@ -41,6 +42,7 @@ export function llmsTxt(): string {
     "",
     `Play: ${GAME_URL}`,
     `Press: ${PRESS_URL}`,
+    `Guide: ${GUIDE_URL}`,
     "",
   ].join("\n");
 }
@@ -170,6 +172,7 @@ export function pressPage(portal = false): string {
       <p class="by">by Nexus6 Studio</p>
       <p>${PRESS_PITCH}</p>
       <p><a class="play" href="${GAME_URL}">Play now</a></p>
+      <p><a href="${GUIDE_URL}">Guide</a></p>
       <h2>Fact sheet</h2>
       <dl class="facts">${factRows}</dl>
       <h2>Key art</h2>

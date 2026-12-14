@@ -32,6 +32,7 @@ import { YARD_VIEWS } from "../src/yard.ts";
 import { yardWavePlan } from "../src/yard-waves.ts";
 import { GROUND_Y } from "../src/atrium.ts";
 import { challengeLine } from "../src/challenge.ts";
+import { assertGuide } from "./smoke-guide.mjs";
 import { assertPress } from "./smoke-press.mjs";
 import { dailyRoll, dailyTitle, nextDailyLine, previousUtcDay, utcDateKey } from "../src/daily.ts";
 import { YARD_DECK_Y } from "../src/yard.ts";
@@ -577,6 +578,7 @@ async function assertTitleMenu(page, errors, label, panels) {
     const warning = document.querySelector("#title-warning");
     const play = document.querySelector("#title-play");
     const hash = document.querySelector("#build-hash");
+    const guide = document.querySelector("#title-guide");
     const credits = document.querySelector(".title-credits");
     const px = (el) => (el instanceof HTMLElement ? Number.parseFloat(getComputedStyle(el).fontSize) : null);
     const style = (el) => (el instanceof HTMLElement ? getComputedStyle(el) : null);
@@ -600,6 +602,14 @@ async function assertTitleMenu(page, errors, label, panels) {
       warning: (warning?.textContent ?? "").trim(),
       play: (play?.textContent ?? "").trim(),
       hash: hash?.textContent ?? "",
+      guide:
+        guide instanceof HTMLAnchorElement
+          ? {
+              text: (guide.textContent ?? "").trim(),
+              href: guide.getAttribute("href"),
+              hidden: guide.closest("[hidden]") !== null,
+            }
+          : null,
       hashPx: px(hash),
       hashColor: style(hash)?.color ?? "",
       hashBg: style(hash)?.backgroundColor ?? "",
@@ -621,6 +631,9 @@ async function assertTitleMenu(page, errors, label, panels) {
   const buildId = expectedBuildId();
   if (measured.hash !== `build ${buildId}`) {
     errors.push(`${label}: build id is ${JSON.stringify(measured.hash)}, expected build ${buildId}`);
+  }
+  if (!measured.guide || measured.guide.hidden || measured.guide.text !== "Guide" || measured.guide.href !== "/guide/") {
+    errors.push(`${label}: guide link ${JSON.stringify(measured.guide)}`);
   }
   if (!(measured.hashPx >= 14)) errors.push(`${label}: build id is ${measured.hashPx}px`);
   if (measured.warning.includes(buildId)) errors.push(`${label}: build id was written into the warning`);
@@ -7459,6 +7472,7 @@ try {
       }),
     );
     await assertPress(browser, origin, errors);
+    await assertGuide(browser, origin, errors);
 
     if (errors.length > 0) {
       console.error(errors.join("\n"));

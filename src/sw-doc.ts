@@ -28,7 +28,7 @@ export function manifestBody(): string {
   )}\n`;
 }
 
-/** App shell plus hashed build assets. Press, robots, sitemap, and llms stay out. */
+/** App shell plus hashed build assets. Press, guide, robots, sitemap, and llms stay out. */
 export function precacheUrls(emitted: readonly string[]): string[] {
   const urls = new Set<string>(["/", "/index.html", "/manifest.webmanifest", ICON_192, ICON_512]);
   for (const file of emitted) {
@@ -41,8 +41,8 @@ export function serviceWorkerSource(version: string, precache: readonly string[]
   const cache = `frag-v-${version}`;
   return `const CACHE = ${JSON.stringify(cache)};
 const PRECACHE = ${JSON.stringify(precache)};
-const BYPASS_EXACT = ["/robots.txt", "/sitemap.xml", "/llms.txt", "/press"];
-const BYPASS_PREFIXES = ["/press/"];
+const BYPASS_EXACT = ["/robots.txt", "/sitemap.xml", "/llms.txt", "/press", "/guide"];
+const BYPASS_PREFIXES = ["/press/", "/guide/"];
 const CROSS_ORIGIN_HOSTS = ["googletagmanager.com", "google-analytics.com", "analytics.google.com"];
 
 function bypass(url) {

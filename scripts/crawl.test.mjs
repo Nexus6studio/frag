@@ -2,11 +2,13 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
+import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { PROD_ORIGIN } from "../src/challenge.ts";
 import { llmsTxt, pressPage, robotsTxt, sitemapXml } from "../src/crawl.ts";
+import { guidePage } from "../src/guide.ts";
 
 const root = path.resolve(import.meta.dirname, "..");
 const EMAIL = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i;
@@ -83,7 +85,7 @@ function viteBuild(outDir, noindex) {
   });
 }
 
-test("the built site serves crawl files and a press page", { timeout: 180_000 }, () => {
+test("the built site serves crawl files, a press page, and a guide", { timeout: 180_000 }, async () => {
   const prodDir = fs.mkdtempSync(path.join(os.tmpdir(), "frag-crawl-prod-"));
   const stageDir = fs.mkdtempSync(path.join(os.tmpdir(), "frag-crawl-stage-"));
   const prodBuild = viteBuild(prodDir, false);
@@ -94,7 +96,7 @@ test("the built site serves crawl files and a press page", { timeout: 180_000 },
   const xml = fs.readFileSync(path.join(prodDir, "sitemap.xml"), "utf8");
   assert.equal(xml, sitemapXml());
   const locs = parseSitemap(xml);
-  assert.deepEqual(locs, [`${PROD_ORIGIN}/`, `${PROD_ORIGIN}/press/`]);
+  assert.deepEqual(locs, [`${PROD_ORIGIN}/`, `${PROD_ORIGIN}/press/`, `${PROD_ORIGIN}/guide/`]);
 
   assert.equal(fs.readFileSync(path.join(prodDir, "robots.txt"), "utf8"), robotsTxt(false));
   assert.equal(fs.readFileSync(path.join(stageDir, "robots.txt"), "utf8"), robotsTxt(true));
@@ -109,6 +111,7 @@ test("the built site serves crawl files and a press page", { timeout: 180_000 },
   assert.match(llms, /&daily=YYYY-MM-DD/);
   assert.match(llms, new RegExp(`${PROD_ORIGIN.replace(/[.]/g, "\\.")}/`));
   assert.match(llms, new RegExp(`${PROD_ORIGIN.replace(/[.]/g, "\\.")}/press/`));
+  assert.match(llms, new RegExp(`${PROD_ORIGIN.replace(/[.]/g, "\\.")}/guide/`));
 
   const html = fs.readFileSync(path.join(prodDir, "press/index.html"), "utf8");
   assert.equal(html, pressPage());
@@ -130,9 +133,21 @@ test("the built site serves crawl files and a press page", { timeout: 180_000 },
   assert.doesNotMatch(html, /aggregateRating|reviewCount|ratingValue/i);
   assert.equal(JSON.stringify(card.data).includes("aggregateRating"), false);
 
+  const guideHtml = fs.readFileSync(path.join(prodDir, "guide/index.html"), "utf8");
+  assert.equal(guideHtml, guidePage());
+  assert.equal(fs.readFileSync(path.join(stageDir, "guide/index.html"), "utf8"), guidePage());
+  const guideCard = jsonLd(guideHtml);
+  assert.equal(guideCard.data["@type"], "FAQPage");
+
   const hash = crypto.createHash("sha256").update(card.raw, "utf8").digest("base64");
+  const guideHash = crypto.createHash("sha256").update(guideCard.raw, "utf8").digest("base64");
   const config = JSON.parse(fs.readFileSync(path.join(root, "public/staticwebapp.config.json"), "utf8"));
   assert.ok(config.globalHeaders["Content-Security-Policy"].includes(`'sha256-${hash}'`), "press JSON-LD is not allowed by CSP");
+  assert.ok(
+    config.globalHeaders["Content-Security-Policy"].includes(`'sha256-${guideHash}'`),
+    "guide JSON-LD is not allowed by CSP",
+  );
+  assert.ok(config.navigationFallback.exclude.includes("/guide/*"));
   const exclude = config.navigationFallback.exclude.join("\n");
   assert.match(exclude, /xml/);
   assert.match(exclude, /txt/);
@@ -160,4 +175,66 @@ test("the built site serves crawl files and a press page", { timeout: 180_000 },
     assert.match(html, new RegExp(`src="/press/${name}"`));
     assert.match(html, new RegExp(`alt="[^"]+"[^>]*src="/press/${name}"|src="/press/${name}"[^>]*alt="[^"]+"`));
   }
+
+  await assertStagingGuide(stageDir);
 });
+
+function serveStatic(dir) {
+  const rootDir = path.resolve(dir);
+  const server = http.createServer((req, res) => {
+    const url = new URL(req.url ?? "/", "http://127.0.0.1");
+    let pathname = decodeURIComponent(url.pathname);
+    if (pathname.includes("\0")) {
+      res.writeHead(400);
+      res.end();
+      return;
+    }
+    if (pathname.endsWith("/")) pathname += "index.html";
+    const full = path.resolve(rootDir, pathname.slice(1));
+    if (full !== rootDir && !full.startsWith(`${rootDir}${path.sep}`)) {
+      res.writeHead(403);
+      res.end();
+      return;
+    }
+    if (!fs.existsSync(full) || !fs.statSync(full).isFile()) {
+      res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
+      res.end("missing");
+      return;
+    }
+    const ext = path.extname(full);
+    const type = ext === ".html" ? "text/html; charset=utf-8" : ext === ".txt" ? "text/plain; charset=utf-8" : "application/octet-stream";
+    res.writeHead(200, { "Content-Type": type });
+    fs.createReadStream(full).pipe(res);
+  });
+  return new Promise((resolve) => {
+    server.listen(0, "127.0.0.1", () => resolve(server));
+  });
+}
+
+async function assertStagingGuide(dir) {
+  const server = await serveStatic(dir);
+  try {
+    const address = server.address();
+    const port = typeof address === "object" && address ? address.port : 0;
+    const origin = `http://127.0.0.1:${port}`;
+    const guide = await fetch(`${origin}/guide/`);
+    assert.equal(guide.status, 200);
+    assert.match(guide.headers.get("content-type") ?? "", /text\/html/);
+    const body = await guide.text();
+    assert.equal(body, guidePage());
+    assert.match(body, /id="faq"/);
+    assert.doesNotMatch(body, /id="title-play"|id="app-shell"/);
+    assert.doesNotMatch(body, /googletagmanager|google-analytics|gtag\(/i);
+    const missing = await fetch(`${origin}/guide/missing`);
+    assert.equal(missing.status, 404);
+    assert.doesNotMatch(await missing.text(), /id="title-play"/);
+    const robots = await fetch(`${origin}/robots.txt`);
+    const robotsBody = await robots.text();
+    assert.match(robotsBody, /^Disallow: \/$/m);
+    assert.doesNotMatch(robotsBody, /^Allow:/m);
+    const home = await fetch(`${origin}/`);
+    assert.match(await home.text(), /<meta name="robots" content="noindex"/);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+}

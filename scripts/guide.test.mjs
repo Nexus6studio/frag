@@ -1,0 +1,100 @@
+import assert from "node:assert/strict";
+import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import test from "node:test";
+import { challengeVerdict, PROD_ORIGIN } from "../src/challenge.ts";
+import { playerControlLines } from "../src/controls.ts";
+import { llmsTxt, pressPage, sitemapXml } from "../src/crawl.ts";
+import { streakAtRiskLine } from "../src/daily.ts";
+import { GUIDE_DESCRIPTION, GUIDE_FAQ, GUIDE_TITLE, GUIDE_URL, guideJsonLd, guidePage } from "../src/guide.ts";
+import { serviceWorkerSource } from "../src/sw-doc.ts";
+import { WISP_TELEGRAPH } from "../src/wisp.ts";
+
+const root = path.resolve(import.meta.dirname, "..");
+
+const REQUIRED_FAQ = [
+  ["Is Frag free?", "Yes, it's free in the browser with no download or account."],
+  ["Does it work on a phone or tablet?", "It needs a keyboard and mouse."],
+  ["Is it Quake?", "No. It's an original game inspired by classic arena shooters, with no id code or assets."],
+  ["Is there gore?", "Yes, blood and gibs on fictional enemies only, with a warning before play."],
+  ["Does it save my scores?", "Yes, on this device only."],
+];
+
+function faqPairs(html) {
+  const block = html.split('<section id="faq">')[1]?.split("</section>")[0] ?? "";
+  return [...block.matchAll(/<h3>([^<]*)<\/h3><p>([^<]*)<\/p>/g)].map((match) => [match[1], match[2]]);
+}
+
+function controlLines(html) {
+  const block = html.split('<ul id="controls">')[1]?.split("</ul>")[0] ?? "";
+  return [...block.matchAll(/<li>([^<]*)<\/li>/g)].map((match) => match[1]);
+}
+
+test("the guide FAQ matches its JSON-LD and the required answers", () => {
+  assert.ok(GUIDE_FAQ.length >= 5 && GUIDE_FAQ.length <= 7);
+  const html = guidePage();
+  const visible = faqPairs(html);
+  const data = JSON.parse(guideJsonLd());
+  assert.equal(data["@type"], "FAQPage");
+  const linked = data.mainEntity.map((entry) => [entry.name, entry.acceptedAnswer.text]);
+  assert.deepEqual(visible, linked);
+  assert.deepEqual(visible, REQUIRED_FAQ);
+  assert.equal(html.includes(guideJsonLd()), true);
+  assert.match(html, new RegExp(`rel="canonical" href="${GUIDE_URL.replace(/[.]/g, "\\.")}"`));
+  assert.match(html, new RegExp(`property="og:url" content="${GUIDE_URL.replace(/[.]/g, "\\.")}"`));
+  assert.match(html, new RegExp(`property="og:image" content="${PROD_ORIGIN.replace(/[.]/g, "\\.")}/og/atrium\\.png"`));
+  assert.match(html, new RegExp(`<title>${GUIDE_TITLE}</title>`));
+  assert.match(html, new RegExp(`name="description" content="${GUIDE_DESCRIPTION.replace(/[.]/g, "\\.")}"`));
+  assert.doesNotMatch(html, /<script[^>]+src=/i);
+  assert.doesNotMatch(html, /googletagmanager|google-analytics|gtag\(/i);
+  assert.doesNotMatch(html, /localStorage|sessionStorage/);
+  const imgs = [...html.matchAll(/<img\b[^>]*>/g)].map((match) => match[0]);
+  assert.equal(imgs.length, 4);
+  for (const img of imgs) assert.match(img, /alt="[^"]+"/);
+});
+
+test("the guide controls match playerControlLines and the tips stay tied to the code", () => {
+  const html = guidePage();
+  assert.deepEqual(controlLines(html), [...playerControlLines()]);
+  assert.ok(WISP_TELEGRAPH > 0);
+  assert.match(html, /a glow announces the burst/);
+  const enforcer = fs.readFileSync(path.join(root, "src/enforcer.ts"), "utf8");
+  assert.match(enforcer, /a round stops on a wall/);
+  assert.match(html, /a wall stops its stun-blaster/);
+  const rusher = fs.readFileSync(path.join(root, "src/rusher.ts"), "utf8");
+  assert.match(rusher, /during the windup is a miss/);
+  assert.match(html, /strafing out of reach during that windup makes the lunge miss/);
+  assert.equal(streakAtRiskLine(1, false), null);
+  assert.match(streakAtRiskLine(2, false) ?? "", /play today to keep it/);
+  assert.match(streakAtRiskLine(2, true) ?? "", /Come back tomorrow/);
+  assert.match(html, /play today to keep it/);
+  assert.match(html, /come back tomorrow/);
+  assert.equal(challengeVerdict({ frags: 2, wave: 3 }, { beat: 1, wave: 1 }), "Challenge beaten");
+  assert.equal(challengeVerdict({ frags: 0, wave: 1 }, { beat: 2, wave: 1 }), "Challenge missed");
+  assert.match(html, /Challenge beaten or Challenge missed/);
+  assert.match(html, /Contains blood and gibs on fictional enemies/);
+  assert.match(html, /There is no last wave/);
+});
+
+test("crawl files name the guide and the footer link is in the title", () => {
+  const locs = [...sitemapXml().matchAll(/<loc>([^<]+)<\/loc>/g)].map((match) => match[1]);
+  assert.deepEqual(locs, [`${PROD_ORIGIN}/`, `${PROD_ORIGIN}/press/`, GUIDE_URL]);
+  assert.match(llmsTxt(), new RegExp(`Guide: ${GUIDE_URL.replace(/[.]/g, "\\.")}`));
+  assert.match(pressPage(), new RegExp(`href="${GUIDE_URL.replace(/[.]/g, "\\.")}">Guide</a>`));
+  const index = fs.readFileSync(path.join(root, "index.html"), "utf8");
+  assert.match(index, /id="title-guide" href="\/guide\/">Guide<\/a>/);
+  const portal = guidePage(true);
+  assert.match(portal, /src="\.\.\/press\/atrium\.webp"/);
+  assert.doesNotMatch(portal, /src="\/press\//);
+  assert.doesNotMatch(portal, /src="\/og\//);
+  assert.match(portal, /This packaged copy does not install/);
+  const config = JSON.parse(fs.readFileSync(path.join(root, "public/staticwebapp.config.json"), "utf8"));
+  assert.ok(config.navigationFallback.exclude.includes("/guide/*"));
+  const hash = crypto.createHash("sha256").update(guideJsonLd(), "utf8").digest("base64");
+  assert.ok(config.globalHeaders["Content-Security-Policy"].includes(`'sha256-${hash}'`));
+  const sw = serviceWorkerSource("abc1234", ["/"]);
+  assert.match(sw, /"\/guide\/"/);
+  assert.equal(sw.includes('"/guide"'), true);
+  assert.doesNotMatch(sw, /PRECACHE = \["\/guide/);
+});

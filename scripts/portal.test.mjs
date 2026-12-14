@@ -69,6 +69,7 @@ test("the portal build uses relative assets and omits the GA4 tag", { timeout: 1
     [...source.matchAll(/<label class="setting-check">\s*<input data-setting="analytics"/g)].length,
     2,
   );
+  assert.match(source, /id="title-guide" href="\/guide\/"/);
   assert.doesNotMatch(source, /data-frag-portal/);
   assert.doesNotMatch(source, /\.setting-check\[hidden\]/);
 
@@ -91,6 +92,13 @@ test("the portal build uses relative assets and omits the GA4 tag", { timeout: 1
   assert.doesNotMatch(html, /googletagmanager/);
   assert.doesNotMatch(html, /gtag\s*\(/);
   assert.match(bundled, /https:\/\/frag\.n6s\.ai\//);
+  assert.match(html, /id="title-guide" href="https:\/\/frag\.n6s\.ai\/guide\/" target="_blank" rel="noopener"/);
+  assert.doesNotMatch(html, /href="\/guide\/"/);
+  const guide = fs.readFileSync(path.join(dist, "guide/index.html"), "utf8");
+  assert.match(guide, /src="\.\.\/press\/atrium\.webp"/);
+  assert.doesNotMatch(guide, /src="\/press\//);
+  assert.doesNotMatch(guide, /src="\/og\//);
+  assert.match(guide, /This packaged copy does not install/);
   assert.match(bundled, /Play full at frag\.n6s\.ai/);
   assert.match(bundled, /Click to play/);
 

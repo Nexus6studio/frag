@@ -6,6 +6,7 @@ import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
+import { PROD_ORIGIN } from "../src/challenge.ts";
 import { dailyTitle, nextDailyLine, previousUtcDay, utcDateKey } from "../src/daily.ts";
 import { packDir, unpackZip } from "./pack-portal.mjs";
 
@@ -717,6 +718,46 @@ async function assertPortalDailyLines(page, frame, errors, capturePage) {
   return frame;
 }
 
+async function assertPortalGuideLink(frame, errors, label) {
+  const link = await frame.evaluate(() => {
+    const el = document.querySelector("#title-guide");
+    if (!(el instanceof HTMLAnchorElement)) return null;
+    const rect = el.getBoundingClientRect();
+    const style = getComputedStyle(el);
+    return {
+      text: (el.textContent ?? "").trim(),
+      href: el.getAttribute("href"),
+      target: el.getAttribute("target"),
+      rel: el.getAttribute("rel"),
+      px: Number.parseFloat(style.fontSize),
+      hidden: el.closest("[hidden]") !== null || style.display === "none",
+      left: rect.left,
+      top: rect.top,
+      right: rect.right,
+      bottom: rect.bottom,
+      width: rect.width,
+      height: rect.height,
+      vw: window.innerWidth,
+      vh: window.innerHeight,
+    };
+  });
+  if (!link) {
+    errors.push(`${label}: guide link missing`);
+    return;
+  }
+  if (link.hidden) errors.push(`${label}: guide link hidden`);
+  if (link.text !== "Guide") errors.push(`${label}: guide text ${JSON.stringify(link.text)}`);
+  if (link.href !== `${PROD_ORIGIN}/guide/`) errors.push(`${label}: guide href ${link.href}`);
+  if (link.target !== "_blank") errors.push(`${label}: guide target ${link.target}`);
+  if (!String(link.rel ?? "").split(/\s+/).includes("noopener")) errors.push(`${label}: guide rel ${link.rel}`);
+  if (!(link.px >= 14)) errors.push(`${label}: guide is ${link.px}px`);
+  if (outsideBox(link, link.vw, link.vh)) {
+    errors.push(
+      `${label}: guide clipped at ${link.left.toFixed(0)},${link.top.toFixed(0)} ${link.right.toFixed(0)},${link.bottom.toFixed(0)} in ${link.vw}x${link.vh}`,
+    );
+  }
+}
+
 export async function assertPortalFrame(browser, errors, helpers) {
   const { noteConsole, readTitleDraw, assertTitleDraw, capturePage, waitForPort, waitForSimGoal, root, host } =
     helpers;
@@ -851,6 +892,7 @@ export async function assertPortalFrame(browser, errors, helpers) {
         errors.push(`${label}: iframe is ${chrome.width}x${chrome.height}`);
       }
       assertTitleFits(chrome, errors, label);
+      await assertPortalGuideLink(frame, errors, label);
       await capturePortal(page, frame, capturePage, `portal-title-${size.width}x${size.height}.png`);
       await frame.locator("#title-settings").click();
       await frame.evaluate(
