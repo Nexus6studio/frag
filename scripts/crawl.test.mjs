@@ -36,6 +36,29 @@ test("robots.txt allows production and blocks staging", () => {
   assert.doesNotMatch(staged, /Sitemap:/);
 });
 
+const CONTENT_WARNING = "Contains blood and gibs on fictional enemies, plus flashing lights.";
+
+function titleWarningSentence() {
+  const title = fs.readFileSync(path.join(root, "index.html"), "utf8");
+  const match = title.match(/id="title-warning"[^>]*>([^<]+)</);
+  assert.ok(match, "title warning missing");
+  return match[1].trim();
+}
+
+test("press shows the title and guide content warning once", () => {
+  const sentence = titleWarningSentence();
+  assert.equal(sentence, CONTENT_WARNING);
+  assert.equal(guidePage().split(sentence).length - 1, 1, "guide warning drifted from the title screen");
+  for (const portal of [false, true]) {
+    const html = pressPage(portal);
+    const count = html.split(sentence).length - 1;
+    assert.equal(count, 1, `press warning drifted (portal=${portal})`);
+    const at = html.indexOf(sentence);
+    const fact = html.indexOf("<h2>Fact sheet</h2>");
+    assert.ok(at > html.indexOf("<h1>FRAG</h1>") && fact > at, "warning is not beside the fact sheet");
+  }
+});
+
 function parseSitemap(xml) {
   assert.match(xml, /^<\?xml/);
   assert.doesNotMatch(xml, /<html[\s>]/i);
@@ -115,6 +138,9 @@ test("the built site serves crawl files, a press page, and a guide", { timeout: 
 
   const html = fs.readFileSync(path.join(prodDir, "press/index.html"), "utf8");
   assert.equal(html, pressPage());
+  const sentence = titleWarningSentence();
+  assert.equal(html.split(sentence).length - 1, 1);
+  assert.equal(fs.readFileSync(path.join(stageDir, "press/index.html"), "utf8").split(sentence).length - 1, 1);
   assert.match(html, /count visits, plays, and installs/);
   assert.doesNotMatch(html, /mailto:/i);
   assert.doesNotMatch(html, EMAIL);

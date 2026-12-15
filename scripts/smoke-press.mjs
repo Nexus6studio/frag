@@ -6,6 +6,7 @@ import path from "node:path";
 import { PROD_ORIGIN } from "../src/challenge.ts";
 
 const root = path.resolve(import.meta.dirname, "..");
+const CONTENT_WARNING = "Contains blood and gibs on fictional enemies, plus flashing lights.";
 
 async function assertServed(origin, errors, pathname, allowedTypes, inspect) {
   let response;
@@ -75,14 +76,20 @@ async function assertPressPage(browser, origin, errors, viewport, shot) {
   try {
     const response = await page.goto(`${origin}/press/`, { waitUntil: "load", timeout: 15_000 });
     if (!response || response.status() !== 200) errors.push(`${label}: status ${response?.status()}`);
-    const layout = await page.evaluate(() => {
+    const layout = await page.evaluate((sentence) => {
       const root = document.documentElement;
       const small = [];
+      const warningHits = [];
       for (const el of document.querySelectorAll("body *")) {
         if (!(el instanceof HTMLElement)) continue;
         if (!el.innerText || !el.innerText.trim()) continue;
         const size = Number.parseFloat(getComputedStyle(el).fontSize);
         if (!(size >= 14)) small.push(`${el.tagName.toLowerCase()} ${size}`);
+        const own = [...el.childNodes]
+          .filter((node) => node.nodeType === Node.TEXT_NODE)
+          .map((node) => node.textContent ?? "")
+          .join("");
+        if (own.includes(sentence)) warningHits.push({ tag: el.tagName.toLowerCase(), size, text: own.trim() });
       }
       const imgs = [...document.querySelectorAll("img")].map((img) => ({
         alt: img.getAttribute("alt"),
@@ -95,12 +102,24 @@ async function assertPressPage(browser, origin, errors, viewport, shot) {
         clientWidth: root.clientWidth,
         small,
         imgs,
+        warningCount: document.body.innerText.split(sentence).length - 1,
+        warningHits,
       };
-    });
+    }, CONTENT_WARNING);
     if (layout.overflow) {
       errors.push(`${label}: horizontal overflow ${layout.scrollWidth} > ${layout.clientWidth}`);
     }
     if (layout.small.length > 0) errors.push(`${label}: text under 14px ${layout.small.join(", ")}`);
+    if (layout.warningCount !== 1) {
+      errors.push(`${label}: content warning count ${layout.warningCount}`);
+    }
+    if (layout.warningHits.length !== 1) {
+      errors.push(`${label}: content warning element count ${layout.warningHits.length}`);
+    } else if (!(layout.warningHits[0].size >= 14)) {
+      errors.push(`${label}: content warning ${layout.warningHits[0].size}px`);
+    } else if (layout.warningHits[0].text !== CONTENT_WARNING) {
+      errors.push(`${label}: content warning text ${JSON.stringify(layout.warningHits[0].text)}`);
+    }
     if (layout.imgs.length < 5) errors.push(`${label}: expected 5 images, saw ${layout.imgs.length}`);
     for (const img of layout.imgs) {
       if (!img.alt || !img.alt.trim()) errors.push(`${label}: img missing alt ${img.src}`);
