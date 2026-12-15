@@ -288,7 +288,7 @@ function assertShareCard(html, label) {
   assert.equal(card.data.gamePlatform, "Web browser");
   assert.equal(card.data.applicationCategory, "Game");
   assert.equal(String(card.data.offers.price), "0");
-  assert.equal(card.data.author.name, "Nexus6 Studio");
+  assert.equal(card.data.author.name, "Nexus6Studio");
   assert.equal(card.data.image, `${PROD_ORIGIN}/og/atrium.png`);
   return card;
 }

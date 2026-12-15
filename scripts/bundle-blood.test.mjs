@@ -5,7 +5,7 @@ import path from "node:path";
 import test from "node:test";
 import { WISP_FLUID_COLOR, WISP_GIB_METAL, WISP_GIB_PLASTIC } from "../src/wisp.ts";
 
-const WARNING = "Contains blood and gibs on fictional enemies.";
+const WARNING = "Contains blood and gibs on fictional enemies, plus flashing lights.";
 
 test("the shipped bundle warns about blood and keeps drone gore mechanical", { timeout: 180_000 }, () => {
   assert.equal(readsAsBlood(WISP_FLUID_COLOR), false);

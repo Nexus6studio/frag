@@ -83,9 +83,9 @@ test("fails on an installed GPL package, including a nested one", () => {
 
 test("fails when an asset has no provenance row or an empty source or license", () => {
   const root = makeRepo({
-    "ASSETS.md": `${ASSETS_HEADER}| public/ok.png | texture | generated in-house | CC0-1.0 | Nexus6 Studio | 2026-11-20 |
-| public/blank-license.png | texture | generated in-house |  | Nexus6 Studio | 2026-11-20 |
-| src/assets/blank-source.wav | audio |  | CC0-1.0 | Nexus6 Studio | 2026-11-20 |
+    "ASSETS.md": `${ASSETS_HEADER}| public/ok.png | texture | generated in-house | CC0-1.0 | Nexus6Studio | 2026-11-20 |
+| public/blank-license.png | texture | generated in-house |  | Nexus6Studio | 2026-11-20 |
+| src/assets/blank-source.wav | audio |  | CC0-1.0 | Nexus6Studio | 2026-11-20 |
 `,
     "node_modules/ok-lib/package.json": pkg("ok-lib", "MIT"),
     "public/ok.png": "not-a-real-png",
@@ -109,7 +109,7 @@ test("fails when an asset has no provenance row or an empty source or license", 
 
 test("passes a clean tree and the real repository when it is clean", () => {
   const root = makeRepo({
-    "ASSETS.md": `${ASSETS_HEADER}| public/ok.png | texture | generated in-house | CC0-1.0 | Nexus6 Studio | 2026-11-20 |
+    "ASSETS.md": `${ASSETS_HEADER}| public/ok.png | texture | generated in-house | CC0-1.0 | Nexus6Studio | 2026-11-20 |
 `,
     "node_modules/ok-lib/package.json": pkg("ok-lib", "0BSD"),
     "node_modules/@scope/util/package.json": pkg("@scope/util", "BSD-2-Clause"),

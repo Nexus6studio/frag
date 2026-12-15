@@ -14,7 +14,7 @@ import { WISP_TELEGRAPH } from "../src/wisp.ts";
 const root = path.resolve(import.meta.dirname, "..");
 
 const REQUIRED_FAQ = [
-  ["Is Frag free?", "Yes, it's free in the browser with no download or account."],
+  ["Is FRAG free?", "Yes, it's free in the browser with no download or account."],
   ["Does it work on a phone or tablet?", "It needs a keyboard and mouse."],
   ["Is it Quake?", "No. It's an original game inspired by classic arena shooters, with no id code or assets."],
   ["Is there gore?", "Yes, blood and gibs on fictional enemies only, with a warning before play."],

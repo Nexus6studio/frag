@@ -2,7 +2,7 @@
   "name": "frag",
   "private": true,
   "version": "0.0.0",
-  "description": "Frag, a client-side browser FPS by Nexus6 Studio.",
+  "description": "FRAG, a client-side browser FPS by Nexus6Studio.",
   "license": "MIT",
   "type": "module",
   "engines": {
