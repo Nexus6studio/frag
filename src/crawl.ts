@@ -8,6 +8,8 @@ import { GUIDE_URL } from "./guide.ts";
 export const PRESS_PITCH =
   "FRAG is a free first-person shooter that runs in a desktop browser, with nothing to install. You take a flechette carbine into the Atrium or the Coolant Yard and fight until you drop.";
 
+const CONTENT_WARNING = "Contains blood and gibs on fictional enemies, plus flashing lights.";
+
 const PRESS_URL = `${PROD_ORIGIN}/press/`;
 const GAME_URL = `${PROD_ORIGIN}/`;
 const KEY_ART = `${PROD_ORIGIN}/og/atrium.png`;
@@ -173,6 +175,7 @@ export function pressPage(portal = false): string {
       <p>${PRESS_PITCH}</p>
       <p><a class="play" href="${GAME_URL}">Play now</a></p>
       <p><a href="${GUIDE_URL}">Guide</a></p>
+      <p>${CONTENT_WARNING}</p>
       <h2>Fact sheet</h2>
       <dl class="facts">${factRows}</dl>
       <h2>Key art</h2>
