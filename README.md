@@ -1,10 +1,10 @@
-# Frag
+# FRAG
 
-Frag is a browser first-person shooter by Nexus6 Studio. It is a three.js / WebGL game written in TypeScript and built with Vite. The shipped site is static files only and runs entirely in the browser. Hosting is Azure Static Web Apps.
+FRAG is a browser first-person shooter by Nexus6Studio. It is a three.js / WebGL game written in TypeScript and built with Vite. The shipped site is static files only and runs entirely in the browser. Hosting is Azure Static Web Apps.
 
 ## License
 
-Frag is MIT licensed. Copyright (c) 2026 Nexus6 Studio. See [LICENSE](LICENSE).
+FRAG is MIT licensed. Copyright (c) 2026 Nexus6Studio. See [LICENSE](LICENSE).
 
 Every non-code asset (models, textures, sounds, music, fonts, maps) needs one provenance row in [ASSETS.md](ASSETS.md) before it can be merged.
 

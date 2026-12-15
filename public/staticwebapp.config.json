@@ -65,6 +65,6 @@
     "X-Content-Type-Options": "nosniff",
     "X-Frame-Options": "DENY",
     "Referrer-Policy": "no-referrer",
-    "Content-Security-Policy": "default-src 'self'; script-src 'self' 'sha256-bai+fQDjuiNVNnAmljm7i3RdQc/z+D9Tn2w83cSdRgQ=' 'sha256-AvfJuvfyzwWWY2pd+pQ5bzT5r3ywMfxaOECBGT7cdKM=' 'sha256-1zgUoQCQNvNuzX8GZK2Aze8Amh2uCVVkbvT7x7E2urg=' https://www.googletagmanager.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.google-analytics.com https://www.googletagmanager.com; font-src 'self'; connect-src 'self' https://*.google-analytics.com https://*.analytics.google.com https://www.googletagmanager.com; worker-src 'self' blob:; frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'none'; frame-ancestors 'none'"
+    "Content-Security-Policy": "default-src 'self'; script-src 'self' 'sha256-VPI6dZ+bIM/QkiZKm2vvptyldUto6sTnJE88cuGVooQ=' 'sha256-h11xE8y8ZwBB50c6xUIGQN6HSJBa4PIfAMx1ljXiD5w=' 'sha256-oUZzD0sREhziYejC3riP9KRbqJp5lA2ASGMBcGtLy9M=' https://www.googletagmanager.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.google-analytics.com https://www.googletagmanager.com; font-src 'self'; connect-src 'self' https://*.google-analytics.com https://*.analytics.google.com https://www.googletagmanager.com; worker-src 'self' blob:; frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'none'; frame-ancestors 'none'"
   }
 }

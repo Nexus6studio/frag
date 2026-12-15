@@ -13,7 +13,7 @@ const GAME_URL = `${PROD_ORIGIN}/`;
 const KEY_ART = `${PROD_ORIGIN}/og/atrium.png`;
 
 const PRIVACY_ASKED =
-  "Frag uses Google Analytics on frag.n6s.ai to count visits, plays, and installs, and players in the EU, UK and Switzerland are asked first.";
+  "FRAG uses Google Analytics on frag.n6s.ai to count visits, plays, and installs, and players in the EU, UK, and Switzerland are asked first.";
 const PRIVACY_LOCAL =
   "There are no ads and no accounts, and scores stay on your device.";
 
@@ -58,7 +58,7 @@ function pressJsonLd(): string {
     gamePlatform: "Desktop browser",
     applicationCategory: "Game",
     offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
-    author: { "@type": "Organization", name: "Nexus6 Studio" },
+    author: { "@type": "Organization", name: "Nexus6Studio" },
     image: KEY_ART,
   });
 }
@@ -169,7 +169,7 @@ export function pressPage(portal = false): string {
     <main>
       <p class="eyebrow">Press</p>
       <h1>FRAG</h1>
-      <p class="by">by Nexus6 Studio</p>
+      <p class="by">by Nexus6Studio</p>
       <p>${PRESS_PITCH}</p>
       <p><a class="play" href="${GAME_URL}">Play now</a></p>
       <p><a href="${GUIDE_URL}">Guide</a></p>

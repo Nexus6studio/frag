@@ -164,7 +164,7 @@ async function visibleText(page, selector) {
   return page.locator(selector).innerText();
 }
 
-const TITLE_WARNING = "Contains blood and gibs on fictional enemies.";
+const TITLE_WARNING = "Contains blood and gibs on fictional enemies, plus flashing lights.";
 
 function expectedBuildId() {
   const env = process.env.GITHUB_SHA?.trim() ?? "";

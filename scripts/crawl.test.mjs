@@ -124,12 +124,12 @@ test("the built site serves crawl files, a press page, and a guide", { timeout: 
   assert.match(html, new RegExp(`property="og:url" content="${PROD_ORIGIN.replace(/[.]/g, "\\.")}/press/"`));
   assert.match(html, /Play now/);
   assert.match(html, /https:\/\/github\.com\/Nexus6studio\/frag/);
-  assert.match(html, /by Nexus6 Studio/);
+  assert.match(html, /by Nexus6Studio/);
   const card = jsonLd(html);
   assert.equal(card.data["@type"], "VideoGame");
   assert.equal(String(card.data.offers.price), "0");
   assert.equal(card.data.offers.priceCurrency, "USD");
-  assert.equal(card.data.author.name, "Nexus6 Studio");
+  assert.equal(card.data.author.name, "Nexus6Studio");
   assert.equal(card.data.url, `${PROD_ORIGIN}/press/`);
   assert.doesNotMatch(html, /aggregateRating|reviewCount|ratingValue/i);
   assert.equal(JSON.stringify(card.data).includes("aggregateRating"), false);

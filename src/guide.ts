@@ -17,7 +17,7 @@ export const GUIDE_DESCRIPTION =
 
 /** Visible Q&A. The JSON-LD is built from this same list. */
 export const GUIDE_FAQ: ReadonlyArray<readonly [string, string]> = [
-  ["Is Frag free?", "Yes, it's free in the browser with no download or account."],
+  ["Is FRAG free?", "Yes, it's free in the browser with no download or account."],
   ["Does it work on a phone or tablet?", "It needs a keyboard and mouse."],
   [
     "Is it Quake?",
@@ -133,11 +133,11 @@ export function guidePage(portal = false): string {
     <main>
       <p class="eyebrow">Guide</p>
       <h1>FRAG</h1>
-      <p class="by">by Nexus6 Studio</p>
+      <p class="by">by Nexus6Studio</p>
       <p>${GUIDE_DESCRIPTION}</p>
       <p><a class="play" href="${GAME_URL}">Play now</a><a href="${PRESS_URL}">Press</a></p>
       <h2>How to play</h2>
-      <p>The title warns you before play: Contains blood and gibs on fictional enemies.</p>
+      <p>The title warns you before play: Contains blood and gibs on fictional enemies, plus flashing lights.</p>
       <p>Click Play to start. That click asks the browser to lock the mouse pointer.</p>
       <p>Waves keep coming. There is no last wave.</p>
       <p>When you die, the recap shows the wave, the frags, and the time. Click the recap to restart.</p>

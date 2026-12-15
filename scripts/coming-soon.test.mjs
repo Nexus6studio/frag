@@ -15,7 +15,7 @@ test("coming soon placeholder stays offline and has no script sources", () => {
   const html = read("coming-soon/index.html");
   assert.match(html, /<h1>FRAG<\/h1>/);
   assert.match(html, /Coming soon/);
-  assert.match(html, /A Nexus6 Studio browser FPS/);
+  assert.match(html, /A Nexus6Studio browser FPS/);
   assert.doesNotMatch(html, /https?:/i);
   assert.doesNotMatch(html, /<script\b[^>]*\bsrc\s*=/i);
   assert.doesNotMatch(html, /localStorage/);
