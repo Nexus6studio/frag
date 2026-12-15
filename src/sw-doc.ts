@@ -10,8 +10,8 @@ const ICON_512 = "/icons/icon-512.png";
 export function manifestBody(): string {
   return `${JSON.stringify(
     {
-      name: "Frag",
-      short_name: "Frag",
+      name: "FRAG",
+      short_name: "FRAG",
       description: "Fast cyberpunk arena FPS. Plays in your browser.",
       start_url: "/",
       scope: "/",
