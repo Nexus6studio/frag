@@ -74,7 +74,7 @@ Rule (D-12): no profanity and no gore language beyond "blood and gibs" in market
 
 **Product:** **FRAG** is used in the title-screen wordmark, page titles ("FRAG — guide", "FRAG — press"), meta, analytics strip, touch notice, Schema.org name and share text. **Frag** is used in the README, GDD, itch draft, GitHub description, coming-soon title, and three live strings: the FAQ "Is Frag free?", the overlay "Frag will restore the scene when it can.", and the /press/ privacy text. Rule (D-5): FRAG everywhere, including running text; these strings are being fixed.
 
-**Studio name:** "Nexus6Studio", one word, no space (Mike, Dec 15 2026). Never write "Nexus6Studio" or "Nexus6Studio". The GitHub org handle "Nexus6studio" appears only in URLs.
+**Studio name:** "Nexus6Studio", one word, no space (Mike, Dec 15 2026). Never write "Nexus6 Studio" or "Nexus 6 Studio". The GitHub org handle "Nexus6studio" appears only in URLs.
 
 | Kind | Use | Live description | Don't use |
 |---|---|---|---|
