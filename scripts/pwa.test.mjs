@@ -354,8 +354,10 @@ function expectedBuildId() {
 
 function assertShell(dir, sha) {
   const manifest = JSON.parse(fs.readFileSync(path.join(dir, "manifest.webmanifest"), "utf8"));
-  assert.equal(manifest.name, "Frag");
-  assert.equal(manifest.short_name, "Frag");
+  assert.equal(manifest.name, "FRAG");
+  assert.equal(manifest.short_name, "FRAG");
+  assert.notEqual(manifest.name, "Frag");
+  assert.notEqual(manifest.short_name, "Frag");
   assert.equal(manifest.description, "Fast cyberpunk arena FPS. Plays in your browser.");
   assert.equal(manifest.start_url, "/");
   assert.equal(manifest.scope, "/");
@@ -377,6 +379,7 @@ function assertShell(dir, sha) {
     assert.ok(sw.includes(token), token);
   }
   const precache = JSON.parse(sw.match(/const PRECACHE = (\[[\s\S]*?\]);/)[1]);
+  assert.ok(precache.includes("/manifest.webmanifest"));
   assert.equal(precache.includes("/robots.txt"), false);
   assert.equal(precache.includes("/sitemap.xml"), false);
   assert.equal(precache.includes("/llms.txt"), false);
@@ -507,7 +510,11 @@ function serve(req, res, rootOf, replaceOf) {
 async function assertMime(origin) {
   const manifest = await fetch(`${origin}/manifest.webmanifest`);
   assert.equal(manifest.headers.get("content-type"), "application/manifest+json");
-  assert.equal((await manifest.json()).name, "Frag");
+  const manifestJson = await manifest.json();
+  assert.equal(manifestJson.name, "FRAG");
+  assert.equal(manifestJson.short_name, "FRAG");
+  assert.notEqual(manifestJson.name, "Frag");
+  assert.notEqual(manifestJson.short_name, "Frag");
   const sw = await fetch(`${origin}/sw.js`);
   assert.equal(sw.headers.get("content-type"), "application/javascript");
   assert.match(sw.headers.get("cache-control") ?? "", /no-cache/);
