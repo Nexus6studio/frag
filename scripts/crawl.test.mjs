@@ -90,6 +90,32 @@ function parseSitemap(xml) {
   return locs;
 }
 
+function analyticsTags(html) {
+  return [...html.matchAll(/<script type="module" src="(\/assets\/[^"]+\.js)"><\/script>/g)].map((match) => match[1]);
+}
+
+function withoutAnalytics(html) {
+  return html.replace(/\n *<script type="module" src="\/assets\/[^"]+\.js"><\/script>/, "");
+}
+
+function chunkWithGtag(dir, entry) {
+  const pending = [entry];
+  const seen = new Set();
+  let found = "";
+  while (pending.length > 0) {
+    const href = pending.pop();
+    if (!href || seen.has(href)) continue;
+    seen.add(href);
+    const file = path.join(dir, href.replace(/^\/+/, ""));
+    const text = fs.readFileSync(file, "utf8");
+    if (text.includes("googletagmanager.com/gtag/js")) found = text;
+    for (const match of text.matchAll(/["'](\.\/[^"']+\.js)["']/g)) {
+      pending.push(path.posix.join(path.posix.dirname(href), match[1]));
+    }
+  }
+  return found;
+}
+
 function jsonLd(html) {
   const match = html.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/);
   assert.ok(match, "JSON-LD missing");
@@ -137,14 +163,22 @@ test("the built site serves crawl files, a press page, and a guide", { timeout: 
   assert.match(llms, new RegExp(`${PROD_ORIGIN.replace(/[.]/g, "\\.")}/guide/`));
 
   const html = fs.readFileSync(path.join(prodDir, "press/index.html"), "utf8");
-  assert.equal(html, pressPage());
+  const tags = analyticsTags(html);
+  assert.deepEqual(tags, analyticsTags(fs.readFileSync(path.join(prodDir, "guide/index.html"), "utf8")));
+  assert.equal(tags.length, 1);
+  const gtagChunk = chunkWithGtag(prodDir, tags[0]);
+  const consentAt = gtagChunk.indexOf("consent");
+  const gtagAt = gtagChunk.indexOf("googletagmanager.com/gtag/js");
+  assert.ok(consentAt >= 0 && gtagAt > consentAt, "gtag script is not after consent");
+  assert.match(gtagChunk, /G-CQ2QTB54NZ/);
+  assert.equal(withoutAnalytics(html), pressPage());
   const sentence = titleWarningSentence();
   assert.equal(html.split(sentence).length - 1, 1);
   assert.equal(fs.readFileSync(path.join(stageDir, "press/index.html"), "utf8").split(sentence).length - 1, 1);
   assert.match(html, /count visits, plays, and installs/);
   assert.doesNotMatch(html, /mailto:/i);
   assert.doesNotMatch(html, EMAIL);
-  assert.doesNotMatch(html, /<script[^>]+src=/i);
+  assert.doesNotMatch(withoutAnalytics(html), /<script[^>]+src=/i);
   assert.doesNotMatch(html, /googletagmanager|google-analytics|gtag\(/i);
   assert.match(html, new RegExp(`rel="canonical" href="${PROD_ORIGIN.replace(/[.]/g, "\\.")}/press/"`));
   assert.match(html, new RegExp(`property="og:url" content="${PROD_ORIGIN.replace(/[.]/g, "\\.")}/press/"`));
@@ -161,8 +195,12 @@ test("the built site serves crawl files, a press page, and a guide", { timeout: 
   assert.equal(JSON.stringify(card.data).includes("aggregateRating"), false);
 
   const guideHtml = fs.readFileSync(path.join(prodDir, "guide/index.html"), "utf8");
-  assert.equal(guideHtml, guidePage());
-  assert.equal(fs.readFileSync(path.join(stageDir, "guide/index.html"), "utf8"), guidePage());
+  assert.equal(withoutAnalytics(guideHtml), guidePage());
+  const stageGuide = fs.readFileSync(path.join(stageDir, "guide/index.html"), "utf8");
+  assert.equal(analyticsTags(stageGuide).length, 1);
+  assert.equal(withoutAnalytics(stageGuide), guidePage());
+  const stagePress = fs.readFileSync(path.join(stageDir, "press/index.html"), "utf8");
+  assert.deepEqual(analyticsTags(stagePress), analyticsTags(stageGuide));
   const guideCard = jsonLd(guideHtml);
   assert.equal(guideCard.data["@type"], "FAQPage");
 
@@ -248,7 +286,8 @@ async function assertStagingGuide(dir) {
     assert.equal(guide.status, 200);
     assert.match(guide.headers.get("content-type") ?? "", /text\/html/);
     const body = await guide.text();
-    assert.equal(body, guidePage());
+    assert.equal(withoutAnalytics(body), guidePage());
+    assert.equal(analyticsTags(body).length, 1);
     assert.match(body, /id="faq"/);
     assert.doesNotMatch(body, /id="title-play"|id="app-shell"/);
     assert.doesNotMatch(body, /googletagmanager|google-analytics|gtag\(/i);

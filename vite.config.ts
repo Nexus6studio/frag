@@ -35,6 +35,26 @@ function swDisabled(): boolean {
   return env?.VITE_FRAG_DISABLE_SW === "1";
 }
 
+function pageAnalyticsSrc(
+  bundle: Record<string, { type?: string; facadeModuleId?: string | null; fileName?: string }>,
+): string {
+  for (const item of Object.values(bundle)) {
+    const id = item.facadeModuleId ?? "";
+    if (item.type === "chunk" && id.endsWith("/page-analytics.ts") && item.fileName) return `/${item.fileName}`;
+  }
+  return "";
+}
+
+function withPageAnalytics(html: string, src: string): string {
+  if (!src) return html;
+  if (!/^\/assets\/[A-Za-z0-9._-]+\.js$/.test(src)) throw new Error(`page analytics src ${src}`);
+  if (!html.includes("</body>")) throw new Error("page analytics mount");
+  return html.replace(
+    /\n([ \t]*)<\/body>/,
+    `\n$1  <script type="module" src="${src}"></script>\n$1</body>`,
+  );
+}
+
 function portalDocument(html: string): string {
   const guideAttr = `id="title-guide" href="${PROD_ORIGIN}/guide/" target="_blank" rel="noopener"`;
   let linked = html;
@@ -122,12 +142,17 @@ export default defineConfig(async () => {
       },
       {
         name: "frag-crawl",
-        generateBundle() {
+        generateBundle(
+          _options: unknown,
+          bundle: Record<string, { type?: string; facadeModuleId?: string | null; fileName?: string }>,
+        ) {
+          const src = portal ? "" : pageAnalyticsSrc(bundle);
+          if (!portal && !src) throw new Error("page analytics chunk missing");
           this.emitFile({ type: "asset", fileName: "robots.txt", source: robotsTxt(stagingNoindex()) });
           this.emitFile({ type: "asset", fileName: "sitemap.xml", source: sitemapXml() });
           this.emitFile({ type: "asset", fileName: "llms.txt", source: llmsTxt() });
-          this.emitFile({ type: "asset", fileName: "press/index.html", source: pressPage(portal) });
-          this.emitFile({ type: "asset", fileName: "guide/index.html", source: guidePage(portal) });
+          this.emitFile({ type: "asset", fileName: "press/index.html", source: withPageAnalytics(pressPage(portal), src) });
+          this.emitFile({ type: "asset", fileName: "guide/index.html", source: withPageAnalytics(guidePage(portal), src) });
         },
       },
       {
@@ -173,6 +198,14 @@ export default defineConfig(async () => {
       chunkSizeWarningLimit: 640,
       outDir: portal ? "dist-portal" : "dist",
       emptyOutDir: true,
+      rollupOptions: portal
+        ? undefined
+        : {
+            input: {
+              index: new URL("./index.html", import.meta.url).pathname,
+              pageAnalytics: new URL("./src/page-analytics.ts", import.meta.url).pathname,
+            },
+          },
     },
   };
 });
