@@ -18,7 +18,7 @@ export const GUIDE_DESCRIPTION =
 /** Visible Q&A. The JSON-LD is built from this same list. */
 export const GUIDE_FAQ: ReadonlyArray<readonly [string, string]> = [
   ["Is FRAG free?", "Yes, it's free in the browser with no download or account."],
-  ["Does it work on a phone or tablet?", "It needs a keyboard and mouse."],
+  ["Does it work on a phone or tablet?", "No. FRAG needs a keyboard and mouse. Touch alone can't play."],
   [
     "Is it Quake?",
     "No. It's an original game inspired by classic arena shooters, with no id code or assets.",
@@ -149,9 +149,9 @@ export function guidePage(portal = false): string {
         <li>UNIT-7 Hound. It walks in armor, and a wall stops its stun-blaster.</li>
         <li>Cyber-Ganger Rusher. It lunges after a windup, and strafing out of reach during that windup makes the lunge miss.</li>
       </ul>
-      <h2>Arenas</h2>
-      <p>Atrium. An enclosed arena with a central well, a concourse, catwalks, ramps, and stairs. Falling through the floor respawns you on the south concourse.</p>
-      <p>Coolant Yard. An open rooftop with coolant trenches, tanks, a raised control booth, and one jump pad.</p>
+      <h2>Levels</h2>
+      <p>The Atrium. An enclosed arena with a central well, a concourse, catwalks, ramps, and stairs. Falling through the floor respawns you on the south concourse.</p>
+      <p>The Coolant Yard. An open rooftop with coolant trenches, tanks, a raised control booth, and one jump pad.</p>
       <h2>Daily challenge and streaks</h2>
       <p>Daily picks the level and the seed from the UTC date, so every browser plays the same arena that day. The streak is saved on this device when that run ends. From a streak of two, the title tells you to play today to keep it. After you do, it tells you to come back tomorrow.</p>
       <h2>Challenge links</h2>

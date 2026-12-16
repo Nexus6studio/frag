@@ -8,6 +8,11 @@ import { GUIDE_URL } from "./guide.ts";
 export const PRESS_PITCH =
   "FRAG is a free first-person shooter that runs in a desktop browser, with nothing to install. You take a flechette carbine into the Atrium or the Coolant Yard and fight until you drop.";
 
+const PRESS_DESCRIPTION =
+  "FRAG is a free first-person shooter that runs in a desktop browser, with nothing to install.";
+
+const PRESS_TITLE = "FRAG — press";
+
 const CONTENT_WARNING = "Contains blood and gibs on fictional enemies, plus flashing lights.";
 
 const PRESS_URL = `${PROD_ORIGIN}/press/`;
@@ -78,12 +83,14 @@ export function pressPage(portal = false): string {
     ["Genre", "First-person shooter"],
     ["Platform", "Desktop browser"],
     ["Price", "Free"],
-    ["Levels", "Atrium and Coolant Yard"],
+    ["Levels", "the Atrium and the Coolant Yard"],
     [
       "Controls",
       "WASD moves. The mouse looks. Space jumps. Left mouse fires, right mouse charges a burst, and R reloads. Esc pauses. M mutes.",
     ],
+    ["Developer", "Nexus6Studio"],
     ["License", '<a href="https://github.com/Nexus6studio/frag">MIT</a>'],
+    ["Source", '<a href="https://github.com/Nexus6studio/frag">https://github.com/Nexus6studio/frag</a>'],
   ];
   const factRows = facts
     .map(([term, value]) => `<div><dt>${term}</dt><dd>${value}</dd></div>`)
@@ -104,17 +111,17 @@ export function pressPage(portal = false): string {
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>FRAG — press</title>
-    <meta name="description" content="${PRESS_PITCH}" />
+    <meta name="description" content="${PRESS_DESCRIPTION}" />
     <link rel="canonical" href="${PRESS_URL}" />
-    <meta property="og:title" content="FRAG" />
-    <meta property="og:description" content="${PRESS_PITCH}" />
+    <meta property="og:title" content="${PRESS_TITLE}" />
+    <meta property="og:description" content="${PRESS_DESCRIPTION}" />
     <meta property="og:url" content="${PRESS_URL}" />
     <meta property="og:image" content="${KEY_ART}" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="FRAG" />
-    <meta name="twitter:description" content="${PRESS_PITCH}" />
+    <meta name="twitter:title" content="${PRESS_TITLE}" />
+    <meta name="twitter:description" content="${PRESS_DESCRIPTION}" />
     <meta name="twitter:image" content="${KEY_ART}" />
     <script type="application/ld+json">${pressJsonLd()}</script>
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%23111118'/%3E%3C/svg%3E" />
