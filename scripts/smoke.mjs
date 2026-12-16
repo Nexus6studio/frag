@@ -4918,7 +4918,7 @@ async function readSteadyDraw(page) {
   return best;
 }
 
-const CONSENT_COPY = "FRAG uses Google Analytics to count plays. No ads, no accounts.";
+const CONSENT_COPY = "FRAG uses Google Analytics to count visits, plays, and installs. No ads, no accounts.";
 
 function boxesOverlap(a, b) {
   if (!a || !b) return false;
