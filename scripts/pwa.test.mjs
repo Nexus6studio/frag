@@ -392,6 +392,7 @@ function assertShell(dir, sha) {
   assert.doesNotMatch(missingPage, /canonical/);
   const sw = fs.readFileSync(path.join(dir, "sw.js"), "utf8");
   assert.match(sw, new RegExp(`frag-v-${sha}`));
+  assert.match(sw, /mode === "navigate" && url\.pathname !== "\/" && url\.pathname !== "\/index\.html"\) return/);
   for (const token of ["/press/", "/guide/", "/robots.txt", "/sitemap.xml", "/llms.txt", "googletagmanager.com", "google-analytics.com"]) {
     assert.ok(sw.includes(token), token);
   }
