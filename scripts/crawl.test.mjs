@@ -174,13 +174,13 @@ test("the built site serves crawl files, a press page, and a guide", { timeout: 
     config.globalHeaders["Content-Security-Policy"].includes(`'sha256-${guideHash}'`),
     "guide JSON-LD is not allowed by CSP",
   );
-  assert.ok(config.navigationFallback.exclude.includes("/guide/*"));
-  const exclude = config.navigationFallback.exclude.join("\n");
-  assert.match(exclude, /xml/);
-  assert.match(exclude, /txt/);
-  assert.match(exclude, /sitemap\.xml/);
-  assert.match(exclude, /robots\.txt/);
-  assert.match(exclude, /llms\.txt/);
+  assert.equal(config.navigationFallback, undefined);
+  assert.deepEqual(config.responseOverrides, { "404": { rewrite: "/404.html", statusCode: 404 } });
+  const missingPage = fs.readFileSync(path.join(prodDir, "404.html"), "utf8");
+  assert.match(missingPage, /<meta name="robots" content="noindex"/);
+  assert.doesNotMatch(missingPage, /rel="canonical"/);
+  assert.match(missingPage, /href="\/"/);
+  assert.doesNotMatch(missingPage, /googletagmanager|gtag\(/i);
   assert.match(config.mimeTypes[".xml"], /xml/);
   assert.match(config.mimeTypes[".txt"], /text\/plain/);
   for (const [route, type] of [

@@ -271,7 +271,13 @@ function assertShareCard(html, label) {
   assert.equal(description, SHARE_DESCRIPTION, `${label} description`);
   assert.match(html, new RegExp(SHARE_DESCRIPTION.replace(/[.]/g, "\\.")), `${label} description`);
   assert.match(html, /id="title-about"/);
-  assert.match(html, /property="og:title"/);
+  assert.equal(metaContent(html, "property", "og:title"), "FRAG — free cyberpunk browser FPS");
+  assert.equal(metaContent(html, "property", "og:type"), "website");
+  assert.equal(metaContent(html, "property", "og:site_name"), "FRAG by Nexus6Studio");
+  assert.equal(metaContent(html, "property", "og:image:alt"), "FRAG: the Atrium arena");
+  assert.equal(metaContent(html, "name", "twitter:title"), "FRAG — free cyberpunk browser FPS");
+  assert.equal(metaContent(html, "name", "twitter:image:alt"), "FRAG: the Atrium arena");
+  assert.match(html, /<link rel="icon" href="\/favicon-48\.png" sizes="48x48" type="image\/png"/);
   assert.match(html, /property="og:description"/);
   assert.match(html, /property="og:url" content="https:\/\/frag\.n6s\.ai\//);
   assert.match(html, /property="og:image" content="https:\/\/frag\.n6s\.ai\/og\/atrium\.png"/);

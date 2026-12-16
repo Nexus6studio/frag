@@ -94,6 +94,9 @@ test("the portal build uses relative assets and omits the GA4 tag", { timeout: 1
   assert.doesNotMatch(html, /gtag\s*\(/);
   assert.match(bundled, /https:\/\/frag\.n6s\.ai\//);
   assert.match(html, /id="title-guide" href="https:\/\/frag\.n6s\.ai\/guide\/" target="_blank" rel="noopener"/);
+  assert.match(html, /href="https:\/\/frag\.n6s\.ai\/press\/" target="_blank" rel="noopener">Press<\/a>/);
+  assert.match(html, /href="\.\/favicon-48\.png"/);
+  assert.equal(fs.existsSync(path.join(dist, "404.html")), false);
   assert.doesNotMatch(html, /href="\/guide\/"/);
   const guide = fs.readFileSync(path.join(dist, "guide/index.html"), "utf8");
   assert.match(guide, /src="\.\.\/press\/atrium\.webp"/);
