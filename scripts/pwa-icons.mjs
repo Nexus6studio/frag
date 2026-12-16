@@ -98,7 +98,28 @@ function paint(size) {
   return png(size, size, rgba);
 }
 
-const outDir = path.resolve(process.argv[2] ?? path.join(import.meta.dirname, "..", "public", "icons"));
+function ico(size, pngBytes) {
+  const header = Buffer.alloc(6);
+  header.writeUInt16LE(0, 0);
+  header.writeUInt16LE(1, 2);
+  header.writeUInt16LE(1, 4);
+  const entry = Buffer.alloc(16);
+  entry[0] = size >= 256 ? 0 : size;
+  entry[1] = size >= 256 ? 0 : size;
+  entry.writeUInt16LE(1, 4);
+  entry.writeUInt16LE(32, 6);
+  entry.writeUInt32LE(pngBytes.length, 8);
+  entry.writeUInt32LE(22, 12);
+  return Buffer.concat([header, entry, pngBytes]);
+}
+
+const explicit = process.argv[2];
+const outDir = path.resolve(explicit ?? path.join(import.meta.dirname, "..", "public", "icons"));
+const faviconDir = explicit ? outDir : path.resolve(import.meta.dirname, "..", "public");
 fs.mkdirSync(outDir, { recursive: true });
+fs.mkdirSync(faviconDir, { recursive: true });
 fs.writeFileSync(path.join(outDir, "icon-192.png"), paint(192));
 fs.writeFileSync(path.join(outDir, "icon-512.png"), paint(512));
+const png48 = paint(48);
+fs.writeFileSync(path.join(faviconDir, "favicon-48.png"), png48);
+fs.writeFileSync(path.join(faviconDir, "favicon.ico"), ico(48, png48));

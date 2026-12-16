@@ -8,6 +8,8 @@ Asset binaries live under `public/` or `src/assets/`. CI job `build` runs `scrip
 | --- | --- | --- | --- | --- | --- |
 | public/icons/icon-192.png | image | Procedural install icon drawn by scripts/pwa-icons.mjs. No external asset. | MIT | Nexus6Studio | 2026-12-11 |
 | public/icons/icon-512.png | image | Procedural install icon drawn by scripts/pwa-icons.mjs. No external asset. | MIT | Nexus6Studio | 2026-12-11 |
+| public/favicon-48.png | image | Procedural install icon drawn at 48px by scripts/pwa-icons.mjs, the same original mark as public/icons/icon-192.png. No external asset. | MIT | Nexus6Studio | 2026-12-16 |
+| public/favicon.ico | image | ICO container of public/favicon-48.png, written by scripts/pwa-icons.mjs. No external asset. | MIT | Nexus6Studio | 2026-12-16 |
 | public/og/atrium.png | image | In-engine render of the Atrium from the Frag client, FRAG wordmark composited in scripts/og.mjs. No external asset. | MIT | Nexus6Studio | 2026-11-30 |
 | public/og/yard.png | image | In-engine render of the Coolant Yard from the Frag client, FRAG wordmark composited in scripts/og.mjs. No external asset. | MIT | Nexus6Studio | 2026-11-30 |
 | public/press/atrium.webp | image | In-engine capture of the Atrium from the Frag client. No external asset. | MIT | Nexus6Studio | 2026-12-04 |

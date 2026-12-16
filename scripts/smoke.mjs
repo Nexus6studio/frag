@@ -636,6 +636,16 @@ async function assertTitleMenu(page, errors, label, panels) {
               hidden: guide.closest("[hidden]") !== null,
             }
           : null,
+      press: (() => {
+        const link = document.querySelector('#title-footer a[href="/press/"]');
+        return link instanceof HTMLAnchorElement
+          ? {
+              text: (link.textContent ?? "").trim(),
+              href: link.getAttribute("href"),
+              hidden: link.closest("[hidden]") !== null,
+            }
+          : null;
+      })(),
       hashPx: px(hash),
       hashColor: style(hash)?.color ?? "",
       hashBg: style(hash)?.backgroundColor ?? "",
@@ -660,6 +670,9 @@ async function assertTitleMenu(page, errors, label, panels) {
   }
   if (!measured.guide || measured.guide.hidden || measured.guide.text !== "Guide" || measured.guide.href !== "/guide/") {
     errors.push(`${label}: guide link ${JSON.stringify(measured.guide)}`);
+  }
+  if (!measured.press || measured.press.hidden || measured.press.text !== "Press" || measured.press.href !== "/press/") {
+    errors.push(`${label}: press link ${JSON.stringify(measured.press)}`);
   }
   if (!(measured.hashPx >= 14)) errors.push(`${label}: build id is ${measured.hashPx}px`);
   if (measured.warning.includes(buildId)) errors.push(`${label}: build id was written into the warning`);

@@ -116,6 +116,17 @@ test("install icons are the procedural originals", () => {
     assert.deepEqual(shipped, fresh, name);
     assert.deepEqual(pngSize(shipped), { width: size, height: size });
   }
+  for (const name of ["favicon-48.png", "favicon.ico"]) {
+    const shipped = fs.readFileSync(path.join(root, "public", name));
+    const fresh = fs.readFileSync(path.join(out, name));
+    assert.deepEqual(shipped, fresh, name);
+  }
+  assert.deepEqual(pngSize(fs.readFileSync(path.join(root, "public/favicon-48.png"))), { width: 48, height: 48 });
+  const ico = fs.readFileSync(path.join(root, "public/favicon.ico"));
+  assert.equal(ico.readUInt16LE(2), 1);
+  assert.equal(ico[6], 48);
+  assert.equal(ico[7], 48);
+  assert.deepEqual(ico.subarray(22), fs.readFileSync(path.join(root, "public/favicon-48.png")));
   fs.rmSync(out, { recursive: true, force: true });
 });
 
@@ -373,8 +384,15 @@ function assertShell(dir, sha) {
 
   const html = fs.readFileSync(path.join(dir, "index.html"), "utf8");
   assert.match(html, /<link rel="manifest" href="\/manifest\.webmanifest"\s*\/?>/);
+  assert.match(html, /<link rel="icon" href="\/favicon-48\.png" sizes="48x48" type="image\/png"/);
+  assert.equal(fs.existsSync(path.join(dir, "favicon.ico")), true);
+  assert.equal(fs.existsSync(path.join(dir, "favicon-48.png")), true);
+  const missingPage = fs.readFileSync(path.join(dir, "404.html"), "utf8");
+  assert.match(missingPage, /name="robots" content="noindex"/);
+  assert.doesNotMatch(missingPage, /canonical/);
   const sw = fs.readFileSync(path.join(dir, "sw.js"), "utf8");
   assert.match(sw, new RegExp(`frag-v-${sha}`));
+  assert.match(sw, /mode === "navigate" && url\.pathname !== "\/" && url\.pathname !== "\/index\.html"\) return/);
   for (const token of ["/press/", "/guide/", "/robots.txt", "/sitemap.xml", "/llms.txt", "googletagmanager.com", "google-analytics.com"]) {
     assert.ok(sw.includes(token), token);
   }
@@ -428,9 +446,8 @@ function assertDisableBuild(dir) {
 
 function assertHostingConfig() {
   const config = JSON.parse(fs.readFileSync(path.join(root, "public/staticwebapp.config.json"), "utf8"));
-  for (const exclude of ["/sw.js", "/manifest.webmanifest", "/icons/*", "/guide/*"]) {
-    assert.ok(config.navigationFallback.exclude.includes(exclude), exclude);
-  }
+  assert.equal(config.navigationFallback, undefined);
+  assert.deepEqual(config.responseOverrides["404"], { rewrite: "/404.html", statusCode: 404 });
   assert.equal(config.mimeTypes[".js"], "application/javascript");
   assert.equal(config.mimeTypes[".webmanifest"], "application/manifest+json");
   assert.equal(config.mimeTypes[".png"], "image/png");

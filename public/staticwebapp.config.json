@@ -1,20 +1,4 @@
 {
-  "navigationFallback": {
-    "rewrite": "/index.html",
-    "exclude": [
-      "/assets/*",
-      "/sitemap.xml",
-      "/robots.txt",
-      "/llms.txt",
-      "/press/*",
-      "/guide/*",
-      "/og/*",
-      "/sw.js",
-      "/manifest.webmanifest",
-      "/icons/*",
-      "/*.{css,js,map,json,txt,xml,svg,png,ico,webp,woff,woff2}"
-    ]
-  },
   "mimeTypes": {
     ".xml": "application/xml",
     ".txt": "text/plain",
@@ -61,6 +45,12 @@
       }
     }
   ],
+  "responseOverrides": {
+    "404": {
+      "rewrite": "/404.html",
+      "statusCode": 404
+    }
+  },
   "globalHeaders": {
     "X-Content-Type-Options": "nosniff",
     "X-Frame-Options": "DENY",

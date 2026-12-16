@@ -106,6 +106,9 @@ self.addEventListener("fetch", (event) => {
     return;
   }
   if (bypass(url)) return;
+  // Only the app shell is served from the cache. Any other navigation,
+  // including a real 404, is left to the browser so the host status is kept.
+  if (event.request.mode === "navigate" && url.pathname !== "/" && url.pathname !== "/index.html") return;
   event.respondWith(handle(event, url));
 });
 

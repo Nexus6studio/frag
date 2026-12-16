@@ -83,14 +83,16 @@ test("crawl files name the guide and the footer link is in the title", () => {
   assert.match(llmsTxt(), new RegExp(`Guide: ${GUIDE_URL.replace(/[.]/g, "\\.")}`));
   assert.match(pressPage(), new RegExp(`href="${GUIDE_URL.replace(/[.]/g, "\\.")}">Guide</a>`));
   const index = fs.readFileSync(path.join(root, "index.html"), "utf8");
-  assert.match(index, /id="title-guide" href="\/guide\/">Guide<\/a>/);
+  assert.match(index, /id="title-guide" href="\/guide\/">Guide<\/a>\s*<a href="\/press\/">Press<\/a>/);
   const portal = guidePage(true);
   assert.match(portal, /src="\.\.\/press\/atrium\.webp"/);
   assert.doesNotMatch(portal, /src="\/press\//);
   assert.doesNotMatch(portal, /src="\/og\//);
   assert.match(portal, /This packaged copy does not install/);
   const config = JSON.parse(fs.readFileSync(path.join(root, "public/staticwebapp.config.json"), "utf8"));
-  assert.ok(config.navigationFallback.exclude.includes("/guide/*"));
+  assert.equal(config.navigationFallback, undefined);
+  assert.equal(config.responseOverrides["404"].rewrite, "/404.html");
+  assert.equal(config.responseOverrides["404"].statusCode, 404);
   const hash = crypto.createHash("sha256").update(guideJsonLd(), "utf8").digest("base64");
   assert.ok(config.globalHeaders["Content-Security-Policy"].includes(`'sha256-${hash}'`));
   const sw = serviceWorkerSource("abc1234", ["/"]);

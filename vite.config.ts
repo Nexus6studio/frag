@@ -63,6 +63,13 @@ function portalDocument(html: string): string {
   } else if (!linked.includes(guideAttr)) {
     throw new Error("portal guide link missing");
   }
+  const pressAttr = `href="${PROD_ORIGIN}/press/" target="_blank" rel="noopener"`;
+  if (linked.includes('href="/press/"')) linked = linked.replace('href="/press/"', pressAttr);
+  else if (!linked.includes(pressAttr)) throw new Error("portal press link missing");
+  if (!linked.includes('href="/favicon-48.png"') && !linked.includes('href="./favicon-48.png"')) {
+    throw new Error("portal favicon missing");
+  }
+  linked = linked.replace('href="/favicon-48.png"', 'href="./favicon-48.png"');
   const marked = linked.includes("data-frag-portal")
     ? linked
     : linked.replace('<html lang="en">', '<html lang="en" data-frag-portal>');
@@ -92,6 +99,7 @@ function dropPortalHostingConfig(outDir: string): Promise<void> {
       "fs.promises.rm(outDir + '/sw.js', { force: true })," +
       "fs.promises.rm(outDir + '/manifest.webmanifest', { force: true })," +
       "fs.promises.rm(outDir + '/icons', { recursive: true, force: true })," +
+      "fs.promises.rm(outDir + '/404.html', { force: true })," +
       "]))",
   ) as (outDir: string) => Promise<void>;
   return remove(outDir);
