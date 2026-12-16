@@ -76,7 +76,11 @@ try {
     if (pathname === "/this-page-is-not-real") {
       if (status !== 404) note(`${pathname} browser status ${status}`);
     } else if (status !== 200) note(`${pathname} browser status ${status}`);
-    if (consoleErrors.length > 0) note(`${pathname} console ${consoleErrors.join(" | ")}`);
+    const unexpected = consoleErrors.filter((line) => {
+      if (pathname !== "/this-page-is-not-real") return true;
+      return !/Failed to load resource: the server responded with a status of 404/.test(line);
+    });
+    if (unexpected.length > 0) note(`${pathname} console ${unexpected.join(" | ")}`);
     if (pathname === "/") {
       const script = await page.evaluate(async () => {
         if (!("serviceWorker" in navigator)) return "missing";
