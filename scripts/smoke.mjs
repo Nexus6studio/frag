@@ -137,10 +137,11 @@ async function assertNoGa(page, errors, label) {
   }
 }
 
-function noteConsole(page, errors, label) {
+function noteConsole(page, errors, label, ignore) {
   const prefix = label ? `${label} ` : "";
   page.on("console", (message) => {
     const text = message.text();
+    if (typeof ignore === "function" && ignore(message.type(), text)) return;
     if (message.type() === "error") errors.push(`${prefix}console: ${text}`);
     if (message.type() === "warning") errors.push(`${prefix}console warning: ${text}`);
   });
@@ -4906,39 +4907,6 @@ async function readSteadyDraw(page) {
 
 const CONSENT_COPY = "FRAG uses Google Analytics to count plays. No ads, no accounts.";
 
-const GTAG_STUB = `(() => {
-  const region = "DE";
-  const apply = () => {
-    const layer = window.dataLayer || [];
-    let analytics = null;
-    let matched = false;
-    for (const item of layer) {
-      if (!item) continue;
-      const params = item[2];
-      if (item[0] === "consent" && item[1] === "default" && params && !matched) {
-        const regions = params.region;
-        const hit = !regions || (Array.isArray(regions) && regions.indexOf(region) !== -1);
-        if (hit) {
-          analytics = params.analytics_storage;
-          matched = true;
-        }
-      } else if (item[0] === "consent" && item[1] === "update" && params && params.analytics_storage) {
-        analytics = params.analytics_storage;
-      }
-    }
-    if (analytics === "granted") document.cookie = "_ga=GA1.1.stub; path=/";
-    else document.cookie = "_ga=; path=/; max-age=0";
-  };
-  apply();
-  const layer = (window.dataLayer = window.dataLayer || []);
-  const push = layer.push.bind(layer);
-  layer.push = (...args) => {
-    const result = push(...args);
-    apply();
-    return result;
-  };
-})();`;
-
 function boxesOverlap(a, b) {
   if (!a || !b) return false;
   return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
@@ -5144,11 +5112,53 @@ async function assertConsentZones(browser, errors) {
 
 const DIST_DIR = path.join(root, "dist");
 
-function googleHostKind(hostname) {
-  if (hostname === "googletagmanager.com" || hostname.endsWith(".googletagmanager.com")) return "gtm";
-  if (hostname === "google-analytics.com" || hostname.endsWith(".google-analytics.com")) return "ga";
-  if (hostname === "analytics.google.com" || hostname.endsWith(".analytics.google.com")) return "ga";
-  return "";
+function isInterceptedGa(url) {
+  return url.pathname.endsWith("/gtag/js") || url.pathname.includes("/g/collect");
+}
+
+function interceptedGaConsole(_type, text) {
+  return /gtag\/js|\/g\/collect/.test(text) && /204|ERR_ABORTED|Failed to load resource/.test(text);
+}
+
+async function assertProdStaticAnalytics(context, state, errors) {
+  for (const pathname of ["/press/", "/guide/", "/press", "/guide"]) {
+    const before = state.gtmHits;
+    const staticPage = await context.newPage();
+    noteConsole(staticPage, errors, `consent-prod ${pathname}`, interceptedGaConsole);
+    const gtagSeen = staticPage.waitForRequest((request) => request.url().includes("/gtag/js"), { timeout: 15_000 });
+    try {
+      const response = await staticPage.goto(`https://frag.n6s.ai${pathname}`, {
+        waitUntil: "domcontentloaded",
+        timeout: 20_000,
+      });
+      if (!response || response.status() !== 200) errors.push(`consent prod ${pathname} status ${response?.status()}`);
+      const gtagRequest = await gtagSeen;
+      const order = await staticPage.evaluate(() => {
+        const layer = window.dataLayer || [];
+        const first = layer.findIndex((item) => item && item[0] === "consent" && item[1] === "default");
+        const configAt = layer.findIndex((item) => item && item[0] === "config");
+        const regional = first >= 0 ? layer[first][2] : null;
+        return {
+          first,
+          configAt,
+          analytics: regional ? regional.analytics_storage : "",
+          module: [...document.scripts].some((script) => (script.src || "").includes("/assets/pageAnalytics")),
+        };
+      });
+      if (!(order.first >= 0 && order.configAt > order.first)) {
+        errors.push(`consent prod ${pathname} consent was not before config (${order.first} then ${order.configAt})`);
+      }
+      if (order.analytics !== "denied") errors.push(`consent prod ${pathname} regional default ${order.analytics}`);
+      if (!order.module) errors.push(`consent prod ${pathname} missing page analytics module`);
+      const gtagUrl = new URL(gtagRequest.url());
+      if (gtagUrl.searchParams.get("id") !== "G-CQ2QTB54NZ") {
+        errors.push(`consent prod ${pathname} measurement id ${gtagUrl.searchParams.get("id")}`);
+      }
+      if (state.gtmHits !== before + 1) errors.push(`consent prod ${pathname} gtag hits ${state.gtmHits - before}`);
+    } finally {
+      await staticPage.close().catch(() => {});
+    }
+  }
 }
 
 function contentTypeFor(file) {
@@ -5177,6 +5187,8 @@ function fileForProdPath(pathname) {
   const rootResolved = path.resolve(DIST_DIR);
   if (target !== rootResolved && !target.startsWith(rootResolved + path.sep)) return null;
   if (fs.existsSync(target) && fs.statSync(target).isFile()) return target;
+  const index = path.join(target, "index.html");
+  if (target.startsWith(`${rootResolved}${path.sep}`) && fs.existsSync(index) && fs.statSync(index).isFile()) return index;
   return null;
 }
 
@@ -5191,13 +5203,9 @@ function installProdRoutes(context, state) {
       state.leaked.push(url);
       return route.fulfill({ status: 204, body: "" });
     }
-    const kind = googleHostKind(parsed.hostname);
-    if (kind === "gtm") {
-      state.gtmHits += 1;
-      return route.fulfill({ status: 200, contentType: "text/javascript", body: GTAG_STUB });
-    }
-    if (kind === "ga") {
-      state.gaHits += 1;
+    if (isInterceptedGa(parsed)) {
+      if (parsed.pathname.endsWith("/gtag/js")) state.gtmHits += 1;
+      else state.gaHits += 1;
       return route.fulfill({ status: 204, body: "" });
     }
     if (parsed.hostname === "frag.n6s.ai") {
@@ -5227,7 +5235,7 @@ async function assertConsentProd(browser, errors) {
     let lastError = null;
     for (let attempt = 0; attempt < 2 && !booted; attempt += 1) {
       page = await context.newPage();
-      noteConsole(page, errors, "consent-prod");
+      noteConsole(page, errors, "consent-prod", interceptedGaConsole);
       await page.addInitScript(() => {
         window.__fragSeed = 0;
       });
@@ -5298,10 +5306,11 @@ async function assertConsentProd(browser, errors) {
     if (ga.length > 0 || docGa.length > 0) {
       errors.push(`_ga was set before Allow (${JSON.stringify(ga.map((cookie) => cookie.name))} ${docGa.join("; ")})`);
     }
-    if (state.gtmHits < 1) errors.push("consent prod did not request the stubbed gtag script");
+    if (state.gtmHits < 1) errors.push("consent prod did not request the intercepted gtag script");
+    await assertProdStaticAnalytics(context, state, errors);
     if (state.leaked.length > 0) errors.push(`consent prod hit the network: ${state.leaked.join(", ")}`);
     console.log(
-      `consent prod ${Date.now() - started}ms, gtm ${state.gtmHits}, analytics stubs ${state.gaHits}, host ${report.hostname}`,
+      `consent prod ${Date.now() - started}ms, gtm ${state.gtmHits}, collect stubs ${state.gaHits}, host ${report.hostname}`,
     );
   } catch (error) {
     const message = error instanceof Error ? error.message.split("\n")[0] : String(error);

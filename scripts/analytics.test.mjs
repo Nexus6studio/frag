@@ -68,7 +68,7 @@ const CSP = [
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob: https://*.google-analytics.com https://www.googletagmanager.com",
   "font-src 'self'",
-  "connect-src 'self' https://*.google-analytics.com https://*.analytics.google.com https://www.googletagmanager.com",
+  "connect-src 'self' https://*.google-analytics.com https://*.analytics.google.com https://www.googletagmanager.com https://www.google.com",
   "worker-src 'self' blob:",
   "frame-src 'none'",
   "object-src 'none'",
@@ -587,6 +587,11 @@ test("the portal stub cannot reach gtag", () => {
 test("the game CSP allows only the GA4 hosts", () => {
   const config = JSON.parse(fs.readFileSync(path.join(root, "public/staticwebapp.config.json"), "utf8"));
   assert.equal(config.globalHeaders["Content-Security-Policy"], CSP);
+  assert.equal(config.globalHeaders["Referrer-Policy"], "strict-origin-when-cross-origin");
+  const entry = fs.readFileSync(path.join(root, "src/page-analytics.ts"), "utf8");
+  assert.match(entry, /from "\.\/analytics\.ts"/);
+  assert.equal(entry.match(/installAnalytics\(/g)?.length, 1);
+  assert.doesNotMatch(entry, /G-|googletagmanager/);
   const comingSoon = JSON.parse(
     fs.readFileSync(path.join(root, "coming-soon/staticwebapp.config.json"), "utf8"),
   );
