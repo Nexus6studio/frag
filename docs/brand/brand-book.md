@@ -114,7 +114,7 @@ World labels are uppercase codes with hyphenated numbers (WISP-4, UNIT-7, VEC-9)
 | Press / llms.txt pitch | "FRAG is a free first-person shooter that runs in a desktop browser, with nothing to install. You take a flechette carbine into the Atrium or the Coolant Yard and fight until you drop." | Live |
 | Descriptor | "free cyberpunk browser FPS" (browser title "FRAG — free cyberpunk browser FPS") | Live; approved descriptor (D-12) |
 | GitHub | "FRAG: a Nexus6Studio browser FPS (three.js, TypeScript, Vite). MIT licensed." | Approved; the repo description is still "Frag: a Nexus6Studio…" until Ops updates it |
-| Analytics consent | "FRAG uses Google Analytics to count plays. No ads, no accounts." / "Allow analytics" / "No thanks" | Live |
+| Analytics consent | "FRAG uses Google Analytics to count visits, plays, and installs. No ads, no accounts." / "Allow analytics" / "No thanks" | Live |
 | Privacy | "FRAG uses Google Analytics on frag.n6s.ai to count visits, plays, and installs, and players in the EU, UK, and Switzerland are asked first. There are no ads and no accounts, and scores stay on your device." | Approved (/press/ is being updated) |
 | Device limit | "Keyboard and mouse" / "FRAG needs a keyboard and mouse. Touch alone can't play." / "Play anyway" | Live |
 | Display lost | "Graphics interrupted" / "The display device stopped responding. FRAG will restore the scene when it can. Reload the page if it stays blank." | Approved (overlay is being updated) |
