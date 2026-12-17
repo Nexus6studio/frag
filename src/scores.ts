@@ -128,8 +128,9 @@ export function formatFrags(count: number): string {
   return `${shown} ${shown === 1 ? "frag" : "frags"}`;
 }
 
-export function scoreLine(run: RunScore): string {
-  return `FRAG — Wave ${reachedWave(run.wave)} | ${formatFrags(run.frags)} | ${formatClock(run.time)}`;
+export function scoreLine(run: RunScore, medal?: string | null): string {
+  const base = `FRAG — Wave ${reachedWave(run.wave)} | ${formatFrags(run.frags)} | ${formatClock(run.time)}`;
+  return medal ? `${base} | ${medal}` : base;
 }
 
 function readBests(store: ScoreHost): PersonalBests | null {

@@ -371,6 +371,25 @@
         gap: 16px;
       }
 
+      .service-record {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        margin-top: 8px;
+        color: #f4f6fb;
+        font-size: 16px;
+        font-weight: 400;
+        line-height: 1.35;
+      }
+
+      .service-record p {
+        margin: 0;
+        color: #f4f6fb;
+        font-size: 16px;
+        font-weight: 400;
+        line-height: 1.35;
+      }
+
       .title-credits {
         margin: 4px 0 0;
         color: #d5d8e2;
@@ -677,6 +696,14 @@
               <div><span class="setting-label">Wave</span> <span id="best-wave">—</span></div>
               <div><span class="setting-label">Frags</span> <span id="best-frags">—</span></div>
               <div><span class="setting-label">Time</span> <span id="best-time">—</span></div>
+            </div>
+            <div id="service-record" class="service-record">
+              <p id="record-heading">Service Record</p>
+              <p id="record-atrium">Atrium: —</p>
+              <p id="record-yard">Coolant Yard: —</p>
+              <p id="record-wave">Best wave: —</p>
+              <p id="record-streak">Longest streak: —</p>
+              <p id="record-days">Days played: —</p>
             </div>
           </div>
           <div id="title-level-panel" class="title-panel" hidden>

@@ -6,9 +6,11 @@ import { acceptRestartClick, bindHud, recapAcceptsInput, recapClickAction, recap
 import { announcementView, type CalloutSample } from "./callouts";
 import { speedReadout, type PlanarVelocity } from "./speed";
 import { challengeVerdict, shareText, type ChallengeTarget, type RunShare } from "../challenge.ts";
-import { createDailyBook, dailyBestLine, dailyStreakLine, paintOptionalLine, recapHook, recordIfDaily, type DailySession, type DailyView } from "../daily.ts";
+import { createDailyBook, dailyBestLine, dailyStreakLine, paintOptionalLine, recapHook, recordIfDaily, utcDateKey, type DailySession, type DailyView } from "../daily.ts";
+import { MEDAL_COLOR, medalFor, medalStamp, type MedalRank } from "../medals.ts";
 import { mutatorLabel } from "../mutator.ts";
-import { COPY_LABEL, COPIED_LABEL, NO_NEW_BESTS, applyCopyFeedback, copyLabel, createScoreBook, readClipboard, scoreFromRecap, scoreLine, unrecordedLine, writeScoreLine } from "../scores.ts";
+import { awardMedal, createRecordBook } from "../record.ts";
+import { COPY_LABEL, COPIED_LABEL, NO_NEW_BESTS, applyCopyFeedback, copyLabel, countsAsRun, createScoreBook, readClipboard, scoreFromRecap, scoreLine, unrecordedLine, writeScoreLine } from "../scores.ts";
 import { isPauseResume } from "../shell";
 
 export function mountHud(
@@ -115,6 +117,10 @@ export function mountHud(
   const waveStat = recapStat("recap-wave");
   const fragsStat = recapStat("recap-frags");
   const timeStat = recapStat("recap-time");
+  const medalEl = document.createElement("p");
+  medalEl.id = "recap-medal";
+  medalEl.className = "medal-stamp";
+  medalEl.hidden = true;
   const hint = document.createElement("p");
   hint.className = "recap-hint";
   hint.textContent = "click to restart";
@@ -153,6 +159,7 @@ export function mountHud(
     waveStat.row,
     fragsStat.row,
     timeStat.row,
+    medalEl,
     note,
     verdict,
     dailyBest,
@@ -214,6 +221,7 @@ export function mountHud(
   };
 
   const scores = createScoreBook();
+  const recordBook = createRecordBook();
   const dailyBook = hooks?.daily ? createDailyBook() : null;
   let dailyView: DailyView | null = null;
   let recordedDaily = false;
@@ -235,6 +243,12 @@ export function mountHud(
       const keep = hooks?.daily?.persist !== false;
       const fresh = keep ? scores.record(scored).fresh : { ...NO_NEW_BESTS };
       dailyView = keep && dailyBook && hooks?.daily ? recordIfDaily(dailyBook, hooks.daily, scored) : null;
+      awardMedal(recordBook, {
+        persist: keep,
+        level: hooks?.share?.().level ?? "atrium",
+        run: scored,
+        day: utcDateKey(new Date()),
+      });
       const n = dailyView ? Math.floor(dailyView.currentStreak) : 0;
       const streak = Number.isFinite(n) && n > 0 ? n : 0;
       hooks?.onRunEnd?.({ wave: scored.wave, frags: scored.frags, streak });
@@ -292,6 +306,7 @@ export function mountHud(
       dailyStreak.textContent = "";
       paintOptionalLine(dailyNext, null);
       paintOptionalLine(dailyKeep, null);
+      paintMedal(medalEl, null);
     } else {
       const recap = hooks?.getRecap?.();
       const quiet = unrecordedLine(scoreFromRecap(recap ?? { wave: 1, frags: 0, timeAlive: 0 }));
@@ -308,6 +323,9 @@ export function mountHud(
         recordedDaily = true;
         refreshDaily();
       }
+      const scored = scoreFromRecap(recap ?? { wave: 1, frags: 0, timeAlive: 0 });
+      const rank = countsAsRun(scored) ? medalFor(hooks?.share?.().level ?? "atrium", scored.frags) : null;
+      paintMedal(medalEl, rank);
     }
   });
 
@@ -510,6 +528,23 @@ export function mountHud(
       }
     },
   };
+}
+
+function paintMedal(el: HTMLElement, rank: MedalRank | null): void {
+  if (!rank) {
+    el.hidden = true;
+    el.textContent = "";
+    el.style.color = "";
+    el.style.textShadow = "";
+    delete el.dataset.medal;
+    return;
+  }
+  const color = MEDAL_COLOR[rank];
+  el.hidden = false;
+  el.dataset.medal = rank;
+  el.textContent = medalStamp(rank);
+  el.style.color = color;
+  el.style.textShadow = `0 0 8px ${color}`;
 }
 
 function paintLine(el: HTMLElement, text: string | null): void {

@@ -273,6 +273,12 @@ const fight = createFight({
       }
     : {}),
 });
+// A headless probe can seed frags before the first frame. A normal load leaves it unset.
+const benchFrags = (window as Window & { __fragBenchFrags?: unknown }).__fragBenchFrags;
+if (typeof benchFrags === "number" && Number.isInteger(benchFrags) && benchFrags > 0) {
+  const seeded = Math.min(benchFrags, 10_000);
+  for (let i = 0; i < seeded; i += 1) fight.director.noteFrag();
+}
 const wisps = fight.wisps;
 const enforcers = fight.enforcers;
 const rushers = fight.rushers;
