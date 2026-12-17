@@ -21,6 +21,7 @@ import { mountPortal, portalBuild } from "./portal.ts";
 import { bootPwa } from "./pwa.ts";
 import { activeChallenge, applyShareMeta, harnessSeed, playMode, randomSeed } from "./challenge.ts";
 import { dailySession, startDailyClock } from "./daily.ts";
+import { lightScale, mutatorLabel, setActiveMutator } from "./mutator.ts";
 import { rollWavePlan } from "./seed.ts";
 import { waveSpawnCounts } from "./waves.ts";
 import { createYardNav } from "./yard-nav.ts";
@@ -144,7 +145,11 @@ const hear = (event: SimEvent): void => {
   else if (event.type === "enemy-kill") feedback.noteHit(true);
 };
 let playerDead = (): boolean => false;
-const session = dailySession(window.location.search, new Date(), bootSeed());
+const session = dailySession(window.location.search, new Date(), bootSeed(), {
+  dev: import.meta.env.DEV,
+  hostname: location.hostname,
+});
+setActiveMutator(session.mutator);
 const run = session.run;
 applyShareMeta(run.level);
 const mode = playMode(window.location.search, session.record);
@@ -214,8 +219,8 @@ const scene = new Scene();
 scene.background = new Color(ATRIUM_CLEAR);
 scene.fog = new FogExp2(ATRIUM_FOG, ATRIUM_FOG_DENSITY);
 const atrium = yardMode ? addYard(scene) : addAtrium(scene);
-scene.add(new HemisphereLight(0x8ea4bc, 0x1a120c, 0.55));
-const sheen = new DirectionalLight(0xd5e4f2, 0.85);
+scene.add(new HemisphereLight(0x8ea4bc, 0x1a120c, 0.55 * lightScale()));
+const sheen = new DirectionalLight(0xd5e4f2, 0.85 * lightScale());
 sheen.position.set(-6, 14, 8);
 sheen.castShadow = false;
 scene.add(sheen);
@@ -278,7 +283,7 @@ const canisterView = mountCanisterView(scene, fight.canisters);
 
 let walkPhase = 0;
 
-const callouts = createCallouts();
+const callouts = createCallouts(mutatorLabel(session.mutator));
 let announcedWave = -1;
 let announcedFrags = 0;
 let announcedClears = 0;
@@ -313,7 +318,12 @@ function restartRun(): void {
 const hud = mountHud(player, {
   onRestart: restartRun,
   getRecap: () => wisps.recap(),
-  share: () => ({ level: run.level, seed: run.seed, daily: session.record ? session.day : null }),
+  share: () => ({
+    level: run.level,
+    seed: run.seed,
+    daily: session.record ? session.day : null,
+    mutator: session.mutator,
+  }),
   challenge: activeChallenge(run),
   daily: session,
   onRunEnd(stats) {

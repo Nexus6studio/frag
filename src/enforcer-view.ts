@@ -33,6 +33,7 @@ import {
   type EnforcerSim,
 } from "./enforcer.ts";
 import { HIT_FLASH_RGB, hitFlashAlpha } from "./feel.ts";
+import { brightenHex } from "./mutator.ts";
 import { GORE_BLOOD, GORE_DECAL_CAP, GORE_GIB_CAP, GORE_SPRAY_CAP, type GoreDecal, type GorePart } from "./gore.ts";
 import { ENFORCER_CAP } from "./waves.ts";
 
@@ -77,7 +78,7 @@ export function mountEnforcerView(scene: Scene, sim: EnforcerSim): { sync(): voi
   shells.name = "enforcer-hit-flash";
 
   const visorMat = new MeshBasicMaterial({
-    color: 0xff4a1a,
+    color: brightenHex(0xff4a1a),
     toneMapped: false,
     fog: false,
   });

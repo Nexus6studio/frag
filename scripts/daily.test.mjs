@@ -30,6 +30,7 @@ import {
 } from "../src/daily.ts";
 import { deathRecapText, fragsLabel, paintRecap } from "../src/hud/model.ts";
 import { SEED_MAX } from "../src/challenge.ts";
+import { mutatorLabel } from "../src/mutator.ts";
 import { formatFrags, scoreLine } from "../src/scores.ts";
 
 const root = path.resolve(import.meta.dirname, "..");
@@ -251,9 +252,13 @@ test("frag counts read 0 frags, 1 frag, and 2 frags on the recap, the run card, 
   const day = "2026-12-04";
   const roll = dailyRoll(day);
   const text = shareText(roll.level, roll.seed, { wave: 2, frags: 1, time: 5 }, day);
-  const [url, line] = text.split("\n");
-  assert.equal(url, `${PROD_ORIGIN}/?level=${roll.level}&seed=${roll.seed}&beat=1&wave=2&daily=${day}`);
+  const [url, line, modLine] = text.split("\n");
+  assert.equal(
+    url,
+    `${PROD_ORIGIN}/?level=${roll.level}&seed=${roll.seed}&beat=1&wave=2&daily=${day}&mutator=${roll.mutator}`,
+  );
   assert.equal(line, "FRAG — Wave 2 | 1 frag | 00:05");
+  assert.equal(modLine, mutatorLabel(roll.mutator));
   assert.equal(shareText("atrium", 3, { wave: 1, frags: 0, time: 4 }, day).includes("daily="), false);
   assert.equal(dailyQuery(day), `level=${roll.level}&seed=${roll.seed}&daily=${day}`);
   const now = new Date(`${day}T12:00:00Z`);

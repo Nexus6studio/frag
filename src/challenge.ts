@@ -3,6 +3,7 @@
 // point at the staging host.
 
 import { levelId, type LevelId } from "./level.ts";
+import { mutatorForDay, mutatorLabel, parseMutatorId } from "./mutator.ts";
 import { countsAsRun, formatFrags, scoreLine, type RunScore } from "./scores.ts";
 import { reachedWave } from "./waves.ts";
 
@@ -39,6 +40,8 @@ export interface RunShare {
   seed: number;
   /** Set on today's daily so the copied challenge link names that UTC day. */
   daily?: string | null;
+  /** Set when the run has a mutator. A daily link also carries that day's id. */
+  mutator?: string | null;
 }
 
 function integerParam(raw: string | null): number | null {
@@ -155,6 +158,7 @@ export function challengeUrl(
   beat: number,
   wave: number,
   daily?: string | null,
+  mutator?: string | null,
 ): string {
   const params = new URLSearchParams();
   params.set("level", level);
@@ -163,12 +167,25 @@ export function challengeUrl(
   params.set("wave", String(clampInt(Math.floor(wave), 1, WAVE_MAX)));
   const day = datedDay(daily);
   if (day) params.set("daily", day);
+  const mod = parseMutatorId(mutator) ?? (day ? mutatorForDay(day) : null);
+  if (mod) params.set("mutator", mod);
   return `${PROD_ORIGIN}/?${params.toString()}`;
 }
 
-export function shareText(level: LevelId, seed: number, run: RunScore, daily?: string | null): string {
-  if (!countsAsRun(run)) return `${PROD_ORIGIN}/?level=${level}\nTry FRAG — ${levelName(level)}`;
-  return `${challengeUrl(level, seed, run.frags, reachedWave(run.wave), daily)}\n${scoreLine(run)}`;
+export function shareText(
+  level: LevelId,
+  seed: number,
+  run: RunScore,
+  daily?: string | null,
+  mutator?: string | null,
+): string {
+  const day = datedDay(daily);
+  const mod = parseMutatorId(mutator) ?? (day ? mutatorForDay(day) : null);
+  const body = !countsAsRun(run)
+    ? `${PROD_ORIGIN}/?level=${level}\nTry FRAG — ${levelName(level)}`
+    : `${challengeUrl(level, seed, run.frags, reachedWave(run.wave), daily, mod)}\n${scoreLine(run)}`;
+  const line = mutatorLabel(mod);
+  return line ? `${body}\n${line}` : body;
 }
 
 export function challengeVerdict(

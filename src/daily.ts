@@ -6,8 +6,15 @@
 // The countdown and the streak nudge are read from that same record and the
 // same UTC clock. They are not stored, and a past-day link does not show them.
 
-import { clampSeed, parseChallenge, resolveRun, SEED_MAX, type ResolvedRun } from "./challenge.ts";
+import { PROD_ORIGIN, clampSeed, parseChallenge, resolveRun, SEED_MAX, type ResolvedRun } from "./challenge.ts";
 import type { LevelId } from "./level.ts";
+import {
+  fnv1a,
+  mutatorForDay,
+  mutatorFromHash,
+  parseMutatorId,
+  type MutatorId,
+} from "./mutator.ts";
 import {
   BEST_PLACEHOLDER,
   countsAsRun,
@@ -19,6 +26,8 @@ import {
 } from "./scores.ts";
 import { mulberry32 } from "./seed.ts";
 import { formatClock } from "./waves.ts";
+
+const PROD_HOST = new URL(PROD_ORIGIN).hostname;
 
 export const DAILY_KEY = "frag:daily:v1";
 
@@ -60,9 +69,18 @@ export interface DailyChrome {
 
 export interface DailySession {
   run: ResolvedRun;
-  /** Today's daily updates the streak. A past day, or no day, does not. */
+  /** Today's daily updates the streak. A past day, an override, or no day, does not. */
   record: boolean;
   day: string | null;
+  /** Active mutator. Null on free play and on a challenge link that names none. */
+  mutator: MutatorId | null;
+  /** False for a past-day link or a dev/staging `?mutator=` override. Death writes nothing. */
+  persist: boolean;
+}
+
+export interface MutatorHost {
+  dev?: boolean;
+  hostname?: string;
 }
 
 export interface DailyBook {
@@ -104,22 +122,40 @@ export function dailyTitle(date: Date, streak: number): string {
   return `Daily · ${weekday} ${month} ${day} · streak ${shown}`;
 }
 
-function hashDay(day: string): number {
-  let h = 0x811c9dc5;
-  for (let i = 0; i < day.length; i += 1) {
-    h ^= day.charCodeAt(i);
-    h = Math.imul(h, 0x01000193);
-  }
-  return h >>> 0;
-}
-
 /** Same UTC date, same level and seed. Seed 0 stays the unseeded table, so a daily never uses it. */
-export function dailyRoll(day: string): { level: LevelId; seed: number } {
-  const unit = mulberry32(hashDay(day))();
+export function dailyRoll(day: string): { level: LevelId; seed: number; mutator: MutatorId } {
+  const hashed = fnv1a(day);
+  const unit = mulberry32(hashed)();
   const rolled = clampSeed(Math.floor(unit * (SEED_MAX + 1)));
   const seed = rolled === 0 ? 1 : rolled;
   const level: LevelId = mulberry32((seed ^ 0x9e3779b9) >>> 0)() < 0.5 ? "atrium" : "yard";
-  return { level, seed };
+  return { level, seed, mutator: mutatorFromHash(hashed) };
+}
+
+function overrideAllowed(host: MutatorHost): boolean {
+  return host.dev === true || (host.hostname ?? "") !== PROD_HOST;
+}
+
+/**
+ * The mutator a URL should play. A valid `?mutator=` on dev or staging is an
+ * override. On prod that param is a challenge mutator only when the link also
+ * has a seed and is not a daily. A daily, including a past day, uses the date.
+ */
+export function runMutator(search: string, host: MutatorHost = {}): { id: MutatorId | null; override: boolean } {
+  const params = paramsOf(search);
+  const parsed = parseMutatorId(params?.get("mutator"));
+  if (parsed && overrideAllowed(host)) return { id: parsed, override: true };
+  const day = parseDailyDay(params?.get("daily"));
+  if (day) return { id: mutatorForDay(day), override: false };
+  if (parsed && parseChallenge(search).seed !== null) return { id: parsed, override: false };
+  return { id: null, override: false };
+}
+
+/** Title line. An override shows that mutator. Otherwise the line follows today's UTC date. */
+export function titleMutatorId(search: string, now: Date, host: MutatorHost = {}): MutatorId {
+  const mod = runMutator(search, host);
+  if (mod.override && mod.id) return mod.id;
+  return dailyRoll(utcDateKey(now)).mutator;
 }
 
 export function dailyQuery(day: string): string {
@@ -158,18 +194,26 @@ export function dailyNavigation(
   return { play: false, href: `${path}?${dailyQuery(utcDateKey(now))}` };
 }
 
-export function dailySession(search: string, now: Date, fallbackSeed: number): DailySession {
+export function dailySession(
+  search: string,
+  now: Date,
+  fallbackSeed: number,
+  host: MutatorHost = {},
+): DailySession {
   const base = resolveRun(search, fallbackSeed);
   const params = paramsOf(search);
   const day = parseDailyDay(params?.get("daily"));
-  if (!day) return { run: base, record: false, day: null };
+  const mod = runMutator(search, host);
+  if (!day) return { run: base, record: false, day: null, mutator: mod.id, persist: !mod.override };
   const today = utcDateKey(now);
   if (day === today) {
     const roll = dailyRoll(today);
     return {
       run: { level: roll.level, seed: roll.seed, beat: base.beat, wave: base.wave },
-      record: true,
+      record: !mod.override,
       day: today,
+      mutator: mod.override ? mod.id : roll.mutator,
+      persist: !mod.override,
     };
   }
   const roll = dailyRoll(day);
@@ -185,6 +229,8 @@ export function dailySession(search: string, now: Date, fallbackSeed: number): D
     },
     record: false,
     day,
+    mutator: mod.override ? mod.id : roll.mutator,
+    persist: false,
   };
 }
 

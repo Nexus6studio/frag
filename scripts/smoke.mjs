@@ -35,6 +35,7 @@ import { challengeLine } from "../src/challenge.ts";
 import { assertGuide } from "./smoke-guide.mjs";
 import { assertPress } from "./smoke-press.mjs";
 import { dailyRoll, dailyTitle, nextDailyLine, previousUtcDay, utcDateKey } from "../src/daily.ts";
+import { mutatorLabel } from "../src/mutator.ts";
 import { YARD_DECK_Y } from "../src/yard.ts";
 import { assertPortalFrame } from "./smoke-portal.mjs";
 
@@ -6248,7 +6249,8 @@ async function assertDailyRun(browser, errors) {
         focusable: button instanceof HTMLElement && button.hasAttribute("data-title-focus"),
       };
     });
-    if (title.text !== expectedTitle) errors.push(`daily title is ${JSON.stringify(title.text)} expected ${expectedTitle}`);
+    const expectedLine = `${expectedTitle}${mutatorLabel(roll.mutator)}`;
+    if (title.text !== expectedLine) errors.push(`daily title is ${JSON.stringify(title.text)} expected ${expectedLine}`);
     if (!(title.px >= 14)) errors.push(`daily line is ${title.px}px`);
     if (title.label !== "Daily") errors.push(`daily button is ${JSON.stringify(title.label)}`);
     if (!title.focusable) errors.push("daily button is not keyboard-reachable");
@@ -6266,7 +6268,7 @@ async function assertDailyRun(browser, errors) {
       errors.push(`daily url ${landed.search} expected ${roll.level} ${roll.seed}`);
     }
     const shown = await page.evaluate(() => document.querySelector("#daily-line")?.textContent ?? "");
-    if (shown !== expectedTitle) errors.push(`daily title after navigation ${JSON.stringify(shown)}`);
+    if (shown !== expectedLine) errors.push(`daily title after navigation ${JSON.stringify(shown)}`);
     await assertDailyPaintsQuiet(page, errors, "daily title");
     assertTitleDraw(await readTitleDraw(page), errors, "daily");
     await capturePage(page, "daily-title.png");
@@ -6389,9 +6391,13 @@ async function assertDailyRun(browser, errors) {
       errors.push(`daily copy did not settle: ${message}`);
     }
     const copied = await readCopiedLine(page);
-    const [copiedUrl, copiedLine] = copied.split("\n");
-    const expectedUrl = `https://frag.n6s.ai/?level=${roll.level}&seed=${roll.seed}&beat=1&wave=1&daily=${today}`;
-    if (copiedUrl !== expectedUrl || !/^FRAG — Wave 1 \| 1 frag \| \d{2}:\d{2}$/.test(copiedLine ?? "")) {
+    const [copiedUrl, copiedLine, copiedMutator] = copied.split("\n");
+    const expectedUrl = `https://frag.n6s.ai/?level=${roll.level}&seed=${roll.seed}&beat=1&wave=1&daily=${today}&mutator=${roll.mutator}`;
+    if (
+      copiedUrl !== expectedUrl ||
+      !/^FRAG — Wave 1 \| 1 frag \| \d{2}:\d{2}$/.test(copiedLine ?? "") ||
+      copiedMutator !== mutatorLabel(roll.mutator)
+    ) {
       errors.push(`daily copy is ${JSON.stringify(copied)}`);
     }
     await page.reload({ waitUntil: "domcontentloaded", timeout: 60_000 });

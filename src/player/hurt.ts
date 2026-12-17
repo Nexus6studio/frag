@@ -4,6 +4,7 @@
 // comes off HP. A hit that would remove less than 1 HP still removes 1.
 
 import type { Vec3 } from "../move.ts";
+import { scaledDamage } from "../mutator.ts";
 import { applyDamage } from "../pickups.ts";
 import type { PlayerStore } from "./state.ts";
 
@@ -23,7 +24,7 @@ export function damagePlayer(player: PlayerStore, amount: number, source?: Vec3)
   const vitals = player.get();
   // A downed player stays at the recap. Later bolts do not chip armor or HP.
   if (vitals.hp <= 0) return;
-  const next = applyDamage(amount, vitals.hp, vitals.armor);
+  const next = applyDamage(scaledDamage(amount), vitals.hp, vitals.armor);
   if (next.hp === vitals.hp && next.armor === vitals.armor) return;
   player.set({ hp: next.hp, armor: next.armor });
   if (!source) return;

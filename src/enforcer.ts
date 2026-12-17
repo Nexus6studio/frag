@@ -47,6 +47,7 @@ import {
 import type { CueListener } from "./cues.ts";
 import { HIT_FLASH_SECONDS } from "./feel.ts";
 import { createBloodGore, type GoreDecal, type GorePart } from "./gore.ts";
+import { scaledDamage } from "./mutator.ts";
 import { applyDamage } from "./pickups.ts";
 import { compareSpawns } from "./seed.ts";
 import { damagePlayer } from "./player/hurt.ts";
@@ -255,12 +256,13 @@ export function createEnforcerSim(options: EnforcerOptions): EnforcerSim {
   let firstShot = Number.POSITIVE_INFINITY;
 
   function applyHit(unit: Unit, amount: number): void {
-    if (!unit.alive || !Number.isFinite(amount) || amount <= 0) return;
-    const next = applyDamage(amount, unit.hp, unit.armor);
+    const dealt = scaledDamage(amount);
+    if (!unit.alive || !Number.isFinite(dealt) || dealt <= 0) return;
+    const next = applyDamage(dealt, unit.hp, unit.armor);
     unit.hp = next.hp;
     unit.armor = next.armor;
     unit.hitFlash = HIT_FLASH_SECONDS;
-    rememberHurt(unit, amount, time);
+    rememberHurt(unit, dealt, time);
     if (unit.hp > 0) {
       options.onEvent?.({ type: "enemy-hit" });
       if (hurtSum(unit, time) >= ENFORCER_HURT_TRIGGER && unit.sidestep <= 0) {

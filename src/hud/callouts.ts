@@ -11,6 +11,8 @@ export type Streak = "double" | "triple";
 export type CalloutSample = {
   banner: string | null;
   callouts: string[];
+  /** Daily mutator line. Null when the run has none, or after the opening plate. */
+  mutator: string | null;
 };
 
 export type AnnouncementView = {
@@ -53,7 +55,7 @@ type TimedLine = {
   until: number;
 };
 
-export function createCallouts(): {
+export function createCallouts(opening?: string | null): {
   startWave(wave: number): void;
   noteFrag(): Streak | null;
   noteWaveClear(): void;
@@ -66,6 +68,9 @@ export function createCallouts(): {
   let banner: TimedLine | null = null;
   let streak: TimedLine | null = null;
   let clear: TimedLine | null = null;
+  const openingText = opening ?? null;
+  let mutatorArmed = openingText !== null;
+  let mutatorUntil = -1;
 
   function live(line: TimedLine | null): string | null {
     if (!line || time >= line.until) return null;
@@ -75,6 +80,10 @@ export function createCallouts(): {
   return {
     startWave(wave: number): void {
       banner = { text: waveBannerText(wave), until: time + BANNER_SECONDS };
+      if (mutatorArmed) {
+        mutatorUntil = time + BANNER_SECONDS;
+        mutatorArmed = false;
+      }
     },
     noteFrag(): Streak | null {
       kills.push(time);
@@ -109,6 +118,8 @@ export function createCallouts(): {
       banner = null;
       streak = null;
       clear = null;
+      mutatorArmed = openingText !== null;
+      mutatorUntil = -1;
     },
     sample(): CalloutSample {
       const callouts: string[] = [];
@@ -116,7 +127,8 @@ export function createCallouts(): {
       const clearText = live(clear);
       if (streakText) callouts.push(streakText);
       if (clearText) callouts.push(clearText);
-      return { banner: live(banner), callouts };
+      const mutator = openingText !== null && time < mutatorUntil ? openingText : null;
+      return { banner: live(banner), callouts, mutator };
     },
   };
 }
