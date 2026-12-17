@@ -8,7 +8,7 @@ export const MUTATOR_SALT = 0x6a09e667;
 
 export const MUTATORS = [
   { id: "low-grav", name: "Low Grav", jump: 1.5, gravity: 0.6 },
-  { id: "glass", name: "Glass Cannon", damage: 2 },
+  { id: "glass", name: "Glass Cannon", playerDamage: 1.5, enemyDamage: 2 },
   { id: "rushers", name: "Rusher Rush", wave1Rushers: 1, speed: 1.2 },
   { id: "overcharge", name: "Overcharge", charge: 0.5 },
   { id: "blackout", name: "Blackout", light: 0.35, outline: 1.5 },
@@ -89,14 +89,26 @@ export function padLaunchScale(): number {
   return Math.sqrt(gravityScale());
 }
 
+/** Hits on the player. Glass Cannon sets this. Every other mutator is 1. */
+export function playerDamageScale(): number {
+  const row = activeRow();
+  return row && "playerDamage" in row ? row.playerDamage : 1;
+}
+
+/** Hits on enemies. Glass Cannon sets this. Every other mutator is 1. */
 export function damageScale(): number {
   const row = activeRow();
-  return row && "damage" in row ? row.damage : 1;
+  return row && "enemyDamage" in row ? row.enemyDamage : 1;
 }
 
 export function scaledDamage(amount: number): number {
   if (!Number.isFinite(amount) || amount <= 0) return amount;
   return amount * damageScale();
+}
+
+export function scaledPlayerDamage(amount: number): number {
+  if (!Number.isFinite(amount) || amount <= 0) return amount;
+  return amount * playerDamageScale();
 }
 
 export function wave1RusherBonus(): number {
