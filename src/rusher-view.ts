@@ -26,6 +26,7 @@ import {
   type Texture,
 } from "three";
 import { HIT_FLASH_RGB, hitFlashAlpha } from "./feel.ts";
+import { brightenRgb, outlineScale } from "./mutator.ts";
 import { GORE_BLOOD, GORE_DECAL_CAP, GORE_GIB_CAP, GORE_SPRAY_CAP, type GoreDecal, type GorePart } from "./gore.ts";
 import { RUSHER_TRAIL_CAP, type RusherSim, type RusherTrail, type RusherUnit } from "./rusher.ts";
 import { RUSHER_CAP } from "./waves.ts";
@@ -338,8 +339,9 @@ function bodyGeometry(): BufferGeometry {
   addBox(position, color, 0.08, 0.96, -0.16, 0.36, 1.16, 0.08, CLOTH);
   addBox(position, color, 0.2, 0.7, -0.32, 0.38, 1.02, -0.08, STRAP);
   addBox(position, color, -0.12, 1.24, -0.1, 0.12, 1.58, 0.12, HOOD);
-  addBox(position, color, -0.08, 1.36, -0.16, 0.08, 1.44, -0.1, SLIT);
-  addBox(position, color, 0.24, 0.38, -0.78, 0.36, 1.08, -0.18, BLADE);
+  const edge = outlineScale();
+  addBox(position, color, -0.08, 1.36, -0.16, 0.08, 1.44, -0.1, brightenRgb(SLIT, edge));
+  addBox(position, color, 0.24, 0.38, -0.78, 0.36, 1.08, -0.18, brightenRgb(BLADE, edge));
   const geometry = new BufferGeometry();
   geometry.setAttribute("position", new Float32BufferAttribute(position, 3));
   geometry.setAttribute("color", new Float32BufferAttribute(color, 3));

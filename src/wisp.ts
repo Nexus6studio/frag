@@ -23,6 +23,7 @@ import { HIT_FLASH_SECONDS } from "./feel.ts";
 import type { HitboxHandle, HitboxWorld } from "./hitbox.ts";
 import { playerHitboxes } from "./hitbox.ts";
 import { CAPSULE_HEIGHT, CAPSULE_RADIUS, EYE_HEIGHT, type BoxSolid, type Hull, type RampSolid, type Vec3 } from "./move.ts";
+import { brightenHex, scaledDamage } from "./mutator.ts";
 import { damagePlayer } from "./player/hurt.ts";
 import type { PlayerStore } from "./player/state.ts";
 import { traceRay, traceSegment, type TraceHit } from "./trace.ts";
@@ -266,7 +267,8 @@ const FLUID_DIR: readonly (readonly [number, number, number])[] = [
 ];
 
 export function wispVisorHex(aggro: boolean): number {
-  return aggro ? WISP_VISOR_AGGRO : WISP_VISOR_IDLE;
+  const hex = aggro ? WISP_VISOR_AGGRO : WISP_VISOR_IDLE;
+  return brightenHex(hex);
 }
 
 export function wispInsideVolume(position: Vec3, radius = WISP_RADIUS): boolean {
@@ -897,8 +899,9 @@ export function createWispSim(options: WispOptions): WispSim {
   };
 
   function applyFlechette(drone: Drone, amount: number): void {
-    if (!drone.alive || !Number.isFinite(amount) || amount <= 0) return;
-    drone.hp -= amount;
+    const dealt = scaledDamage(amount);
+    if (!drone.alive || !Number.isFinite(dealt) || dealt <= 0) return;
+    drone.hp -= dealt;
     drone.hitFlash = HIT_FLASH_SECONDS;
     if (drone.hp > 0) {
       options.onEvent?.({ type: "enemy-hit" });

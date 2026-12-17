@@ -28,6 +28,7 @@
 import { ATRIUM_BOUNDS, type ArenaBounds } from "./bounds.ts";
 import type { CueListener } from "./cues.ts";
 import { playerHitboxes, type HitboxSweep, type HitboxWorld } from "./hitbox.ts";
+import { chargeScale } from "./mutator.ts";
 import type { Hull, Vec3 } from "./move.ts";
 import type { PlayerStore } from "./player/state.ts";
 import { traceSegment, type TraceHit } from "./trace.ts";
@@ -50,6 +51,10 @@ export const QUILL_POOL_CAP = 16;
 export const QUILL_FLASH_SECONDS = 0.045;
 /** Right-click hold before the pierce burst fires. */
 export const QUILL_CHARGE = 0.45;
+
+function chargeLimit(): number {
+  return QUILL_CHARGE * chargeScale();
+}
 /** Flechettes in the charged burst. Each deals QUILL_BURST_DAMAGE. */
 export const QUILL_BURST = 3;
 /** Damage for one charged flechette. Primary shots stay on QUILL_DAMAGE. */
@@ -367,8 +372,9 @@ export function createQuill(options: QuillOptions = {}): QuillDriver {
     }
 
     chargeTime += dt;
-    if (chargeTime < QUILL_CHARGE - 1e-9) return;
-    const overshoot = Math.max(0, chargeTime - QUILL_CHARGE);
+    const limit = chargeLimit();
+    if (chargeTime < limit - 1e-9) return;
+    const overshoot = Math.max(0, chargeTime - limit);
     const delay = Math.max(0, dt - overshoot);
     charging = false;
     chargeTime = 0;
@@ -584,7 +590,7 @@ export function createQuill(options: QuillOptions = {}): QuillDriver {
     },
     get charge() {
       if (!charging) return 0;
-      const t = chargeTime / QUILL_CHARGE;
+      const t = chargeTime / chargeLimit();
       if (t <= 0) return 0;
       if (t >= 1) return 1;
       return t;

@@ -168,8 +168,9 @@ export function fragsLabel(frags: number): string {
   return formatFrags(frags);
 }
 
-export function deathRecapText(recap: DeathRecap): string {
-  return `${waveLabel(recap.wave)}\n${fragsLabel(recap.frags)}\n${formatClock(recap.timeAlive)}\nclick to restart`;
+export function deathRecapText(recap: DeathRecap, mutatorLine?: string | null): string {
+  const body = `${waveLabel(recap.wave)}\n${fragsLabel(recap.frags)}\n${formatClock(recap.timeAlive)}\nclick to restart`;
+  return mutatorLine ? `${mutatorLine}\n${body}` : body;
 }
 
 export function paintRecap(fields: RecapFields, recap: DeathRecap, fresh: NewBestFlags = NO_NEW_BESTS): void {

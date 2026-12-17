@@ -38,6 +38,7 @@ import {
   type MoveState,
   type Vec3,
 } from "./move.ts";
+import { rusherSpeedScale, scaledDamage } from "./mutator.ts";
 import { applyDamage } from "./pickups.ts";
 import { compareSpawns } from "./seed.ts";
 import { damagePlayer } from "./player/hurt.ts";
@@ -234,8 +235,9 @@ export function createRusherSim(options: RusherOptions): RusherSim {
   }
 
   function applyHit(unit: Unit, amount: number): void {
-    if (!unit.alive || !Number.isFinite(amount) || amount <= 0) return;
-    const next = applyDamage(amount, unit.hp, unit.armor);
+    const dealt = scaledDamage(amount);
+    if (!unit.alive || !Number.isFinite(dealt) || dealt <= 0) return;
+    const next = applyDamage(dealt, unit.hp, unit.armor);
     unit.hp = next.hp;
     unit.armor = next.armor;
     unit.hitFlash = HIT_FLASH_SECONDS;
@@ -467,7 +469,7 @@ export function createRusherSim(options: RusherOptions): RusherSim {
     let faceX = aim.x - pos.x;
     let faceZ = aim.z - pos.z;
     let forward = 1;
-    let wish = RUSHER_SPEED;
+    let wish = RUSHER_SPEED * rusherSpeedScale();
     if (unit.phase === "telegraph" || unit.phase === "recover") {
       forward = 0;
       faceX = feet.x - pos.x;

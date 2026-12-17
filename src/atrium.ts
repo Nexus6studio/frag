@@ -34,6 +34,7 @@ import {
   type RampSolid,
   type Vec3,
 } from "./move.ts";
+import { padLaunchScale } from "./mutator.ts";
 
 export const MAP_HALF = 16;
 export const WELL_HALF = 5;
@@ -402,12 +403,13 @@ export function launchFromPads(
   for (const pad of pads) {
     if (after.position.x < pad.minX || after.position.x > pad.maxX) continue;
     if (after.position.z < pad.minZ || after.position.z > pad.maxZ) continue;
+    const scale = padLaunchScale();
     return {
       position: { x: after.position.x, y: after.position.y, z: after.position.z },
       velocity: {
-        x: pad.dirX * JUMP_PAD_RUN,
-        y: JUMP_PAD_LIFT,
-        z: pad.dirZ * JUMP_PAD_RUN,
+        x: pad.dirX * JUMP_PAD_RUN * scale,
+        y: JUMP_PAD_LIFT * scale,
+        z: pad.dirZ * JUMP_PAD_RUN * scale,
       },
       grounded: false,
       timeOnGround: 0,

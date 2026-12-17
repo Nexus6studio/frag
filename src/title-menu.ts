@@ -3,7 +3,8 @@
 // Enter is the shell's Play key, except on a credits link.
 
 import { paintChallenge } from "./challenge.ts";
-import { createDailyBook, dailyChrome, dailyNavigation, paintOptionalLine } from "./daily.ts";
+import { createDailyBook, dailyChrome, dailyNavigation, paintOptionalLine, titleMutatorId } from "./daily.ts";
+import { mutatorLabel } from "./mutator.ts";
 import { applyLevelChoice, levelId, type LevelId, type LevelLocation } from "./level.ts";
 import { formatBestReadout, loadBests } from "./scores.ts";
 
@@ -52,6 +53,7 @@ export function mountTitleMenu(location: LevelLocation = window.location): { ref
   const dailyTitleText = required<HTMLElement>("#daily-title");
   const dailyCountdown = required<HTMLElement>("#daily-countdown");
   const dailyKeep = required<HTMLElement>("#daily-keep");
+  const dailyMutator = required<HTMLElement>("#daily-mutator");
   const credits = required<HTMLElement>(".title-credits");
   const dailyBook = createDailyBook();
   let dailyTucked = false;
@@ -68,6 +70,16 @@ export function mountTitleMenu(location: LevelLocation = window.location): { ref
     paintOptionalLine(dailyTitleText, chrome.title);
     paintOptionalLine(dailyCountdown, chrome.countdown);
     paintOptionalLine(dailyKeep, chrome.keep);
+    const when = at ?? new Date();
+    paintOptionalLine(
+      dailyMutator,
+      mutatorLabel(
+        titleMutatorId(location.search, when, {
+          dev: import.meta.env.DEV,
+          hostname: globalThis.location?.hostname ?? "",
+        }),
+      ),
+    );
     if (dailyTucked) dailyLine.hidden = true;
     else if (dailyLine.hidden) dailyLine.hidden = false;
   }

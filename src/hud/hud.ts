@@ -7,7 +7,8 @@ import { announcementView, type CalloutSample } from "./callouts";
 import { speedReadout, type PlanarVelocity } from "./speed";
 import { challengeVerdict, shareText, type ChallengeTarget, type RunShare } from "../challenge.ts";
 import { createDailyBook, dailyBestLine, dailyStreakLine, paintOptionalLine, recapHook, recordIfDaily, type DailySession, type DailyView } from "../daily.ts";
-import { COPY_LABEL, COPIED_LABEL, applyCopyFeedback, copyLabel, createScoreBook, readClipboard, scoreFromRecap, scoreLine, unrecordedLine, writeScoreLine } from "../scores.ts";
+import { mutatorLabel } from "../mutator.ts";
+import { COPY_LABEL, COPIED_LABEL, NO_NEW_BESTS, applyCopyFeedback, copyLabel, createScoreBook, readClipboard, scoreFromRecap, scoreLine, unrecordedLine, writeScoreLine } from "../scores.ts";
 import { isPauseResume } from "../shell";
 
 export function mountHud(
@@ -87,6 +88,11 @@ export function mountHud(
   banner.id = "wave-banner";
   banner.hidden = true;
   banner.setAttribute("aria-hidden", "true");
+  const mutatorBanner = document.createElement("p");
+  mutatorBanner.id = "mutator-banner";
+  mutatorBanner.hidden = true;
+  mutatorBanner.setAttribute("aria-hidden", "true");
+  const runMutator = mutatorLabel(hooks?.daily?.mutator ?? null);
   const callout = document.createElement("p");
   callout.id = "streak-callout";
   callout.hidden = true;
@@ -102,6 +108,10 @@ export function mountHud(
   const death = document.createElement("div");
   death.id = "death-recap";
   death.hidden = true;
+  const mutatorRecap = document.createElement("p");
+  mutatorRecap.id = "recap-mutator";
+  mutatorRecap.hidden = runMutator === null;
+  mutatorRecap.textContent = runMutator ?? "";
   const waveStat = recapStat("recap-wave");
   const fragsStat = recapStat("recap-frags");
   const timeStat = recapStat("recap-time");
@@ -139,6 +149,7 @@ export function mountHud(
   fallback.autocomplete = "off";
   fallback.setAttribute("aria-label", "Score");
   death.append(
+    mutatorRecap,
     waveStat.row,
     fragsStat.row,
     timeStat.row,
@@ -173,7 +184,7 @@ export function mountHud(
   }
   let showSpeed = true;
 
-  root.append(crosshair, marker, arcs, lines, waveEl, banner, callout, bar, speed, mute, death);
+  root.append(crosshair, marker, arcs, lines, waveEl, mutatorBanner, banner, callout, bar, speed, mute, death);
 
   const els: HudElements = {
     root,
@@ -221,8 +232,9 @@ export function mountHud(
     getRecap: hooks?.getRecap,
     onDeath: (recap) => {
       const scored = scoreFromRecap(recap);
-      const fresh = scores.record(scored).fresh;
-      dailyView = dailyBook && hooks?.daily ? recordIfDaily(dailyBook, hooks.daily, scored) : null;
+      const keep = hooks?.daily?.persist !== false;
+      const fresh = keep ? scores.record(scored).fresh : { ...NO_NEW_BESTS };
+      dailyView = keep && dailyBook && hooks?.daily ? recordIfDaily(dailyBook, hooks.daily, scored) : null;
       const n = dailyView ? Math.floor(dailyView.currentStreak) : 0;
       const streak = Number.isFinite(n) && n > 0 ? n : 0;
       hooks?.onRunEnd?.({ wave: scored.wave, frags: scored.frags, streak });
@@ -335,7 +347,9 @@ export function mountHud(
     if (!recap) return;
     const scored = scoreFromRecap(recap);
     const shared = hooks?.share?.();
-    const line = shared ? shareText(shared.level, shared.seed, scored, shared.daily) : scoreLine(scored);
+    const line = shared
+      ? shareText(shared.level, shared.seed, scored, shared.daily, shared.mutator)
+      : scoreLine(scored);
     const idle = copyLabel(scored);
     const ticket = ++copyTicket;
     void writeScoreLine(line, readClipboard(navigator)).then(
@@ -450,6 +464,7 @@ export function mountHud(
     paintAnnouncements(sample: CalloutSample): void {
       const view = announcementView(sample);
       paintLine(banner, view.banner);
+      paintLine(mutatorBanner, sample.mutator);
       waveEl.hidden = !view.showWaveCounter;
       paintLine(streakLine, view.streak);
       paintLine(clearLine, view.clear);

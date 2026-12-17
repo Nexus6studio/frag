@@ -8,6 +8,8 @@
 // ENFORCER_ENABLED gates the live enforcer spawner. Rushers are part of the
 // same plan. With the flag on, the waves are 2+0+0, 3+1+1, 4+2+1, then 4+2+2.
 
+import { wave1RusherBonus } from "./mutator.ts";
+
 export const ENFORCER_ENABLED = true;
 
 export const DRONE_CAP = 4;
@@ -51,10 +53,12 @@ export function waveComposition(wave: number): WavePlan {
 /** What this release actually spawns. Enforcers stay at 0 while the flag is off. */
 export function waveSpawnCounts(wave: number, enforcersEnabled = ENFORCER_ENABLED): WavePlan {
   const plan = waveComposition(wave);
+  const n = Math.max(1, Math.floor(wave));
+  const rushers = Math.min(RUSHER_CAP, plan.rushers + (n === 1 ? wave1RusherBonus() : 0));
   return {
     drones: plan.drones,
     enforcers: enforcersEnabled ? plan.enforcers : 0,
-    rushers: plan.rushers,
+    rushers,
   };
 }
 

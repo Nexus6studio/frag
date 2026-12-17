@@ -17,6 +17,7 @@
 // only vertical acceleration. A jump is accepted only while already grounded.
 
 import type { InputState } from "./input";
+import { gravityScale, jumpScale } from "./mutator.ts";
 
 export const CAPSULE_RADIUS = 0.35;
 export const CAPSULE_HEIGHT = 1.6;
@@ -29,6 +30,14 @@ export const AIR_WISH_SPEED = 8;
 export const AIR_ACCEL = 2;
 export const GRAVITY = 20;
 export const JUMP_SPEED = 6.8;
+
+function liveGravity(): number {
+  return GRAVITY * gravityScale();
+}
+
+function liveJump(): number {
+  return JUMP_SPEED * jumpScale();
+}
 export const STEP_HEIGHT = 0.3;
 export const WALK_SLOPE_DEG = 45;
 export const PLANAR_CAP = 9.2;
@@ -222,7 +231,7 @@ export function stepMovement(state: MoveState, intent: MoveIntent, dt: number, h
     const capped = capPlanar(vx, vz, PLANAR_CAP);
     vx = capped.x;
     vz = capped.z;
-    vy = intent.jump ? JUMP_SPEED : 0;
+    vy = intent.jump ? liveJump() : 0;
   } else {
     if (wish) {
       const sped = accelerate(vx, vz, wish, airWish, AIR_ACCEL, dt);
@@ -675,7 +684,7 @@ function mantleLanding(
   hull: Hull,
 ): Vec3 | null {
   if (!(velocity.y > 0)) return null;
-  const apex = feetY + (velocity.y * velocity.y) / (2 * GRAVITY);
+  const apex = feetY + (velocity.y * velocity.y) / (2 * liveGravity());
   let best: BoxSolid | null = null;
   for (const box of hull.boxes) {
     const top = box.max.y;
@@ -744,8 +753,9 @@ function collideMove(
   // so a 6.8 m/s jump under gravity 20 peaks at v²/2g instead of a step high.
   let yDelta = vy * dt;
   if (useGravity) {
-    yDelta = vy * dt - 0.5 * GRAVITY * dt * dt;
-    vy -= GRAVITY * dt;
+    const gravity = liveGravity();
+    yDelta = vy * dt - 0.5 * gravity * dt * dt;
+    vy -= gravity * dt;
   }
   const nextY = origin.y + yDelta;
   if (!jumping && vy <= 0 && origin.y + 0.03 >= floor.y && nextY <= floor.y + 0.03) {

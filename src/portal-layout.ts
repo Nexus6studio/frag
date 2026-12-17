@@ -32,16 +32,16 @@ html[data-frag-portal] .title-card:has(#title-settings-panel:not([hidden])) {
 
 @media (max-height: 540px) {
   html[data-frag-portal] .title-screen {
-    padding: 8px 16px;
+    padding: 4px 12px;
   }
 
   html[data-frag-portal] .title-card {
-    padding: 8px 14px 6px;
+    padding: 4px 12px 4px;
   }
 
   html[data-frag-portal] .wordmark {
-    margin: 0 0 4px;
-    font-size: 32px;
+    margin: 0 0 2px;
+    font-size: 28px;
     letter-spacing: 0.1em;
     line-height: 0.9;
     text-indent: 0.1em;
@@ -49,7 +49,7 @@ html[data-frag-portal] .title-card:has(#title-settings-panel:not([hidden])) {
 
   html[data-frag-portal] .wordmark::after {
     height: 3px;
-    margin-top: 4px;
+    margin-top: 2px;
   }
 
   html[data-frag-portal] .title-warning,
