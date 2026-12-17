@@ -6,6 +6,7 @@ import { paintChallenge } from "./challenge.ts";
 import { createDailyBook, dailyChrome, dailyNavigation, paintOptionalLine, titleMutatorId } from "./daily.ts";
 import { mutatorLabel } from "./mutator.ts";
 import { applyLevelChoice, levelId, type LevelId, type LevelLocation } from "./level.ts";
+import { serviceLines } from "./record.ts";
 import { formatBestReadout, loadBests } from "./scores.ts";
 
 const PANEL_NAMES = ["settings", "bests", "level"] as const;
@@ -46,6 +47,11 @@ export function mountTitleMenu(location: LevelLocation = window.location): { ref
   const bestWave = required<HTMLElement>("#best-wave");
   const bestFrags = required<HTMLElement>("#best-frags");
   const bestTime = required<HTMLElement>("#best-time");
+  const recordAtrium = required<HTMLElement>("#record-atrium");
+  const recordYard = required<HTMLElement>("#record-yard");
+  const recordWave = required<HTMLElement>("#record-wave");
+  const recordStreak = required<HTMLElement>("#record-streak");
+  const recordDays = required<HTMLElement>("#record-days");
   const atrium = required<HTMLButtonElement>("#title-level-atrium");
   const yard = required<HTMLButtonElement>("#title-level-yard");
   const dailyButton = required<HTMLButtonElement>("#title-daily");
@@ -63,6 +69,12 @@ export function mountTitleMenu(location: LevelLocation = window.location): { ref
     bestWave.textContent = readout.wave;
     bestFrags.textContent = readout.frags;
     bestTime.textContent = readout.time;
+    const lines = serviceLines();
+    recordAtrium.textContent = lines.atrium;
+    recordYard.textContent = lines.yard;
+    recordWave.textContent = lines.wave;
+    recordStreak.textContent = lines.streak;
+    recordDays.textContent = lines.days;
   }
 
   function refreshDaily(at?: Date): void {

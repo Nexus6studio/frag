@@ -3,6 +3,7 @@
 // point at the staging host.
 
 import { levelId, type LevelId } from "./level.ts";
+import { medalFor, medalStamp } from "./medals.ts";
 import { mutatorForDay, mutatorLabel, parseMutatorId } from "./mutator.ts";
 import { countsAsRun, formatFrags, scoreLine, type RunScore } from "./scores.ts";
 import { reachedWave } from "./waves.ts";
@@ -181,11 +182,13 @@ export function shareText(
 ): string {
   const day = datedDay(daily);
   const mod = parseMutatorId(mutator) ?? (day ? mutatorForDay(day) : null);
+  const rank = countsAsRun(run) ? medalFor(level, run.frags) : null;
   const body = !countsAsRun(run)
     ? `${PROD_ORIGIN}/?level=${level}\nTry FRAG — ${levelName(level)}`
     : `${challengeUrl(level, seed, run.frags, reachedWave(run.wave), daily, mod)}\n${scoreLine(run)}`;
   const line = mutatorLabel(mod);
-  return line ? `${body}\n${line}` : body;
+  const withMod = line ? `${body}\n${line}` : body;
+  return rank ? `${withMod}\n${medalStamp(rank)}` : withMod;
 }
 
 export function challengeVerdict(

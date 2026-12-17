@@ -2441,10 +2441,18 @@ async function assertShellFlow(page, errors) {
   // after the respawn. A zero-frag death never writes. Any other key is still
   // a write the shell must not make.
   const deathRecorded = deadNow || diedBeforeWalk;
-  const unexpected = keys.filter((key) => !(deathRecorded && key === "frag:scores:v1"));
+  const unexpected = keys.filter((key) => {
+    if (!deathRecorded) return true;
+    if (key === "frag:scores:v1") return false;
+    if (key === "frag:record:v1" && !unrecorded) return false;
+    return true;
+  });
   if (unexpected.length > 0) errors.push(`localStorage was written: ${unexpected.join(", ")}`);
   if (deathRecorded && !unrecorded && !keys.includes("frag:scores:v1")) {
     errors.push("death did not store local scores");
+  }
+  if (deathRecorded && !unrecorded && !keys.includes("frag:record:v1")) {
+    errors.push("death did not store the service record");
   }
 
   await page.reload({ waitUntil: "load", timeout: 15_000 });
@@ -3310,7 +3318,8 @@ async function runDevSmoke(browser, errors) {
     if (restarted.frags !== 0 || restarted.wavesCleared !== 0) {
       errors.push(`dev restart counters frags ${restarted.frags} waves ${restarted.wavesCleared}`);
     }
-    if (restarted.stored.length !== 1 || restarted.stored[0] !== "frag:scores:v1") {
+    const storedKeys = restarted.stored.slice().sort();
+    if (storedKeys.join(",") !== "frag:record:v1,frag:scores:v1") {
       errors.push(`dev local scores missing: ${restarted.stored.join(", ")}`);
     }
     if (!(Math.abs(restarted.yaw ?? 99) < 1) || !(Math.abs(restarted.pitch ?? 99) < 1)) {
@@ -6350,8 +6359,12 @@ async function assertDailyRun(browser, errors) {
     if (!hooked.keepHidden || hooked.keep !== "") {
       errors.push(`streak 1 showed a keep line ${JSON.stringify(hooked.keep)}`);
     }
-    const extraKeys = hooked.keys.filter((key) => key !== "frag:daily:v1" && key !== "frag:scores:v1");
-    if (extraKeys.length > 0) errors.push(`daily storage keys ${hooked.keys.join(", ")}`);
+    const dailyKeys = new Set(["frag:daily:v1", "frag:record:v1", "frag:scores:v1"]);
+    const extraKeys = hooked.keys.filter((key) => !dailyKeys.has(key));
+    const missingDaily = ["frag:daily:v1", "frag:record:v1", "frag:scores:v1"].filter((key) => !hooked.keys.includes(key));
+    if (extraKeys.length > 0 || missingDaily.length > 0) {
+      errors.push(`daily storage keys ${hooked.keys.join(", ")}`);
+    }
     assertRecapInside(await page.evaluate(readRecapFit), errors, "daily recap 1280x720");
     await page.setViewportSize({ width: 390, height: 844 });
     await settleFrames(page);
