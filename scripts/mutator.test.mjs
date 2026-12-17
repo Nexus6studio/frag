@@ -200,21 +200,26 @@ test("each mutator applies its table values", () => {
     const apex = (10.2 * 10.2) / (2 * 12);
     assert.ok(Math.abs(peak - apex) < 0.08, `low grav apex ${peak} expected ${apex}`);
 
+    const glass = MUTATORS.find((row) => row.id === "glass");
+    assert.equal(glass.name, "Glass Cannon");
+    assert.equal(glass.playerDamage, 1.5);
+    assert.equal(glass.enemyDamage, 2);
     use(null);
     const plain = applyDamage(30, 100, 80);
     use("glass");
     const player = createPlayerState({ hp: 100, armor: 80 });
     damagePlayer(player, 30);
-    const doubled = applyDamage(60, 100, 80);
-    assert.equal(doubled.absorbed, plain.absorbed * 2);
-    assert.equal(doubled.hpLoss, plain.hpLoss * 2);
-    assert.equal(player.get().hp, doubled.hp);
-    assert.equal(player.get().armor, doubled.armor);
+    const taken = applyDamage(30 * glass.playerDamage, 100, 80);
+    assert.equal(taken.absorbed, plain.absorbed * glass.playerDamage);
+    assert.equal(taken.hpLoss, plain.hpLoss * glass.playerDamage);
+    assert.equal(player.get().hp, taken.hp);
+    assert.equal(player.get().armor, taken.armor);
     const self = canisterSelfDamage(0);
     const blasted = createPlayerState({ hp: 100, armor: 50 });
     damagePlayer(blasted, self);
-    assert.equal(blasted.get().hp, applyDamage(self * 2, 100, 50).hp);
-    assert.equal(blasted.get().armor, applyDamage(self * 2, 100, 50).armor);
+    const selfTaken = applyDamage(self * glass.playerDamage, 100, 50);
+    assert.equal(blasted.get().hp, selfTaken.hp);
+    assert.equal(blasted.get().armor, selfTaken.armor);
 
     const hull = createAtriumHull();
     const feet = { x: ATRIUM_SPAWN.x, y: ATRIUM_SPAWN.y, z: ATRIUM_SPAWN.z };
@@ -227,12 +232,15 @@ test("each mutator applies its table values", () => {
     const drone = wisps.drones.find((unit) => unit.alive);
     const before = drone.hp;
     wisps.hurt(drone.index, 10);
-    assert.equal(before - drone.hp, 20);
+    assert.equal(before - drone.hp, 10 * glass.enemyDamage);
     const far = canisterEnemyDamage(4.2);
-    assert.ok(far > 0 && far * 2 < drone.hp);
+    assert.ok(far > 0 && far * glass.enemyDamage < drone.hp);
     const mid = drone.hp;
     wisps.hurt(drone.index, far);
-    assert.ok(Math.abs(mid - drone.hp - far * 2) < 1e-6, `canister chip ${mid - drone.hp} vs ${far * 2}`);
+    assert.ok(
+      Math.abs(mid - drone.hp - far * glass.enemyDamage) < 1e-6,
+      `canister chip ${mid - drone.hp} vs ${far * glass.enemyDamage}`,
+    );
 
     const enforcers = createEnforcerSim({
       hull,
@@ -247,9 +255,9 @@ test("each mutator applies its table values", () => {
     const hit = 9;
     const armorBefore = applyDamage(hit, hound.hp, hound.armor);
     enforcers.hurt(0, hit);
-    const armorAfter = applyDamage(hit * 2, ENFORCER_HP, ENFORCER_ARMOR);
+    const armorAfter = applyDamage(hit * glass.enemyDamage, ENFORCER_HP, ENFORCER_ARMOR);
     assert.equal(hound.armor, armorAfter.armor);
-    assert.equal(ENFORCER_ARMOR - hound.armor, (ENFORCER_ARMOR - armorBefore.armor) * 2);
+    assert.equal(ENFORCER_ARMOR - hound.armor, (ENFORCER_ARMOR - armorBefore.armor) * glass.enemyDamage);
     assert.equal(hound.hp, armorAfter.hp);
 
     use(null);
@@ -497,15 +505,18 @@ function idleDeath(yard) {
   });
   const feet = { x: origin.x, y: origin.y, z: origin.z };
   let t = 0;
+  let hpAt12 = null;
   while (player.get().hp > 0 && t < 40) {
     fight.update(SIM_DT, feet);
     t += SIM_DT;
+    if (hpAt12 === null && t >= 12) hpAt12 = player.get().hp;
   }
-  return { time: t, rushers: fight.rushers.aliveCount(), hp: player.get().hp };
+  return { time: t, rushers: fight.rushers.aliveCount(), hp: player.get().hp, hpAt12: hpAt12 ?? 0 };
 }
 
 test("glass cannon and rusher rush idle times on both levels", () => {
   try {
+    const glass = MUTATORS.find((row) => row.id === "glass");
     use("glass");
     const glassAtrium = idleDeath(false);
     const glassYard = idleDeath(true);
@@ -513,14 +524,20 @@ test("glass cannon and rusher rush idle times on both levels", () => {
     const rushAtrium = idleDeath(false);
     const rushYard = idleDeath(true);
     console.log(
-      `idle glass atrium ${glassAtrium.time.toFixed(3)} s yard ${glassYard.time.toFixed(3)} s; rusher atrium ${rushAtrium.time.toFixed(3)} s yard ${rushYard.time.toFixed(3)} s`,
+      `idle glass atrium ${glassAtrium.time.toFixed(6)} s hp@12 ${glassAtrium.hpAt12}; yard ${glassYard.time.toFixed(6)} s hp@12 ${glassYard.hpAt12}; rusher atrium ${rushAtrium.time.toFixed(3)} s yard ${rushYard.time.toFixed(3)} s`,
     );
     assert.equal(rushAtrium.rushers, 1);
     assert.equal(rushYard.rushers, 1);
-    assert.ok(glassAtrium.time > 0 && glassYard.time > 0);
+    assert.equal(glass.playerDamage, 1.5);
+    assert.ok(
+      glassAtrium.hpAt12 > 0,
+      `glass atrium idle hp at 12 s is ${glassAtrium.hpAt12} (died ${glassAtrium.time.toFixed(3)} s)`,
+    );
+    assert.ok(
+      glassYard.hpAt12 > 0,
+      `glass yard idle hp at 12 s is ${glassYard.hpAt12} (died ${glassYard.time.toFixed(3)} s)`,
+    );
     assert.ok(rushAtrium.time > 0 && rushYard.time > 0);
-    if (glassAtrium.time < 12) console.log(`FLAG glass atrium idle death ${glassAtrium.time.toFixed(3)} s < 12 s`);
-    if (glassYard.time < 12) console.log(`FLAG glass yard idle death ${glassYard.time.toFixed(3)} s < 12 s`);
     if (rushAtrium.time < 10) console.log(`FLAG rusher atrium idle death ${rushAtrium.time.toFixed(3)} s < 10 s`);
     if (rushYard.time < 10) console.log(`FLAG rusher yard idle death ${rushYard.time.toFixed(3)} s < 10 s`);
   } finally {
