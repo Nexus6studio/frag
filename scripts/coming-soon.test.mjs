@@ -88,7 +88,7 @@ test("deploy prod stays approval-gated on main", () => {
   assert.match(yml, /if \[ "\$GITHUB_REF" != "refs\/heads\/main" \]; then/);
   assert.match(yml, /production_branch: main/);
   assert.match(yml, /secrets\.AZURE_STATIC_WEB_APPS_API_TOKEN/);
-  assert.match(yml, /default: coming-soon/);
+  assert.match(yml, /default: game/);
   assert.match(
     yml,
     /app_location: \$\{\{ inputs\.target == 'game' && 'dist' \|\| 'coming-soon' \}\}/,
