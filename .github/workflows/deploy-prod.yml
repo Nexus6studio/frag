@@ -9,7 +9,7 @@ on:
         options:
           - coming-soon
           - game
-        default: coming-soon
+        default: game
 
 permissions:
   contents: read
