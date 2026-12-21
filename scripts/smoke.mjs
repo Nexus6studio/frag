@@ -3008,6 +3008,9 @@ async function runDevSmoke(browser, errors) {
           badge instanceof HTMLElement ? badge.hidden : true,
         ),
         copy: (document.querySelector("#copy-score")?.textContent ?? "").trim(),
+        saveHidden: document.querySelector("#save-card") instanceof HTMLElement
+          ? document.querySelector("#save-card").hidden
+          : null,
       };
     });
     if (raced.beforeStore.length > 0) {
@@ -3023,6 +3026,7 @@ async function runDevSmoke(browser, errors) {
       errors.push(`0-frag death showed NEW BEST ${JSON.stringify(raced.badges)}`);
     }
     if (raced.copy !== "Copy link") errors.push(`0-frag copy button is ${JSON.stringify(raced.copy)}`);
+    if (raced.saveHidden !== true) errors.push(`0-frag Save card hidden ${JSON.stringify(raced.saveHidden)}`);
     if (!raced.shown) errors.push("death recap was hidden before the lock loss");
     if (raced.hp !== "0") errors.push(`death lock loss restarted (hp ${raced.hp})`);
     if (raced.phase !== "playing" || raced.pauseHidden !== true) {
@@ -3191,6 +3195,10 @@ async function runDevSmoke(browser, errors) {
           .map((badge) => badge.textContent),
         stored: localStorage.getItem("frag:scores:v1"),
         copy: (document.querySelector("#copy-score")?.textContent ?? "").trim(),
+        save: (document.querySelector("#save-card")?.textContent ?? "").trim(),
+        saveHidden: document.querySelector("#save-card") instanceof HTMLElement
+          ? document.querySelector("#save-card").hidden
+          : true,
         frags: window.__fragRun?.snapshot?.frags ?? null,
         noteHidden: document.querySelector("#recap-unrecorded") instanceof HTMLElement
           ? document.querySelector("#recap-unrecorded").hidden
@@ -3208,6 +3216,9 @@ async function runDevSmoke(browser, errors) {
       if (saved.frags !== 1) errors.push(`1-frag best stored ${recorded.stored}`);
     }
     if (recorded.copy !== "Copy score") errors.push(`1-frag copy button is ${JSON.stringify(recorded.copy)}`);
+    if (recorded.saveHidden !== false || recorded.save !== "Save card") {
+      errors.push(`1-frag Save card is ${JSON.stringify({ hidden: recorded.saveHidden, label: recorded.save })}`);
+    }
 
     const held = await page.evaluate(() => {
       window.__fragPlayer.set({ armor: 40 });
@@ -3265,6 +3276,30 @@ async function runDevSmoke(browser, errors) {
       (!copied.lineHidden &&
         (copied.lineValue.startsWith("FRAG") || copied.lineValue.startsWith("https://frag.n6s.ai/")));
     if (!confirmed) errors.push(`copy score did not confirm (${JSON.stringify(copied)})`);
+    try {
+      const pending = page.waitForEvent("download", { timeout: 3_000 });
+      await page.locator("#save-card").click({ force: true });
+      const download = await pending;
+      const name = download.suggestedFilename();
+      if (name !== "frag-run-atrium-w1-1f.png") errors.push(`Save card filename is ${JSON.stringify(name)}`);
+      const savedLabel = await page.evaluate(() => (document.querySelector("#save-card")?.textContent ?? "").trim());
+      if (savedLabel !== "Saved" && savedLabel !== "Save card") {
+        errors.push(`Save card label is ${JSON.stringify(savedLabel)}`);
+      }
+      const stillDead = await page.evaluate(() => document.querySelector("#hud-hp")?.textContent ?? "");
+      if (stillDead !== "0") errors.push(`Save card restarted (hp ${stillDead})`);
+    } catch (error) {
+      const message = error instanceof Error ? error.message.split("\n")[0] : String(error);
+      errors.push(`Save card did not download: ${message}`);
+    }
+    await page.setViewportSize({ width: 960, height: 600 });
+    await settleFrames(page);
+    assertRecapInside(await page.evaluate(readRecapFit), errors, "recap 960x600");
+    await page.setViewportSize({ width: 640, height: 360 });
+    await settleFrames(page);
+    assertRecapInside(await page.evaluate(readRecapFit), errors, "recap 640x360");
+    await page.setViewportSize({ width: 960, height: 540 });
+    await settleFrames(page);
     const challengeUrl = "https://frag.n6s.ai/?level=atrium&seed=0&beat=1&wave=1";
     const [copiedUrl, copiedLine] = copied.text.split("\n");
     if (copiedUrl !== challengeUrl || !/^FRAG — Wave 1 \| 1 frag \| \d{2}:\d{2}$/.test(copiedLine ?? "")) {
@@ -5998,6 +6033,9 @@ async function assertZeroFragRecap(browser, errors) {
         noteHtml: note instanceof HTMLElement ? note.innerHTML : "",
         stored: Object.keys(localStorage),
         copy: (document.querySelector("#copy-score")?.textContent ?? "").trim(),
+        saveHidden: document.querySelector("#save-card") instanceof HTMLElement
+          ? document.querySelector("#save-card").hidden
+          : null,
         frags: document.querySelector("#recap-frags")?.textContent ?? "",
       };
     });
@@ -6009,6 +6047,7 @@ async function assertZeroFragRecap(browser, errors) {
     }
     if (recap.stored.length !== 0) errors.push(`zero-frag stored ${recap.stored.join(",")}`);
     if (recap.copy !== "Copy link") errors.push(`zero-frag copy label ${JSON.stringify(recap.copy)}`);
+    if (recap.saveHidden !== true) errors.push(`zero-frag Save card hidden ${JSON.stringify(recap.saveHidden)}`);
     if (recap.frags !== "0 frags") errors.push(`zero-frag count ${JSON.stringify(recap.frags)}`);
     await capturePage(page, "zero-frag-recap.png");
     await new Promise((resolve) => setTimeout(resolve, 1100));
@@ -6147,7 +6186,7 @@ function readRecapFit() {
   const root = document.querySelector("#death-recap");
   if (root instanceof HTMLElement) root.scrollTop = 0;
   const rows = [];
-  for (const selector of ["#recap-daily", "#recap-streak", "#recap-next", "#recap-keep", "#copy-score", ".recap-hint"]) {
+  for (const selector of ["#recap-daily", "#recap-streak", "#recap-next", "#recap-keep", "#copy-score", "#save-card", ".recap-hint"]) {
     const el = document.querySelector(selector);
     if (!(el instanceof HTMLElement)) {
       rows.push({ selector, missing: true, hidden: true, text: "", px: 0, inside: false });

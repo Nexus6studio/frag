@@ -39,8 +39,8 @@ export type HudElements = {
 
 export type { NewBestFlags };
 
-/** Where a recap click landed. The card restarts. Copy and its line do not. */
-export type RecapTarget = "card" | "copy" | "line";
+/** Where a recap click landed. The card restarts. Copy, its line, and Save card do not. */
+export type RecapTarget = "card" | "copy" | "line" | "save";
 
 /** The recap ignores input for this long so a held shot cannot skip it. */
 export const RECAP_ARM_SECONDS = 1;
@@ -74,7 +74,7 @@ export function recapEnterAction(input: {
   if (input.phase !== "playing") return "ignore";
   if (!input.armed) return "swallow";
   const target = input.target ?? "card";
-  if (target === "copy" || target === "line") return "keep";
+  if (target === "copy" || target === "line" || target === "save") return "keep";
   return "restart";
 }
 
@@ -84,7 +84,7 @@ export function recapClickAction(input: {
   restartable: boolean;
 }): "swallow" | "keep" | "restart" {
   if (!input.armed || !input.restartable) return "swallow";
-  if (input.target === "copy" || input.target === "line") return "keep";
+  if (input.target === "copy" || input.target === "line" || input.target === "save") return "keep";
   return "restart";
 }
 
@@ -92,9 +92,11 @@ export function recapTarget(
   target: EventTarget | null,
   copy: { contains(node: Node): boolean } | null,
   line: { contains(node: Node): boolean } | null,
+  save?: { contains(node: Node): boolean } | null,
 ): RecapTarget {
   if (inside(target, copy)) return "copy";
   if (inside(target, line)) return "line";
+  if (inside(target, save ?? null)) return "save";
   return "card";
 }
 
@@ -109,12 +111,13 @@ export function recapTargetAt(
   hit: ((x: number, y: number) => EventTarget | null) | null,
   copy: { contains(node: Node): boolean } | null,
   line: { contains(node: Node): boolean } | null,
+  save?: { contains(node: Node): boolean } | null,
 ): RecapTarget {
-  const direct = recapTarget(target, copy, line);
+  const direct = recapTarget(target, copy, line, save);
   if (direct !== "card" || !hit) return direct;
   if (!Number.isFinite(x) || !Number.isFinite(y)) return direct;
   try {
-    const placed = recapTarget(hit(x, y), copy, line);
+    const placed = recapTarget(hit(x, y), copy, line, save);
     return placed;
   } catch {
     return direct;
