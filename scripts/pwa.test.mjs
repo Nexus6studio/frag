@@ -130,6 +130,36 @@ test("install icons are the procedural originals", () => {
   fs.rmSync(out, { recursive: true, force: true });
 });
 
+test("hashed assets cache for a year and entry files stay fresh", () => {
+  const config = JSON.parse(fs.readFileSync(path.join(root, "public/staticwebapp.config.json"), "utf8"));
+  const cacheOf = (route) => {
+    const found = config.routes.find((entry) => entry.route === route);
+    return found?.headers?.["Cache-Control"] ?? config.globalHeaders?.["Cache-Control"] ?? "";
+  };
+
+  const assets = cacheOf("/assets/*");
+  assert.match(assets, /\bpublic\b/);
+  assert.match(assets, /\bmax-age=31536000\b/);
+  assert.match(assets, /\bimmutable\b/);
+
+  assert.equal(cacheOf("/sw.js"), "no-cache");
+
+  for (const route of [
+    "/",
+    "/index.html",
+    "/guide/*",
+    "/press/*",
+    "/arenas/*",
+    "/daily/*",
+    "/manifest.webmanifest",
+    "/robots.txt",
+    "/sitemap.xml",
+    "/llms.txt",
+  ]) {
+    assert.doesNotMatch(cacheOf(route), /\bimmutable\b/, route);
+  }
+});
+
 test("the built app is installable offline and the kill switch clears it", { timeout: 300_000 }, async () => {
   const normalDir = fs.mkdtempSync(path.join(os.tmpdir(), "frag-pwa-"));
   const portalDir = fs.mkdtempSync(path.join(os.tmpdir(), "frag-pwa-portal-"));
