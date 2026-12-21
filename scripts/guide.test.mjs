@@ -79,7 +79,13 @@ test("the guide controls match playerControlLines and the tips stay tied to the 
 
 test("crawl files name the guide and the footer link is in the title", () => {
   const locs = [...sitemapXml().matchAll(/<loc>([^<]+)<\/loc>/g)].map((match) => match[1]);
-  assert.deepEqual(locs, [`${PROD_ORIGIN}/`, `${PROD_ORIGIN}/press/`, GUIDE_URL]);
+  assert.deepEqual(locs, [
+    `${PROD_ORIGIN}/`,
+    `${PROD_ORIGIN}/press/`,
+    GUIDE_URL,
+    `${PROD_ORIGIN}/arenas/`,
+    `${PROD_ORIGIN}/daily/`,
+  ]);
   assert.match(llmsTxt(), new RegExp(`Guide: ${GUIDE_URL.replace(/[.]/g, "\\.")}`));
   assert.match(pressPage(), new RegExp(`href="${GUIDE_URL.replace(/[.]/g, "\\.")}">Guide</a>`));
   const index = fs.readFileSync(path.join(root, "index.html"), "utf8");
