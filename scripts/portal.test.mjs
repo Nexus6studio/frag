@@ -102,6 +102,10 @@ test("the portal build uses relative assets and omits the GA4 tag", { timeout: 1
   assert.match(guide, /src="\.\.\/press\/atrium\.webp"/);
   assert.doesNotMatch(guide, /src="\/press\//);
   assert.doesNotMatch(guide, /src="\/og\//);
+  const arenas = fs.readFileSync(path.join(dist, "arenas/index.html"), "utf8");
+  assert.match(arenas, /src="\.\.\/press\/atrium\.webp"/);
+  assert.doesNotMatch(arenas, /src="\/press\//);
+  assert.equal(fs.existsSync(path.join(dist, "daily/index.html")), true);
   assert.match(guide, /This packaged copy does not install/);
   assert.match(bundled, /Play full at frag\.n6s\.ai/);
   assert.match(bundled, /Click to play/);

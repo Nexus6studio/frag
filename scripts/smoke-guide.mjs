@@ -116,7 +116,13 @@ export async function assertGuide(browser, origin, errors) {
   const sitemap = await fetch(`${origin}/sitemap.xml`);
   const xml = await sitemap.text();
   const locs = [...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map((match) => match[1]);
-  const wanted = [`${PROD_ORIGIN}/`, `${PROD_ORIGIN}/press/`, `${PROD_ORIGIN}/guide/`];
+  const wanted = [
+    `${PROD_ORIGIN}/`,
+    `${PROD_ORIGIN}/press/`,
+    `${PROD_ORIGIN}/guide/`,
+    `${PROD_ORIGIN}/arenas/`,
+    `${PROD_ORIGIN}/daily/`,
+  ];
   if (sitemap.status !== 200 || locs.join("\n") !== wanted.join("\n")) {
     errors.push(`sitemap locs ${locs.join(" ")} status ${sitemap.status}`);
   }
