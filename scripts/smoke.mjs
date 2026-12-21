@@ -2930,7 +2930,11 @@ async function devServerExited() {
 
 async function runDevSmoke(browser, errors) {
   // 960x540 keeps the 16:9 camera. Pose captures compare a before/after delta.
-  const page = await browser.newPage({ viewport: { width: 960, height: 540 } });
+  const context = await browser.newContext({
+    viewport: { width: 960, height: 540 },
+    acceptDownloads: true,
+  });
+  const page = await context.newPage();
   if (process.env.FRAG_SLOW_FRAMES === "1") await installSlowFrames(page);
   // The lunge capture reads this same page. The flag has to be set before the
   // context exists. The production checkpoint page does not set it.
@@ -3277,14 +3281,34 @@ async function runDevSmoke(browser, errors) {
         (copied.lineValue.startsWith("FRAG") || copied.lineValue.startsWith("https://frag.n6s.ai/")));
     if (!confirmed) errors.push(`copy score did not confirm (${JSON.stringify(copied)})`);
     try {
-      const pending = page.waitForEvent("download", { timeout: 3_000 });
-      await page.locator("#save-card").click({ force: true });
-      const download = await pending;
+      const downloadWait = page.waitForEvent("download", { timeout: 15_000 });
+      const clickWait = page.locator("#save-card").click({ force: true });
+      downloadWait.catch(() => {});
+      clickWait.catch(() => {});
+      const [download] = await Promise.all([downloadWait, clickWait]);
       const name = download.suggestedFilename();
-      if (name !== "frag-run-atrium-w1-1f.png") errors.push(`Save card filename is ${JSON.stringify(name)}`);
-      const savedLabel = await page.evaluate(() => (document.querySelector("#save-card")?.textContent ?? "").trim());
-      if (savedLabel !== "Saved" && savedLabel !== "Save card") {
-        errors.push(`Save card label is ${JSON.stringify(savedLabel)}`);
+      if (!/^frag-run-.+\.png$/.test(name) || name !== "frag-run-atrium-w1-1f.png") {
+        errors.push(`Save card filename is ${JSON.stringify(name)}`);
+      }
+      const file = await download.path();
+      const bytes = file ? fs.readFileSync(file) : Buffer.alloc(0);
+      const png = bytes.length >= 24 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47;
+      if (!png) errors.push(`Save card download is not a PNG (${bytes.length} bytes)`);
+      else {
+        const width = bytes.readUInt32BE(16);
+        const height = bytes.readUInt32BE(20);
+        if (width !== 1200 || height !== 630) errors.push(`Save card PNG is ${width}x${height}`);
+      }
+      try {
+        await page.waitForFunction(
+          () => (document.querySelector("#save-card")?.textContent ?? "").trim() === "Saved",
+          undefined,
+          { timeout: 10_000, polling: 50 },
+        );
+      } catch (error) {
+        const message = error instanceof Error ? error.message.split("\n")[0] : String(error);
+        const savedLabel = await page.evaluate(() => (document.querySelector("#save-card")?.textContent ?? "").trim());
+        errors.push(`Save card label is ${JSON.stringify(savedLabel)}: ${message}`);
       }
       const stillDead = await page.evaluate(() => document.querySelector("#hud-hp")?.textContent ?? "");
       if (stillDead !== "0") errors.push(`Save card restarted (hp ${stillDead})`);
@@ -3425,7 +3449,7 @@ async function runDevSmoke(browser, errors) {
     if (devLog.trim()) errors.push(devLog.trim().slice(-500));
   } finally {
     await releaseAnimationFrames(page).catch(() => {});
-    await page.close().catch(() => {});
+    await context.close().catch(() => {});
   }
 }
 

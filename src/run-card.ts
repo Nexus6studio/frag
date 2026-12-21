@@ -76,6 +76,8 @@ export interface DownloadHost {
   createObjectURL?(blob: Blob): string;
   revokeObjectURL?(url: string): void;
   clickDownload?(href: string, filename: string): void;
+  /** Milliseconds to keep the object URL alive after the click. Default 2000. */
+  revokeDelayMs?: number;
 }
 
 function whole(value: number, fallback: number): number {
@@ -218,7 +220,9 @@ function defaultClick(href: string, filename: string): void {
   // would otherwise look like a restart if it were trusted.
   document.body.append(link);
   link.click();
-  link.remove();
+  window.setTimeout(() => {
+    link.remove();
+  }, 2000);
 }
 
 /** Download a PNG. Missing toBlob, a null blob, or a blocked click returns failed. */
@@ -246,8 +250,26 @@ export function downloadRunCard(
           try {
             click(url, filename);
             resolve("saved");
-          } finally {
-            revoke(url);
+            // Revoking in the same turn can cancel the download before the
+            // browser reads the blob, which showed up as a missed download on CI.
+            const delay = host.revokeDelayMs ?? 2000;
+            if (delay <= 0) revoke(url);
+            else {
+              setTimeout(() => {
+                try {
+                  revoke(url);
+                } catch {
+                  // The page is already leaving the blob behind.
+                }
+              }, delay);
+            }
+          } catch (error) {
+            try {
+              revoke(url);
+            } catch {
+              // Click failed; drop the URL.
+            }
+            throw error;
           }
         } catch {
           resolve("failed");

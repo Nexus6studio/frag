@@ -233,9 +233,33 @@ test("download uses toBlob, clicks a named anchor, and revokes the object URL", 
     clickDownload(href, name) {
       clicks.push({ href, name });
     },
+    revokeDelayMs: 0,
   });
   assert.equal(result, "saved");
   assert.deepEqual(clicks, [{ href: "blob:frag-card", name: "frag-run-atrium-w6-42f.png" }]);
+  assert.deepEqual(revoked, ["blob:frag-card"]);
+});
+
+test("download keeps the object URL until the delay elapses", async () => {
+  const revoked = [];
+  const canvas = {
+    toBlob(callback) {
+      callback(new Blob(["png"], { type: "image/png" }));
+    },
+  };
+  const result = await downloadRunCard(canvas, "frag-run-atrium-w6-42f.png", {
+    createObjectURL() {
+      return "blob:frag-card";
+    },
+    revokeObjectURL(url) {
+      revoked.push(url);
+    },
+    clickDownload() {},
+    revokeDelayMs: 30,
+  });
+  assert.equal(result, "saved");
+  assert.deepEqual(revoked, []);
+  await new Promise((resolve) => setTimeout(resolve, 50));
   assert.deepEqual(revoked, ["blob:frag-card"]);
 });
 
