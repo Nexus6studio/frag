@@ -490,8 +490,17 @@ html[data-cursor="none"] canvas {
   display: none;
 }
 
-#copy-score {
+.recap-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
   margin-top: 8px;
+}
+
+#copy-score,
+#save-card {
+  margin-top: 0;
   padding: 8px 16px;
   border: 1px solid #f7f8ff;
   background: transparent;
@@ -502,6 +511,10 @@ html[data-cursor="none"] canvas {
   letter-spacing: 0.08em;
   text-transform: none;
   cursor: pointer;
+}
+
+#save-card[hidden] {
+  display: none;
 }
 
 #copy-score-line {

@@ -1,0 +1,311 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import test from "node:test";
+import {
+  RUN_CARD_HEIGHT,
+  RUN_CARD_WIDTH,
+  SAVE_CARD_LABEL,
+  SAVED_LABEL,
+  downloadRunCard,
+  formatRunCard,
+  renderRunCard,
+  runCardFilename,
+  saveCardVisible,
+} from "../src/run-card.ts";
+import { recapClickAction, recapEnterAction, recapTarget, recapTargetAt } from "../src/hud/model.ts";
+
+function recordingCanvas() {
+  const texts = [];
+  const fills = [];
+  const canvas = {
+    width: 0,
+    height: 0,
+    getContext(type) {
+      if (type !== "2d") return null;
+      return ctx;
+    },
+    toBlob: undefined,
+  };
+  const ctx = {
+    canvas,
+    fillStyle: "",
+    strokeStyle: "",
+    lineWidth: 1,
+    font: "",
+    textAlign: "start",
+    textBaseline: "alphabetic",
+    letterSpacing: "0px",
+    fillRect(x, y, w, h) {
+      fills.push({ x, y, w, h, color: String(this.fillStyle) });
+    },
+    strokeRect() {},
+    beginPath() {},
+    rect() {},
+    fill() {},
+    stroke() {},
+    moveTo() {},
+    lineTo() {},
+    save() {},
+    restore() {},
+    fillText(text) {
+      texts.push(String(text));
+    },
+    measureText(text) {
+      return { width: String(text).length * 12 };
+    },
+  };
+  return { canvas, ctx, texts, fills };
+}
+
+test("filename is frag-run-<level>-w<wave>-<frags>f.png", () => {
+  assert.equal(runCardFilename("atrium", 6, 42), "frag-run-atrium-w6-42f.png");
+  assert.equal(runCardFilename("yard", 4, 19), "frag-run-yard-w4-19f.png");
+});
+
+test("Save card is shown only when the run counts", () => {
+  assert.equal(SAVE_CARD_LABEL, "Save card");
+  assert.equal(SAVED_LABEL, "Saved");
+  assert.equal(saveCardVisible({ wave: 1, frags: 0, time: 12 }), false);
+  assert.equal(saveCardVisible({ wave: 1, frags: 1, time: 0 }), true);
+});
+
+test("free-play run with no medal formats the core stats and omits extras", () => {
+  const card = formatRunCard({
+    level: "atrium",
+    wave: 3,
+    frags: 8,
+    time: 95,
+    medal: null,
+  });
+  assert.equal(card.wordmark, "FRAG");
+  assert.equal(card.studio, "Nexus6Studio");
+  assert.equal(card.level, "Atrium");
+  assert.equal(card.wave, "WAVE 3");
+  assert.equal(card.frags, "8 FRAGS");
+  assert.equal(card.clock, "01:35");
+  assert.equal(card.medal, null);
+  assert.equal(card.daily, null);
+  assert.equal(card.streak, null);
+  assert.equal(card.challenge, null);
+  assert.equal(card.footer, "frag.n6s.ai");
+});
+
+test("free-play Gold run stamps GOLD", () => {
+  const card = formatRunCard({
+    level: "atrium",
+    wave: 8,
+    frags: 60,
+    time: 240,
+    medal: "gold",
+  });
+  assert.equal(card.medal, "GOLD");
+  assert.equal(card.medalColor, "#f0c36a");
+  assert.equal(card.frags, "60 FRAGS");
+  assert.equal(card.daily, null);
+  assert.equal(card.challenge, null);
+});
+
+test("Daily run names the UTC day, mutator, and streak", () => {
+  const card = formatRunCard({
+    level: "yard",
+    wave: 4,
+    frags: 19,
+    time: 158,
+    medal: "bronze",
+    daily: "2026-12-21",
+    mutatorName: "Low Grav",
+    streak: 3,
+  });
+  assert.equal(card.level, "Coolant Yard");
+  assert.equal(card.daily, "Daily · 2026-12-21 · Low Grav");
+  assert.equal(card.streak, "Streak 3");
+  assert.equal(card.medal, "BRONZE");
+  assert.equal(card.medalColor, "#f5a623");
+});
+
+test("Daily streak is omitted below 1", () => {
+  const card = formatRunCard({
+    level: "atrium",
+    wave: 2,
+    frags: 4,
+    time: 40,
+    daily: "2026-12-21",
+    mutatorName: "Glass Cannon",
+    streak: 0,
+  });
+  assert.equal(card.daily, "Daily · 2026-12-21 · Glass Cannon");
+  assert.equal(card.streak, null);
+});
+
+test("challenge beaten run includes Challenge beaten", () => {
+  const card = formatRunCard({
+    level: "atrium",
+    wave: 4,
+    frags: 19,
+    time: 158,
+    challengeBeaten: true,
+  });
+  assert.equal(card.challenge, "Challenge beaten");
+  assert.equal(card.daily, null);
+});
+
+test("renderer paints a 1200x630 card with the formatted fields", () => {
+  const cases = [
+    {
+      input: { level: "atrium", wave: 3, frags: 8, time: 95, medal: null },
+      expect: ["FRAG", "Nexus6Studio", "Atrium", "WAVE 3", "8 FRAGS", "01:35", "frag.n6s.ai"],
+      omit: ["GOLD", "BRONZE", "SILVER", "Daily ·", "Streak", "Challenge beaten"],
+    },
+    {
+      input: { level: "atrium", wave: 8, frags: 60, time: 240, medal: "gold" },
+      expect: ["FRAG", "Atrium", "WAVE 8", "60 FRAGS", "04:00", "GOLD", "frag.n6s.ai"],
+      omit: ["Daily ·", "Challenge beaten"],
+    },
+    {
+      input: {
+        level: "yard",
+        wave: 4,
+        frags: 19,
+        time: 158,
+        medal: "bronze",
+        daily: "2026-12-21",
+        mutatorName: "Low Grav",
+        streak: 3,
+      },
+      expect: [
+        "Coolant Yard",
+        "WAVE 4",
+        "19 FRAGS",
+        "02:38",
+        "BRONZE",
+        "Daily · 2026-12-21 · Low Grav",
+        "Streak 3",
+        "frag.n6s.ai",
+      ],
+      omit: ["Challenge beaten", "GOLD"],
+    },
+    {
+      input: { level: "atrium", wave: 4, frags: 19, time: 158, challengeBeaten: true },
+      expect: ["Atrium", "19 FRAGS", "Challenge beaten", "frag.n6s.ai"],
+      omit: ["Daily ·", "Streak", "GOLD"],
+    },
+  ];
+
+  for (const row of cases) {
+    const { canvas, texts, fills } = recordingCanvas();
+    const card = formatRunCard(row.input);
+    renderRunCard(canvas, card);
+    assert.equal(canvas.width, RUN_CARD_WIDTH);
+    assert.equal(canvas.height, RUN_CARD_HEIGHT);
+    assert.equal(RUN_CARD_WIDTH, 1200);
+    assert.equal(RUN_CARD_HEIGHT, 630);
+    const painted = texts.join("\n");
+    for (const field of row.expect) {
+      assert.equal(painted.includes(field), true, `missing ${field} in ${painted}`);
+    }
+    for (const field of row.omit) {
+      assert.equal(painted.includes(field), false, `unexpected ${field} in ${painted}`);
+    }
+    const colors = fills.map((fill) => fill.color.toLowerCase());
+    assert.equal(colors.includes("#0a0b10"), true, "void background missing");
+    assert.equal(colors.includes("#14151c"), true, "panel plate missing");
+    assert.equal(colors.includes("#00e5ff"), true, "cyan missing");
+    assert.equal(colors.includes("#ff2e9f"), true, "magenta missing");
+  }
+});
+
+test("download uses toBlob, clicks a named anchor, and revokes the object URL", async () => {
+  const clicks = [];
+  const revoked = [];
+  const canvas = {
+    toBlob(callback, type) {
+      assert.equal(type, "image/png");
+      callback(new Blob(["png"], { type: "image/png" }));
+    },
+  };
+  const result = await downloadRunCard(canvas, "frag-run-atrium-w6-42f.png", {
+    createObjectURL() {
+      return "blob:frag-card";
+    },
+    revokeObjectURL(url) {
+      revoked.push(url);
+    },
+    clickDownload(href, name) {
+      clicks.push({ href, name });
+    },
+    revokeDelayMs: 0,
+  });
+  assert.equal(result, "saved");
+  assert.deepEqual(clicks, [{ href: "blob:frag-card", name: "frag-run-atrium-w6-42f.png" }]);
+  assert.deepEqual(revoked, ["blob:frag-card"]);
+});
+
+test("download keeps the object URL until the delay elapses", async () => {
+  const revoked = [];
+  const canvas = {
+    toBlob(callback) {
+      callback(new Blob(["png"], { type: "image/png" }));
+    },
+  };
+  const result = await downloadRunCard(canvas, "frag-run-atrium-w6-42f.png", {
+    createObjectURL() {
+      return "blob:frag-card";
+    },
+    revokeObjectURL(url) {
+      revoked.push(url);
+    },
+    clickDownload() {},
+    revokeDelayMs: 30,
+  });
+  assert.equal(result, "saved");
+  assert.deepEqual(revoked, []);
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.deepEqual(revoked, ["blob:frag-card"]);
+});
+
+test("missing or failing toBlob degrades without throwing", async () => {
+  assert.equal(await downloadRunCard({}, "frag-run-atrium-w1-1f.png"), "failed");
+  assert.equal(
+    await downloadRunCard(
+      {
+        toBlob() {
+          throw new Error("blocked");
+        },
+      },
+      "frag-run-atrium-w1-1f.png",
+    ),
+    "failed",
+  );
+  assert.equal(
+    await downloadRunCard(
+      {
+        toBlob(callback) {
+          callback(null);
+        },
+      },
+      "frag-run-atrium-w1-1f.png",
+    ),
+    "failed",
+  );
+});
+
+test("the recap click listener ignores the untrusted download click", () => {
+  const source = fs.readFileSync(new URL("../src/hud/hud.ts", import.meta.url), "utf8").replace(/\s+/g, " ");
+  assert.match(source, /if \(!event\.isTrusted\) return;/);
+});
+
+test("Save card never restarts the recap", () => {
+  assert.equal(recapClickAction({ armed: true, target: "save", restartable: true }), "keep");
+  assert.equal(recapClickAction({ armed: false, target: "save", restartable: true }), "swallow");
+  const dead = { code: "Enter", repeat: false, pauseResume: false, hp: 0, phase: "playing", armed: true };
+  assert.equal(recapEnterAction({ ...dead, target: "save" }), "keep");
+
+  const child = {};
+  const copy = { contains: () => false };
+  const line = { contains: () => false };
+  const save = { contains: (node) => node === child };
+  assert.equal(recapTarget(child, copy, line, save), "save");
+  assert.equal(recapTarget({}, copy, line, save), "card");
+  const canvas = {};
+  assert.equal(recapTargetAt(canvas, 12, 12, () => child, copy, line, save), "save");
+});

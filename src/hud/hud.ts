@@ -8,7 +8,16 @@ import { speedReadout, type PlanarVelocity } from "./speed";
 import { challengeVerdict, shareText, type ChallengeTarget, type RunShare } from "../challenge.ts";
 import { createDailyBook, dailyBestLine, dailyStreakLine, paintOptionalLine, recapHook, recordIfDaily, utcDateKey, type DailySession, type DailyView } from "../daily.ts";
 import { MEDAL_COLOR, medalFor, medalStamp, type MedalRank } from "../medals.ts";
-import { mutatorLabel } from "../mutator.ts";
+import { mutatorLabel, mutatorName } from "../mutator.ts";
+import {
+  SAVE_CARD_LABEL,
+  SAVED_LABEL,
+  downloadRunCard,
+  formatRunCard,
+  renderRunCard,
+  runCardFilename,
+  saveCardVisible,
+} from "../run-card.ts";
 import { awardMedal, createRecordBook } from "../record.ts";
 import { COPY_LABEL, COPIED_LABEL, NO_NEW_BESTS, applyCopyFeedback, copyLabel, countsAsRun, createScoreBook, readClipboard, scoreFromRecap, scoreLine, unrecordedLine, writeScoreLine } from "../scores.ts";
 import { isPauseResume } from "../shell";
@@ -146,6 +155,14 @@ export function mountHud(
   copy.type = "button";
   copy.id = "copy-score";
   copy.textContent = COPY_LABEL;
+  const save = document.createElement("button");
+  save.type = "button";
+  save.id = "save-card";
+  save.textContent = SAVE_CARD_LABEL;
+  save.hidden = true;
+  const actions = document.createElement("div");
+  actions.className = "recap-actions";
+  actions.append(copy, save);
   const fallback = document.createElement("input");
   fallback.id = "copy-score-line";
   fallback.type = "text";
@@ -167,7 +184,7 @@ export function mountHud(
     dailyNext,
     dailyKeep,
     hint,
-    copy,
+    actions,
     fallback,
   );
 
@@ -275,13 +292,17 @@ export function mountHud(
   let heldThroughDeath = false;
   let pointerDown = false;
   let copyTicket = 0;
+  let saveTicket = 0;
   player.subscribe(() => {
     const dead = player.get().hp <= 0;
     if (dead && deathAt === 0) {
       deathAt = performance.now();
       heldThroughDeath = pointerDown;
       const opening = hooks?.getRecap?.();
-      copy.textContent = copyLabel(scoreFromRecap(opening ?? { wave: 1, frags: 0, timeAlive: 0 }));
+      const openingScore = scoreFromRecap(opening ?? { wave: 1, frags: 0, timeAlive: 0 });
+      copy.textContent = copyLabel(openingScore);
+      save.hidden = !saveCardVisible(openingScore);
+      save.textContent = SAVE_CARD_LABEL;
       // Pointer lock retargets every click at the canvas and reports 0,0, so
       // the cursor cannot land on Copy score. Release it. A dead player does
       // not pause on that release. Restart asks for the lock again.
@@ -291,7 +312,10 @@ export function mountHud(
       deathAt = 0;
       heldThroughDeath = false;
       copyTicket += 1;
+      saveTicket += 1;
       copy.textContent = COPY_LABEL;
+      save.hidden = true;
+      save.textContent = SAVE_CARD_LABEL;
       fallback.hidden = true;
       fallback.value = "";
       verdict.hidden = true;
@@ -326,6 +350,7 @@ export function mountHud(
       const scored = scoreFromRecap(recap ?? { wave: 1, frags: 0, timeAlive: 0 });
       const rank = countsAsRun(scored) ? medalFor(hooks?.share?.().level ?? "atrium", scored.frags) : null;
       paintMedal(medalEl, rank);
+      save.hidden = !saveCardVisible(scored);
     }
   });
 
@@ -408,6 +433,53 @@ export function mountHud(
     confirmCopy();
   });
 
+  const confirmSave = (): void => {
+    if (!copyReady() || player.get().hp > 0 || save.hidden) return;
+    const recap = hooks?.getRecap?.();
+    if (!recap) return;
+    const scored = scoreFromRecap(recap);
+    if (!saveCardVisible(scored)) return;
+    const level = hooks?.share?.().level ?? "atrium";
+    const rank = medalFor(level, scored.frags);
+    const verdictText = challengeVerdict(recap, hooks?.challenge ?? null);
+    const day = hooks?.daily?.day ?? null;
+    const ticket = ++saveTicket;
+    try {
+      const canvas = document.createElement("canvas");
+      renderRunCard(
+        canvas,
+        formatRunCard({
+          level,
+          wave: scored.wave,
+          frags: scored.frags,
+          time: scored.time,
+          medal: rank,
+          daily: day,
+          mutatorName: mutatorName(hooks?.daily?.mutator ?? null),
+          streak: dailyView ? dailyView.currentStreak : 0,
+          challengeBeaten: verdictText === "Challenge beaten",
+        }),
+      );
+      void downloadRunCard(canvas, runCardFilename(level, scored.wave, scored.frags)).then((result) => {
+        if (ticket !== saveTicket || player.get().hp > 0) return;
+        if (result !== "saved") return;
+        save.textContent = SAVED_LABEL;
+        window.setTimeout(() => {
+          if (ticket !== saveTicket) return;
+          if (save.textContent === SAVED_LABEL) save.textContent = SAVE_CARD_LABEL;
+        }, 2000);
+      });
+    } catch {
+      // A missing canvas or a blocked download leaves the recap as it is.
+    }
+  };
+
+  save.addEventListener("click", (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    confirmSave();
+  });
+
   const targetOf = (event: MouseEvent | KeyboardEvent): ReturnType<typeof recapTargetAt> =>
     recapTargetAt(
       event.target,
@@ -416,11 +488,15 @@ export function mountHud(
       (x, y) => document.elementFromPoint(x, y),
       copy,
       fallback,
+      save,
     );
 
   window.addEventListener(
     "click",
     (event) => {
+      // Save card clicks a temporary download link. That click is untrusted and
+      // must not count as a recap restart.
+      if (!event.isTrusted) return;
       if (root.dataset.mode !== "dead") return;
       const action = recapClickAction({
         armed: copyReady(),
@@ -434,7 +510,8 @@ export function mountHud(
       if (action === "keep") {
         event.preventDefault();
         event.stopPropagation();
-        confirmCopy();
+        if (targetOf(event) === "save") confirmSave();
+        else confirmCopy();
         return;
       }
       if (action === "restart") {
