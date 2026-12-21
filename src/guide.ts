@@ -9,6 +9,8 @@ export const GUIDE_URL = `${PROD_ORIGIN}/guide/`;
 
 const GAME_URL = `${PROD_ORIGIN}/`;
 const PRESS_URL = `${PROD_ORIGIN}/press/`;
+const ARENAS_URL = `${PROD_ORIGIN}/arenas/`;
+const DAILY_URL = `${PROD_ORIGIN}/daily/`;
 const KEY_ART = `${PROD_ORIGIN}/og/atrium.png`;
 
 export const GUIDE_TITLE = "FRAG — guide";
@@ -135,7 +137,7 @@ export function guidePage(portal = false): string {
       <h1>FRAG</h1>
       <p class="by">by Nexus6Studio</p>
       <p>${GUIDE_DESCRIPTION}</p>
-      <p><a class="play" href="${GAME_URL}">Play now</a><a href="${PRESS_URL}">Press</a></p>
+      <p><a class="play" href="${GAME_URL}">Play now</a><a href="${PRESS_URL}">Press</a> <a href="${ARENAS_URL}">Arenas</a> <a href="${DAILY_URL}">Daily</a></p>
       <h2>How to play</h2>
       <p>The title warns you before play: Contains blood and gibs on fictional enemies, plus flashing lights.</p>
       <p>Click Play to start. That click asks the browser to lock the mouse pointer.</p>
