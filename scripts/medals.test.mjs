@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { shareText } from "../src/challenge.ts";
 import { DAILY_KEY, dailySession, utcDateKey } from "../src/daily.ts";
-import { MEDAL_COLOR, MEDAL_TABLE, medalFor, medalStamp } from "../src/medals.ts";
+import { MEDAL_COLOR, MEDAL_TABLE, medalFor, medalGapLine, medalStamp } from "../src/medals.ts";
 import { RECORD_KEY, awardMedal, createRecordBook, parseRecord, serviceLines } from "../src/record.ts";
 import { CONSENT_KEY } from "../src/consent.ts";
 import { SCORES_KEY, scoreLine } from "../src/scores.ts";
@@ -68,6 +68,25 @@ function snapshot(storage) {
     consent: storage.getItem(CONSENT_KEY),
   };
 }
+
+test("the recap names the next medal gap on Atrium and Coolant Yard", () => {
+  assert.equal(medalGapLine("atrium", 0), "15 frags to Bronze");
+  assert.equal(medalGapLine("atrium", 14), "1 frag to Bronze");
+  assert.equal(medalGapLine("atrium", 15), "20 frags to Silver");
+  assert.equal(medalGapLine("atrium", 34), "1 frag to Silver");
+  assert.equal(medalGapLine("atrium", 35), "25 frags to Gold");
+  assert.equal(medalGapLine("atrium", 59), "1 frag to Gold");
+  assert.equal(medalGapLine("atrium", 60), "Gold earned");
+  assert.equal(medalGapLine("atrium", 61), "Gold earned");
+  assert.equal(medalGapLine("yard", 0), "12 frags to Bronze");
+  assert.equal(medalGapLine("yard", 11), "1 frag to Bronze");
+  assert.equal(medalGapLine("yard", 12), "18 frags to Silver");
+  assert.equal(medalGapLine("yard", 29), "1 frag to Silver");
+  assert.equal(medalGapLine("yard", 30), "20 frags to Gold");
+  assert.equal(medalGapLine("yard", 49), "1 frag to Gold");
+  assert.equal(medalGapLine("yard", 50), "Gold earned");
+  assert.equal(medalGapLine("yard", 80), "Gold earned");
+});
 
 test("medal thresholds are one table and ignore mutators", () => {
   assert.deepEqual(MEDAL_TABLE.atrium, { bronze: 15, silver: 35, gold: 60 });

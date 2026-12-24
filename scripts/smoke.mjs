@@ -35,7 +35,8 @@ import { challengeLine } from "../src/challenge.ts";
 import { assertArenasDaily } from "./smoke-arenas-daily.mjs";
 import { assertGuide } from "./smoke-guide.mjs";
 import { assertPress } from "./smoke-press.mjs";
-import { dailyRoll, dailyTitle, nextDailyLine, previousUtcDay, utcDateKey } from "../src/daily.ts";
+import { dailyQuery, dailyRoll, dailyTitle, nextDailyLine, previousUtcDay, utcDateKey } from "../src/daily.ts";
+import { medalGapLine } from "../src/medals.ts";
 import { mutatorLabel } from "../src/mutator.ts";
 import { YARD_DECK_Y } from "../src/yard.ts";
 import { assertPortalFrame } from "./smoke-portal.mjs";
@@ -6118,6 +6119,99 @@ async function assertZeroFragRecap(browser, errors) {
   }
 }
 
+async function assertRecapMedalDaily(browser, errors) {
+  const page = await openChallenge(browser, `${origin}/`, "recap-daily-cta");
+  try {
+    await playFromTitle(page);
+    await waitUntilPlaying(page, "recap-daily-cta");
+    await waitForSimGoal(
+      page,
+      () =>
+        page.evaluate(() => {
+          const canvas = document.querySelector("canvas");
+          const sim = canvas instanceof HTMLCanvasElement ? canvas.fragSim?.sim : Number.NaN;
+          return {
+            sim,
+            dead: document.querySelector("#hud")?.getAttribute("data-mode") === "dead",
+          };
+        }),
+      (live) => live.dead,
+      "recap-daily-cta",
+    );
+    const recap = await page.evaluate(() => {
+      const gap = document.querySelector("#recap-medal-gap");
+      const playDaily = document.querySelector("#play-daily");
+      const playAgain = document.querySelector("#play-again");
+      const dailyStyle = playDaily instanceof HTMLElement ? getComputedStyle(playDaily) : null;
+      const againStyle = playAgain instanceof HTMLElement ? getComputedStyle(playAgain) : null;
+      const fragsText = document.querySelector("#recap-frags")?.textContent ?? "";
+      const frags = Number.parseInt(fragsText, 10);
+      return {
+        gap: gap?.textContent ?? "",
+        gapHidden: gap instanceof HTMLElement ? gap.hidden : true,
+        playDailyHidden: playDaily instanceof HTMLElement ? playDaily.hidden : true,
+        playDailyLabel: (playDaily?.textContent ?? "").trim(),
+        playAgainLabel: (playAgain?.textContent ?? "").trim(),
+        dailyBorder: dailyStyle?.borderTopColor ?? "",
+        dailyFill: dailyStyle?.backgroundColor ?? "",
+        dailyColor: dailyStyle?.color ?? "",
+        dailyTransform: dailyStyle?.textTransform ?? "",
+        againFill: againStyle?.backgroundColor ?? "",
+        frags: Number.isFinite(frags) ? frags : 0,
+        debug: typeof window.__fragDamage === "function",
+      };
+    });
+    const expectedGap = medalGapLine("atrium", recap.frags);
+    if (recap.debug) errors.push("recap-daily-cta ran against a debug build");
+    if (recap.gapHidden || recap.gap !== expectedGap) {
+      errors.push(`free-play medal gap ${JSON.stringify(recap.gap)} expected ${JSON.stringify(expectedGap)} hidden ${recap.gapHidden}`);
+    }
+    if (recap.playDailyHidden) errors.push("Play Daily stayed hidden after a free-play death");
+    if (recap.playDailyLabel !== "Play Daily") errors.push(`Play Daily label ${JSON.stringify(recap.playDailyLabel)}`);
+    if (recap.playAgainLabel !== "Play again") errors.push(`Play again label ${JSON.stringify(recap.playAgainLabel)}`);
+    if (recap.dailyTransform !== "uppercase") errors.push(`Play Daily transform ${recap.dailyTransform}`);
+    if (recap.dailyBorder !== "rgb(0, 229, 255)") errors.push(`Play Daily border ${recap.dailyBorder}`);
+    if (recap.dailyColor !== "rgb(244, 246, 251)") errors.push(`Play Daily color ${recap.dailyColor}`);
+    if (recap.againFill !== "rgb(245, 166, 35)") errors.push(`Play again fill ${recap.againFill}`);
+    await page.setViewportSize({ width: 960, height: 600 });
+    await settleFrames(page);
+    assertRecapInside(await page.evaluate(readRecapFit), errors, "recap-daily-cta 960x600");
+    await page.setViewportSize({ width: 640, height: 360 });
+    await settleFrames(page);
+    assertRecapInside(await page.evaluate(readRecapFit), errors, "recap-daily-cta 640x360");
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await settleFrames(page);
+    await new Promise((resolve) => setTimeout(resolve, 1100));
+    await page.locator("#play-daily").click({ force: true });
+    const today = utcDateKey(new Date());
+    const expected = dailyQuery(today);
+    try {
+      await page.waitForFunction(
+        (query) => location.search.replace(/^\?/, "") === query,
+        expected,
+        { timeout: 15_000, polling: 50 },
+      );
+    } catch (error) {
+      const message = error instanceof Error ? error.message.split("\n")[0] : String(error);
+      errors.push(`Play Daily did not open today's Daily (${page.url()}): ${message}`);
+      return;
+    }
+    const landed = new URL(page.url());
+    if (landed.searchParams.get("daily") !== today) {
+      errors.push(`Play Daily url date ${landed.searchParams.get("daily")}`);
+    }
+    if (`${landed.searchParams.get("level")}&${landed.searchParams.get("seed")}&${landed.searchParams.get("daily")}` !==
+      `${new URLSearchParams(expected).get("level")}&${new URLSearchParams(expected).get("seed")}&${today}`) {
+      errors.push(`Play Daily url ${landed.search} expected ${expected}`);
+    }
+  } catch (error) {
+    const message = error instanceof Error ? error.message.split("\n")[0] : String(error);
+    errors.push(`recap-daily-cta failed: ${message}`);
+  } finally {
+    await page.close();
+  }
+}
+
 async function readCopiedLine(page) {
   return page.evaluate(async () => {
     const line = document.querySelector("#copy-score-line");
@@ -6211,7 +6305,18 @@ function readRecapFit() {
   const root = document.querySelector("#death-recap");
   if (root instanceof HTMLElement) root.scrollTop = 0;
   const rows = [];
-  for (const selector of ["#recap-daily", "#recap-streak", "#recap-next", "#recap-keep", "#copy-score", "#save-card", ".recap-hint"]) {
+  for (const selector of [
+    "#recap-medal-gap",
+    "#recap-daily",
+    "#recap-streak",
+    "#recap-next",
+    "#recap-keep",
+    "#play-again",
+    "#play-daily",
+    "#copy-score",
+    "#save-card",
+    ".recap-hint",
+  ]) {
     const el = document.querySelector(selector);
     if (!(el instanceof HTMLElement)) {
       rows.push({ selector, missing: true, hidden: true, text: "", px: 0, inside: false });
@@ -6235,7 +6340,14 @@ function readRecapFit() {
         rect.right <= window.innerWidth + 1,
     });
   }
-  return { width: window.innerWidth, height: window.innerHeight, rows };
+  const recap = root instanceof HTMLElement ? root : null;
+  return {
+    width: window.innerWidth,
+    height: window.innerHeight,
+    rows,
+    overflowX: recap ? recap.scrollWidth > recap.clientWidth + 1 : true,
+    pageOverflowX: document.documentElement.scrollWidth > window.innerWidth + 1,
+  };
 }
 
 function assertRecapInside(report, errors, label) {
@@ -6243,6 +6355,8 @@ function assertRecapInside(report, errors, label) {
     errors.push(`${label}: recap fit missing`);
     return;
   }
+  if (report.overflowX) errors.push(`${label}: #death-recap horizontal overflow at ${report.width}x${report.height}`);
+  if (report.pageOverflowX) errors.push(`${label}: page horizontal overflow at ${report.width}x${report.height}`);
   for (const row of report.rows ?? []) {
     if (row.missing) {
       errors.push(`${label}: ${row.selector} missing`);
@@ -6405,6 +6519,17 @@ async function assertDailyRun(browser, errors) {
       errors.push(`daily best line ${JSON.stringify(recap)}`);
     }
     if (recap.streak !== "streak 1") errors.push(`daily streak line ${JSON.stringify(recap.streak)}`);
+    const dailyCta = await page.evaluate(() => {
+      const gap = document.querySelector("#recap-medal-gap");
+      const playDaily = document.querySelector("#play-daily");
+      return {
+        gap: gap?.textContent ?? "",
+        gapHidden: gap instanceof HTMLElement ? gap.hidden : true,
+        playDailyHidden: playDaily instanceof HTMLElement ? playDaily.hidden : true,
+      };
+    });
+    if (dailyCta.gapHidden || !dailyCta.gap) errors.push(`daily recap medal gap ${JSON.stringify(dailyCta)}`);
+    if (dailyCta.playDailyHidden !== true) errors.push("Play Daily stayed visible after today's Daily");
     const hooked = await page.evaluate(() => {
       const next = document.querySelector("#recap-next");
       const keep = document.querySelector("#recap-keep");
@@ -7540,6 +7665,7 @@ try {
           }),
       },
       { name: "zero-frag", run: () => assertZeroFragRecap(browser, errors) },
+      { name: "recap-daily-cta", run: () => assertRecapMedalDaily(browser, errors) },
       {
         name: "challenge-missed",
         run: () =>

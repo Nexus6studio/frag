@@ -41,6 +41,25 @@ export function medalStamp(rank: MedalRank): string {
   return "BRONZE";
 }
 
+function fragCount(frags: number): number {
+  const n = Math.floor(frags);
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
+
+function gapLine(remaining: number, rank: "Bronze" | "Silver" | "Gold"): string {
+  return remaining === 1 ? `1 frag to ${rank}` : `${remaining} frags to ${rank}`;
+}
+
+/** Recap line for the next medal on this level. Gold already earned stays quiet of a gap. */
+export function medalGapLine(level: LevelId, frags: number): string {
+  const row = MEDAL_TABLE[level];
+  const n = fragCount(frags);
+  if (n >= row.gold) return "Gold earned";
+  if (n >= row.silver) return gapLine(row.gold - n, "Gold");
+  if (n >= row.bronze) return gapLine(row.silver - n, "Silver");
+  return gapLine(row.bronze - n, "Bronze");
+}
+
 export function medalTitle(rank: MedalRank): string {
   if (rank === "gold") return "Gold";
   if (rank === "silver") return "Silver";

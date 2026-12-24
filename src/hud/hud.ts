@@ -6,8 +6,21 @@ import { acceptRestartClick, bindHud, recapAcceptsInput, recapClickAction, recap
 import { announcementView, type CalloutSample } from "./callouts";
 import { speedReadout, type PlanarVelocity } from "./speed";
 import { challengeVerdict, shareText, type ChallengeTarget, type RunShare } from "../challenge.ts";
-import { createDailyBook, dailyBestLine, dailyStreakLine, paintOptionalLine, recapHook, recordIfDaily, utcDateKey, type DailySession, type DailyView } from "../daily.ts";
-import { MEDAL_COLOR, medalFor, medalStamp, type MedalRank } from "../medals.ts";
+import {
+  createDailyBook,
+  dailyBestLine,
+  dailyCompletedToday,
+  dailyNavigation,
+  dailyStreakLine,
+  paintOptionalLine,
+  playDailyVisible,
+  recapHook,
+  recordIfDaily,
+  utcDateKey,
+  type DailySession,
+  type DailyView,
+} from "../daily.ts";
+import { MEDAL_COLOR, medalFor, medalGapLine, medalStamp, type MedalRank } from "../medals.ts";
 import { mutatorLabel, mutatorName } from "../mutator.ts";
 import {
   SAVE_CARD_LABEL,
@@ -130,6 +143,9 @@ export function mountHud(
   medalEl.id = "recap-medal";
   medalEl.className = "medal-stamp";
   medalEl.hidden = true;
+  const medalGap = document.createElement("p");
+  medalGap.id = "recap-medal-gap";
+  medalGap.hidden = true;
   const hint = document.createElement("p");
   hint.className = "recap-hint";
   hint.textContent = "click to restart";
@@ -151,6 +167,18 @@ export function mountHud(
   const dailyKeep = document.createElement("p");
   dailyKeep.id = "recap-keep";
   dailyKeep.hidden = true;
+  const playAgain = document.createElement("button");
+  playAgain.type = "button";
+  playAgain.id = "play-again";
+  playAgain.textContent = "Play again";
+  const playDaily = document.createElement("button");
+  playDaily.type = "button";
+  playDaily.id = "play-daily";
+  playDaily.textContent = "Play Daily";
+  playDaily.hidden = true;
+  const playRow = document.createElement("div");
+  playRow.className = "recap-play";
+  playRow.append(playAgain, playDaily);
   const copy = document.createElement("button");
   copy.type = "button";
   copy.id = "copy-score";
@@ -177,6 +205,7 @@ export function mountHud(
     fragsStat.row,
     timeStat.row,
     medalEl,
+    medalGap,
     note,
     verdict,
     dailyBest,
@@ -184,6 +213,7 @@ export function mountHud(
     dailyNext,
     dailyKeep,
     hint,
+    playRow,
     actions,
     fallback,
   );
@@ -331,6 +361,8 @@ export function mountHud(
       paintOptionalLine(dailyNext, null);
       paintOptionalLine(dailyKeep, null);
       paintMedal(medalEl, null);
+      paintOptionalLine(medalGap, null);
+      playDaily.hidden = true;
     } else {
       const recap = hooks?.getRecap?.();
       const quiet = unrecordedLine(scoreFromRecap(recap ?? { wave: 1, frags: 0, timeAlive: 0 }));
@@ -348,8 +380,15 @@ export function mountHud(
         refreshDaily();
       }
       const scored = scoreFromRecap(recap ?? { wave: 1, frags: 0, timeAlive: 0 });
-      const rank = countsAsRun(scored) ? medalFor(hooks?.share?.().level ?? "atrium", scored.frags) : null;
+      const level = hooks?.share?.().level ?? "atrium";
+      const rank = countsAsRun(scored) ? medalFor(level, scored.frags) : null;
       paintMedal(medalEl, rank);
+      paintOptionalLine(medalGap, medalGapLine(level, scored.frags));
+      const today = utcDateKey(new Date());
+      playDaily.hidden = !playDailyVisible({
+        endedTodayDaily: hooks?.daily?.day === today,
+        completedToday: dailyCompletedToday(),
+      });
       save.hidden = !saveCardVisible(scored);
     }
   });
@@ -480,6 +519,22 @@ export function mountHud(
     confirmSave();
   });
 
+  const confirmDaily = (): void => {
+    if (!copyReady() || player.get().hp > 0 || playDaily.hidden) return;
+    const next = dailyNavigation(location.search, location.pathname, new Date());
+    if (next.play) return;
+    location.assign(next.href);
+  };
+
+  playAgain.addEventListener("click", (event) => {
+    restartFromRecap(event);
+  });
+  playDaily.addEventListener("click", (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    confirmDaily();
+  });
+
   const targetOf = (event: MouseEvent | KeyboardEvent): ReturnType<typeof recapTargetAt> =>
     recapTargetAt(
       event.target,
@@ -489,6 +544,7 @@ export function mountHud(
       copy,
       fallback,
       save,
+      playDaily,
     );
 
   window.addEventListener(
@@ -510,7 +566,9 @@ export function mountHud(
       if (action === "keep") {
         event.preventDefault();
         event.stopPropagation();
-        if (targetOf(event) === "save") confirmSave();
+        const hit = targetOf(event);
+        if (hit === "save") confirmSave();
+        else if (hit === "daily") confirmDaily();
         else confirmCopy();
         return;
       }

@@ -437,6 +437,7 @@ html[data-cursor="none"] canvas {
 #recap-unrecorded,
 #recap-mutator,
 #recap-medal,
+#recap-medal-gap,
 #recap-daily,
 #recap-streak,
 #recap-next,
@@ -466,6 +467,7 @@ html[data-cursor="none"] canvas {
 #recap-challenge[hidden],
 #recap-mutator[hidden],
 #recap-medal[hidden],
+#recap-medal-gap[hidden],
 #recap-daily[hidden],
 #recap-streak[hidden],
 #recap-next[hidden],
@@ -490,14 +492,18 @@ html[data-cursor="none"] canvas {
   display: none;
 }
 
+.recap-play,
 .recap-actions {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
   gap: 8px;
   margin-top: 8px;
+  max-width: 100%;
 }
 
+#play-again,
+#play-daily,
 #copy-score,
 #save-card {
   margin-top: 0;
@@ -513,8 +519,39 @@ html[data-cursor="none"] canvas {
   cursor: pointer;
 }
 
+#play-again {
+  border: 0;
+  background: #f5a623;
+  color: #111118;
+  text-transform: uppercase;
+}
+
+#play-daily {
+  border: 1px solid #00e5ff;
+  background: transparent;
+  color: #f4f6fb;
+  text-transform: uppercase;
+}
+
+#play-daily[hidden],
 #save-card[hidden] {
   display: none;
+}
+
+@media (max-height: 540px) {
+  #death-recap {
+    gap: 4px;
+    padding: 8px 12px;
+    font-size: 16px;
+  }
+
+  #play-again,
+  #play-daily,
+  #copy-score,
+  #save-card {
+    padding: 4px 10px;
+    font-size: 14px;
+  }
 }
 
 #copy-score-line {

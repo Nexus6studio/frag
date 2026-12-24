@@ -9,6 +9,7 @@ import {
   createDailyBook,
   dailyBestLine,
   dailyChrome,
+  dailyCompletedToday,
   dailyNavigation,
   dailyQuery,
   dailyRoll,
@@ -21,6 +22,7 @@ import {
   nextUtcMidnight,
   onDailyUrl,
   paintOptionalLine,
+  playDailyVisible,
   previousUtcDay,
   recapHook,
   recordIfDaily,
@@ -265,6 +267,85 @@ test("frag counts read 0 frags, 1 frag, and 2 frags on the recap, the run card, 
   assert.equal(onDailyUrl(`?${dailyQuery(day)}`, now), true);
   assert.deepEqual(dailyNavigation(`?${dailyQuery(day)}`, "/", now), { play: true });
   assert.equal(dailyNavigation("", "/", now).href, `/?${dailyQuery(day)}`);
+});
+
+test("Play Daily shows after a free-play death while today is open, and hides after a completed Daily", () => {
+  const now = new Date("2026-12-24T15:00:00Z");
+  const today = utcDateKey(now);
+  assert.equal(playDailyVisible({ endedTodayDaily: false, completedToday: false }), true);
+  assert.equal(playDailyVisible({ endedTodayDaily: true, completedToday: false }), false);
+  assert.equal(playDailyVisible({ endedTodayDaily: false, completedToday: true }), false);
+  assert.equal(playDailyVisible({ endedTodayDaily: true, completedToday: true }), false);
+
+  const empty = memory();
+  assert.equal(dailyCompletedToday(host(empty), now), false);
+
+  const zero = memory([
+    [
+      DAILY_KEY,
+      JSON.stringify({
+        day: today,
+        best: null,
+        currentStreak: 1,
+        longestStreak: 1,
+      }),
+    ],
+  ]);
+  assert.equal(dailyCompletedToday(host(zero), now), false, "a 0-frag Daily is not a completed run");
+
+  const done = memory([
+    [
+      DAILY_KEY,
+      JSON.stringify({
+        day: today,
+        best: { frags: 1, wave: 1, time: 4 },
+        currentStreak: 1,
+        longestStreak: 1,
+      }),
+    ],
+  ]);
+  assert.equal(dailyCompletedToday(host(done), now), true);
+
+  const yesterday = memory([
+    [
+      DAILY_KEY,
+      JSON.stringify({
+        day: "2026-12-23",
+        best: { frags: 4, wave: 2, time: 8 },
+        currentStreak: 2,
+        longestStreak: 2,
+      }),
+    ],
+  ]);
+  assert.equal(dailyCompletedToday(host(yesterday), now), false);
+
+  silence(() => {
+    for (const raw of ["{", "nope", "[]", "null", '{"day":"2026-02-31","currentStreak":1,"longestStreak":1,"best":null}']) {
+      const storage = memory();
+      storage.setItem(DAILY_KEY, raw);
+      assert.equal(dailyCompletedToday(host(storage), now), false, raw);
+      assert.equal(
+        playDailyVisible({
+          endedTodayDaily: false,
+          completedToday: dailyCompletedToday(host(storage), now),
+        }),
+        true,
+        raw,
+      );
+    }
+    const throwing = {
+      getItem() {
+        throw new Error("denied");
+      },
+      setItem() {
+        throw new Error("denied");
+      },
+      removeItem() {
+        throw new Error("denied");
+      },
+    };
+    assert.equal(dailyCompletedToday(host(throwing), now), false);
+  });
 });
 
 test("the Daily button is in the title menu and keyboard-reachable", () => {

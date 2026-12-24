@@ -515,3 +515,31 @@ export function recordIfDaily(book: DailyBook, session: DailySession, run: RunSc
   if (!session.record) return null;
   return book.record(run);
 }
+
+/**
+ * Today's UTC Daily already has a completed run (`>= 1` frag). Missing,
+ * unreadable, or corrupt `frag:daily:v1` is unplayed and does not throw.
+ */
+export function dailyCompletedToday(store: ScoreHost = defaultHost(), at: Date = new Date()): boolean {
+  try {
+    const storage = storageOf(store);
+    if (!storage) return false;
+    let raw: string | null;
+    try {
+      raw = storage.getItem(DAILY_KEY);
+    } catch {
+      return false;
+    }
+    if (raw == null || raw === "") return false;
+    const parsed = parseStored(raw);
+    if (!parsed || parsed.day !== utcDateKey(at)) return false;
+    return parsed.best !== null && parsed.best.frags >= 1;
+  } catch {
+    return false;
+  }
+}
+
+/** Play Daily sits beside Play again only after a non-daily death while today is still open. */
+export function playDailyVisible(input: { endedTodayDaily: boolean; completedToday: boolean }): boolean {
+  return input.endedTodayDaily !== true && input.completedToday !== true;
+}
