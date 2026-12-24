@@ -13,7 +13,8 @@ const GAME_URL = `${PROD_ORIGIN}/`;
 const GUIDE_URL = `${PROD_ORIGIN}/guide/`;
 const PRESS_URL = `${PROD_ORIGIN}/press/`;
 const DAILY_URL = `${PROD_ORIGIN}/daily/`;
-const KEY_ART = `${PROD_ORIGIN}/og/atrium.png`;
+const KEY_ART = `${PROD_ORIGIN}/og-arenas.png`;
+const KEY_ART_ALT = "FRAG arenas: the Atrium, the Coolant Yard, and Bronze, Silver, and Gold medals";
 const CONTENT_WARNING = "Contains blood and gibs on fictional enemies, plus flashing lights.";
 
 const SHOTS: ReadonlyArray<readonly [string, string]> = [
@@ -87,6 +88,7 @@ export function arenasPage(portal = false): string {
     <meta property="og:image" content="${KEY_ART}" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="${KEY_ART_ALT}" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="${ARENAS_TITLE}" />
     <meta name="twitter:description" content="${ARENAS_DESCRIPTION}" />

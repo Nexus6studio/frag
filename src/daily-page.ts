@@ -15,11 +15,30 @@ const GAME_URL = `${PROD_ORIGIN}/`;
 const GUIDE_URL = `${PROD_ORIGIN}/guide/`;
 const PRESS_URL = `${PROD_ORIGIN}/press/`;
 const ARENAS_URL = `${PROD_ORIGIN}/arenas/`;
-const KEY_ART = `${PROD_ORIGIN}/og/atrium.png`;
+const KEY_ART = `${PROD_ORIGIN}/og-daily.png`;
+const KEY_ART_ALT = "FRAG Daily Challenge and five Daily Mutators";
 const CONTENT_WARNING = "Contains blood and gibs on fictional enemies, plus flashing lights.";
+const COPY_LABEL = "Copy daily link";
 
-/** Sets the play link to today's UTC daily. Fallback href is the game origin. */
-export const DAILY_PLAY_SCRIPT = `(function(){var n=new Date();var m=n.getUTCMonth()+1;var d=n.getUTCDate();var day=n.getUTCFullYear()+"-"+(m<10?"0":"")+m+"-"+(d<10?"0":"")+d;var a=document.getElementById("daily-play");if(a)a.setAttribute("href","${PROD_ORIGIN}/?daily="+day);})();`;
+const MUTATOR_NAMES = MUTATORS.map((row) => JSON.stringify(row.name)).join(",");
+
+/** Sets the play link to today's UTC daily and copies that day's share text. */
+export const DAILY_PLAY_SCRIPT =
+  `(function(){` +
+  `function utcDay(n){var m=n.getUTCMonth()+1;var d=n.getUTCDate();return n.getUTCFullYear()+"-"+(m<10?"0":"")+m+"-"+(d<10?"0":"")+d;}` +
+  `function fnv(text){var h=0x811c9dc5;for(var i=0;i<text.length;i++){h^=text.charCodeAt(i);h=Math.imul(h,0x01000193);}return h>>>0;}` +
+  `function mulberry32(seed){var state=seed>>>0;return function(){state=(state+0x6d2b79f5)|0;var t=Math.imul(state^(state>>>15),1|state);t=(t+Math.imul(t^(t>>>7),61|t))^t;return ((t^(t>>>14))>>>0)/4294967296;};}` +
+  `var names=[${MUTATOR_NAMES}];` +
+  `function mutatorName(day){var hashed=fnv(day);var unit=mulberry32((hashed^0x6a09e667)>>>0)();var index=Math.min(names.length-1,Math.floor(unit*names.length));return names[index];}` +
+  `var day=utcDay(new Date());` +
+  `var a=document.getElementById("daily-play");if(a)a.setAttribute("href","${PROD_ORIGIN}/?daily="+day);` +
+  `var btn=document.getElementById("daily-copy");if(!btn)return;` +
+  `var idle=${JSON.stringify(COPY_LABEL)};` +
+  `var payload="${PROD_ORIGIN}/?daily="+day+"\\nFRAG — Daily "+day+" · "+mutatorName(day);` +
+  `function fallback(){var ta=document.createElement("textarea");ta.value=payload;ta.setAttribute("readonly","");ta.style.position="fixed";ta.style.left="-9999px";document.body.appendChild(ta);ta.select();var ok=false;try{ok=document.execCommand("copy");}catch(e){}document.body.removeChild(ta);return ok;}` +
+  `function done(ok){if(!ok)return;btn.textContent="Copied";setTimeout(function(){btn.textContent=idle;},1200);}` +
+  `btn.addEventListener("click",function(){var clip=navigator.clipboard;if(clip&&typeof clip.writeText==="function"){clip.writeText(payload).then(function(){done(true);},function(){done(fallback());});}else{done(fallback());}});` +
+  `})();`;
 
 const MUTATOR_EFFECT: Record<(typeof MUTATORS)[number]["id"], string> = {
   "low-grav": "Jump is 1.5x and gravity is 0.6x.",
@@ -100,6 +119,7 @@ export function dailyPage(portal = false): string {
     <meta property="og:image" content="${KEY_ART}" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="${KEY_ART_ALT}" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="${DAILY_PAGE_TITLE}" />
     <meta name="twitter:description" content="${DAILY_PAGE_DESCRIPTION}" />
@@ -139,7 +159,18 @@ export function dailyPage(portal = false): string {
         font-weight: 700;
         text-decoration: none;
       }
-      a:focus-visible { outline: 2px solid #00e5ff; outline-offset: 3px; }
+      .copy {
+        display: inline-block;
+        margin: 4px 12px 8px 0;
+        padding: 12px 18px;
+        background: transparent;
+        color: #f4f6fb;
+        font: inherit;
+        font-weight: 700;
+        border: 1px solid #00e5ff;
+        cursor: pointer;
+      }
+      a:focus-visible, button:focus-visible { outline: 2px solid #00e5ff; outline-offset: 3px; }
       table { width: 100%; border-collapse: collapse; margin: 0 0 16px; background: #14151c; }
       th, td { text-align: left; padding: 10px 12px; border-top: 1px solid #2a3142; }
       th { color: #f5a623; font-weight: 700; }
@@ -151,7 +182,7 @@ export function dailyPage(portal = false): string {
       <h1>FRAG</h1>
       <p class="by">by Nexus6Studio</p>
       <p>${CONTENT_WARNING}</p>
-      <p><a class="play" id="daily-play" href="${GAME_URL}">Play today's Daily</a></p>
+      <p><a class="play" id="daily-play" href="${GAME_URL}">Play today's Daily</a><button class="copy" id="daily-copy" type="button">${COPY_LABEL}</button></p>
       <p><a href="${GUIDE_URL}">Guide</a> <a href="${PRESS_URL}">Press</a> <a href="${ARENAS_URL}">Arenas</a></p>
       <p>FRAG needs a keyboard and mouse. Touch alone can't play.</p>
       <h2>How the Daily works</h2>

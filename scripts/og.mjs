@@ -215,7 +215,7 @@ function writeIndexed(rgba, file) {
   return png.length;
 }
 
-async function grab(page, level) {
+async function waitForScene(page, level) {
   const search = level === "yard" ? "?level=yard&seed=0" : "?seed=0";
   await page.goto(`${origin}/${search}`, { waitUntil: "load", timeout: 60_000 });
   await page.waitForFunction(
@@ -232,6 +232,24 @@ async function grab(page, level) {
         requestAnimationFrame(() => requestAnimationFrame(() => resolve(undefined)));
       }),
   );
+}
+
+async function grabScene(page, level) {
+  await waitForScene(page, level);
+  const bytes = await page.evaluate(() => {
+    const source = document.querySelector("canvas");
+    const out = document.createElement("canvas");
+    out.width = 1200;
+    out.height = 630;
+    const ctx = out.getContext("2d", { willReadFrequently: true });
+    ctx.drawImage(source, 0, 0, 1200, 630);
+    return Array.from(ctx.getImageData(0, 0, 1200, 630).data);
+  });
+  return Uint8Array.from(bytes);
+}
+
+async function grab(page, level) {
+  await waitForScene(page, level);
   const bytes = await page.evaluate(() => {
     const source = document.querySelector("canvas");
     const out = document.createElement("canvas");
@@ -254,6 +272,118 @@ async function grab(page, level) {
   return Uint8Array.from(bytes);
 }
 
+async function composeDaily(page, scene) {
+  const bytes = await page.evaluate((rgba) => {
+    const out = document.createElement("canvas");
+    out.width = 1200;
+    out.height = 630;
+    const ctx = out.getContext("2d", { willReadFrequently: true });
+    const image = ctx.createImageData(1200, 630);
+    image.data.set(rgba);
+    ctx.putImageData(image, 0, 0);
+    ctx.fillStyle = "rgba(10, 11, 16, 0.55)";
+    ctx.fillRect(0, 0, 1200, 630);
+    ctx.fillStyle = "#14151c";
+    ctx.fillRect(48, 48, 640, 534);
+    ctx.strokeStyle = "#00e5ff";
+    ctx.lineWidth = 1;
+    ctx.strokeRect(48.5, 48.5, 639, 533);
+    ctx.fillStyle = "#f4f6fb";
+    ctx.font = "800 72px ui-sans-serif, system-ui, sans-serif";
+    if ("letterSpacing" in ctx) ctx.letterSpacing = "0.12em";
+    ctx.fillText("FRAG", 80, 148);
+    const width = Math.max(168, ctx.measureText("FRAG").width);
+    const split = 80 + width * 0.68;
+    ctx.fillStyle = "#00e5ff";
+    ctx.fillRect(80, 164, split - 80, 3);
+    ctx.fillStyle = "#ff2e9f";
+    ctx.fillRect(split, 164, 80 + width - split, 3);
+    if ("letterSpacing" in ctx) ctx.letterSpacing = "0.08em";
+    ctx.fillStyle = "#f5a623";
+    ctx.font = "700 22px ui-sans-serif, system-ui, sans-serif";
+    ctx.fillText("DAILY CHALLENGE", 80, 214);
+    if ("letterSpacing" in ctx) ctx.letterSpacing = "0";
+    ctx.fillStyle = "#f4f6fb";
+    ctx.font = "700 36px ui-sans-serif, system-ui, sans-serif";
+    ctx.fillText("Daily Mutators", 80, 268);
+    ctx.font = "400 24px ui-sans-serif, system-ui, sans-serif";
+    const names = ["Low Grav", "Glass Cannon", "Rusher Rush", "Overcharge", "Blackout"];
+    for (let i = 0; i < names.length; i += 1) {
+      ctx.fillStyle = i % 2 === 0 ? "#00e5ff" : "#ff2e9f";
+      ctx.fillRect(80, 292 + i * 40, 10, 10);
+      ctx.fillStyle = "#f4f6fb";
+      ctx.fillText(names[i], 104, 304 + i * 40);
+    }
+    ctx.fillStyle = "#f4f6fb";
+    ctx.font = "700 20px ui-sans-serif, system-ui, sans-serif";
+    ctx.fillText("frag.n6s.ai/daily/", 80, 548);
+    return Array.from(ctx.getImageData(0, 0, 1200, 630).data);
+  }, Array.from(scene));
+  return Uint8Array.from(bytes);
+}
+
+async function composeArenas(page, atrium, yard) {
+  const bytes = await page.evaluate(
+    ({ left, right }) => {
+      const out = document.createElement("canvas");
+      out.width = 1200;
+      out.height = 630;
+      const ctx = out.getContext("2d", { willReadFrequently: true });
+      const leftImage = ctx.createImageData(1200, 630);
+      leftImage.data.set(left);
+      const leftCanvas = document.createElement("canvas");
+      leftCanvas.width = 1200;
+      leftCanvas.height = 630;
+      leftCanvas.getContext("2d").putImageData(leftImage, 0, 0);
+      const rightImage = ctx.createImageData(1200, 630);
+      rightImage.data.set(right);
+      const rightCanvas = document.createElement("canvas");
+      rightCanvas.width = 1200;
+      rightCanvas.height = 630;
+      rightCanvas.getContext("2d").putImageData(rightImage, 0, 0);
+      ctx.fillStyle = "#0a0b10";
+      ctx.fillRect(0, 0, 1200, 630);
+      ctx.drawImage(leftCanvas, 0, 0, 600, 630, 0, 0, 600, 630);
+      ctx.drawImage(rightCanvas, 600, 0, 600, 630, 600, 0, 600, 630);
+      ctx.fillStyle = "rgba(10, 11, 16, 0.42)";
+      ctx.fillRect(0, 0, 1200, 630);
+      ctx.fillStyle = "#14151c";
+      ctx.fillRect(48, 390, 1104, 192);
+      ctx.strokeStyle = "#00e5ff";
+      ctx.lineWidth = 1;
+      ctx.strokeRect(48.5, 390.5, 1103, 191);
+      ctx.fillStyle = "#f4f6fb";
+      ctx.font = "800 56px ui-sans-serif, system-ui, sans-serif";
+      if ("letterSpacing" in ctx) ctx.letterSpacing = "0.12em";
+      ctx.fillText("FRAG", 72, 456);
+      const width = Math.max(140, ctx.measureText("FRAG").width);
+      const split = 72 + width * 0.68;
+      ctx.fillStyle = "#00e5ff";
+      ctx.fillRect(72, 470, split - 72, 3);
+      ctx.fillStyle = "#ff2e9f";
+      ctx.fillRect(split, 470, 72 + width - split, 3);
+      if ("letterSpacing" in ctx) ctx.letterSpacing = "0";
+      ctx.fillStyle = "#f4f6fb";
+      ctx.font = "700 28px ui-sans-serif, system-ui, sans-serif";
+      ctx.fillText("the Atrium", 72, 522);
+      ctx.fillText("the Coolant Yard", 280, 522);
+      ctx.font = "700 22px ui-sans-serif, system-ui, sans-serif";
+      ctx.fillStyle = "#f5a623";
+      ctx.fillText("Bronze", 760, 456);
+      ctx.fillStyle = "#f4f6fb";
+      ctx.fillText("Silver", 880, 456);
+      ctx.fillStyle = "#f5a623";
+      ctx.fillText("Gold", 1000, 456);
+      ctx.fillStyle = "#f4f6fb";
+      ctx.font = "700 20px ui-sans-serif, system-ui, sans-serif";
+      ctx.fillText("frag.n6s.ai/arenas/", 760, 522);
+      return Array.from(ctx.getImageData(0, 0, 1200, 630).data);
+    },
+    { left: Array.from(atrium), right: Array.from(yard) },
+  );
+  return Uint8Array.from(bytes);
+}
+
 const dev = spawn(process.execPath, [path.join(root, "node_modules/vite/bin/vite.js"), "--host", host, "--port", String(port), "--strictPort"], {
   cwd: root,
   stdio: ["ignore", "pipe", "pipe"],
@@ -267,18 +397,41 @@ try {
     args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-webgl", "--ignore-gpu-blocklist"],
   });
   fs.mkdirSync(path.join(root, "public/og"), { recursive: true });
-  for (const level of ["atrium", "yard"]) {
-    const page = await browser.newPage({ viewport: { width: WIDTH, height: HEIGHT }, deviceScaleFactor: 1 });
-    await page.addInitScript(() => {
-      window.__fragKeepDrawingBuffer = true;
-      window.__fragSeed = 0;
-    });
-    const rgba = await grab(page, level);
-    const file = path.join(root, "public/og", `${level}.png`);
-    const bytes = writeIndexed(rgba, file);
-    console.log(`${level} ${bytes} bytes`);
-    await page.close();
+  const shareOnly = process.argv.includes("--share");
+  if (!shareOnly) {
+    for (const level of ["atrium", "yard"]) {
+      const page = await browser.newPage({ viewport: { width: WIDTH, height: HEIGHT }, deviceScaleFactor: 1 });
+      await page.addInitScript(() => {
+        window.__fragKeepDrawingBuffer = true;
+        window.__fragSeed = 0;
+      });
+      const rgba = await grab(page, level);
+      const file = path.join(root, "public/og", `${level}.png`);
+      const bytes = writeIndexed(rgba, file);
+      console.log(`${level} ${bytes} bytes`);
+      await page.close();
+    }
   }
+  const atriumPage = await browser.newPage({ viewport: { width: WIDTH, height: HEIGHT }, deviceScaleFactor: 1 });
+  await atriumPage.addInitScript(() => {
+    window.__fragKeepDrawingBuffer = true;
+    window.__fragSeed = 0;
+  });
+  const atriumScene = await grabScene(atriumPage, "atrium");
+  await atriumPage.close();
+  const yardPage = await browser.newPage({ viewport: { width: WIDTH, height: HEIGHT }, deviceScaleFactor: 1 });
+  await yardPage.addInitScript(() => {
+    window.__fragKeepDrawingBuffer = true;
+    window.__fragSeed = 0;
+  });
+  const yardScene = await grabScene(yardPage, "yard");
+  await yardPage.close();
+  const composePage = await browser.newPage({ viewport: { width: WIDTH, height: HEIGHT }, deviceScaleFactor: 1 });
+  const dailyBytes = writeIndexed(await composeDaily(composePage, atriumScene), path.join(root, "public/og-daily.png"));
+  const arenasBytes = writeIndexed(await composeArenas(composePage, atriumScene, yardScene), path.join(root, "public/og-arenas.png"));
+  console.log(`og-daily ${dailyBytes} bytes`);
+  console.log(`og-arenas ${arenasBytes} bytes`);
+  await composePage.close();
 } finally {
   await browser?.close();
   if (dev.exitCode == null) dev.kill("SIGTERM");
