@@ -204,11 +204,14 @@ test("copy score and its line never restart, and the rest of the card does", () 
   assert.equal(recapClickAction({ armed: true, target: "card", restartable: true }), "restart");
   assert.equal(recapClickAction({ armed: true, target: "card", restartable: false }), "swallow");
   assert.equal(recapClickAction({ armed: true, target: "copy", restartable: false }), "swallow");
+  assert.equal(recapClickAction({ armed: true, target: "daily", restartable: true }), "keep");
+  assert.equal(recapClickAction({ armed: false, target: "daily", restartable: true }), "swallow");
 
   const dead = { code: "Enter", repeat: false, pauseResume: false, hp: 0, phase: "playing", armed: true };
   assert.equal(recapEnterAction({ ...dead, target: "copy" }), "keep");
   assert.equal(recapEnterAction({ ...dead, target: "line" }), "keep");
   assert.equal(recapEnterAction({ ...dead, target: "card" }), "restart");
+  assert.equal(recapEnterAction({ ...dead, target: "daily" }), "keep");
   assert.equal(recapEnterAction({ ...dead, armed: false, target: "copy" }), "swallow");
 
   const child = {};
@@ -217,6 +220,8 @@ test("copy score and its line never restart, and the rest of the card does", () 
   assert.equal(recapTarget(child, copy, line), "copy");
   assert.equal(recapTarget(line, copy, line), "line");
   assert.equal(recapTarget({}, copy, line), "card");
+  const daily = { contains: (node) => node === child };
+  assert.equal(recapTarget(child, { contains: () => false }, line, null, daily), "daily");
 
   const canvas = {};
   assert.equal(

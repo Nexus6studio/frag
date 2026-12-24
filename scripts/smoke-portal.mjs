@@ -1007,6 +1007,64 @@ export async function assertPortalFrame(browser, errors, helpers) {
       assertHudFits(await readPlayHud(frame), errors, label);
       await capturePortal(page, frame, capturePage, `portal-play-${size.width}x${size.height}.png`);
     }
+    await waitForSimGoal(
+      frame,
+      () =>
+        frame.evaluate(() => {
+          const canvas = document.querySelector("canvas");
+          const sim = canvas instanceof HTMLCanvasElement ? canvas.fragSim?.sim : Number.NaN;
+          return {
+            sim,
+            dead: document.querySelector("#hud")?.getAttribute("data-mode") === "dead",
+          };
+        }),
+      (live) => live.dead,
+      "portal recap",
+    );
+    for (const size of PORTAL_VIEWPORTS) {
+      const label = `portal recap ${size.width}x${size.height}`;
+      await presentPortal(page, frame, size);
+      const fit = await frame.evaluate(() => {
+        const root = document.querySelector("#death-recap");
+        if (root instanceof HTMLElement) root.scrollTop = 0;
+        const buttons = ["#play-again", "#play-daily", "#copy-score", "#save-card"].map((selector) => {
+          const el = document.querySelector(selector);
+          if (!(el instanceof HTMLElement) || el.hidden || getComputedStyle(el).display === "none") {
+            return { selector, hidden: true, inside: true };
+          }
+          el.scrollIntoView({ block: "nearest", inline: "nearest" });
+          const rect = el.getBoundingClientRect();
+          return {
+            selector,
+            hidden: false,
+            inside:
+              rect.width > 0 &&
+              rect.height > 0 &&
+              rect.top >= -1 &&
+              rect.left >= -1 &&
+              rect.bottom <= window.innerHeight + 1 &&
+              rect.right <= window.innerWidth + 1,
+          };
+        });
+        const gap = document.querySelector("#recap-medal-gap");
+        return {
+          width: window.innerWidth,
+          height: window.innerHeight,
+          overflowX: root instanceof HTMLElement ? root.scrollWidth > root.clientWidth + 1 : true,
+          pageOverflowX: document.documentElement.scrollWidth > window.innerWidth + 1,
+          gap: gap?.textContent ?? "",
+          gapHidden: gap instanceof HTMLElement ? gap.hidden : true,
+          buttons,
+        };
+      });
+      if (fit.overflowX) errors.push(`${label}: #death-recap horizontal overflow`);
+      if (fit.pageOverflowX) errors.push(`${label}: page horizontal overflow`);
+      if (fit.gapHidden || !fit.gap) errors.push(`${label}: medal gap missing`);
+      for (const button of fit.buttons) {
+        if (!button.hidden && !button.inside) errors.push(`${label}: ${button.selector} clipped`);
+      }
+      await capturePortal(page, frame, capturePage, `portal-recap-${size.width}x${size.height}.png`);
+    }
   } catch (error) {
     const message = error instanceof Error ? error.message.split("\n")[0] : String(error);
     errors.push(`portal iframe failed: ${message}`);
