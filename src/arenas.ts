@@ -13,6 +13,7 @@ const GAME_URL = `${PROD_ORIGIN}/`;
 const GUIDE_URL = `${PROD_ORIGIN}/guide/`;
 const PRESS_URL = `${PROD_ORIGIN}/press/`;
 const DAILY_URL = `${PROD_ORIGIN}/daily/`;
+const CHANGELOG_URL = `${PROD_ORIGIN}/changelog/`;
 const KEY_ART = `${PROD_ORIGIN}/og-arenas.png`;
 const KEY_ART_ALT = "FRAG arenas: the Atrium, the Coolant Yard, and Bronze, Silver, and Gold medals";
 const CONTENT_WARNING = "Contains blood and gibs on fictional enemies, plus flashing lights.";
@@ -145,7 +146,7 @@ export function arenasPage(portal = false): string {
       <p class="by">by Nexus6Studio</p>
       <p>${CONTENT_WARNING}</p>
       <p><a class="play" href="${GAME_URL}">Play now</a></p>
-      <p><a href="${GUIDE_URL}">Guide</a> <a href="${PRESS_URL}">Press</a> <a href="${DAILY_URL}">Daily</a></p>
+      <p><a href="${GUIDE_URL}">Guide</a> <a href="${PRESS_URL}">Press</a> <a href="${DAILY_URL}">Daily</a> <a href="${CHANGELOG_URL}">Changelog</a></p>
       <p>FRAG needs a keyboard and mouse. Touch alone can't play.</p>
       <h2>Levels</h2>
       <p>The Atrium. An enclosed arena with a central well, a concourse, catwalks, ramps, and stairs. Falling through the floor respawns you on the south concourse. <a href="${GAME_URL}?level=atrium">Play the Atrium</a>.</p>

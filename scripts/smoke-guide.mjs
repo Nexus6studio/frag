@@ -122,6 +122,7 @@ export async function assertGuide(browser, origin, errors) {
     `${PROD_ORIGIN}/guide/`,
     `${PROD_ORIGIN}/arenas/`,
     `${PROD_ORIGIN}/daily/`,
+    `${PROD_ORIGIN}/changelog/`,
   ];
   if (sitemap.status !== 200 || locs.join("\n") !== wanted.join("\n")) {
     errors.push(`sitemap locs ${locs.join(" ")} status ${sitemap.status}`);

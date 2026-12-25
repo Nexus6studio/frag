@@ -15,6 +15,7 @@ const GAME_URL = `${PROD_ORIGIN}/`;
 const GUIDE_URL = `${PROD_ORIGIN}/guide/`;
 const PRESS_URL = `${PROD_ORIGIN}/press/`;
 const ARENAS_URL = `${PROD_ORIGIN}/arenas/`;
+const CHANGELOG_URL = `${PROD_ORIGIN}/changelog/`;
 const KEY_ART = `${PROD_ORIGIN}/og-daily.png`;
 const KEY_ART_ALT = "FRAG Daily Challenge and five Daily Mutators";
 const CONTENT_WARNING = "Contains blood and gibs on fictional enemies, plus flashing lights.";
@@ -183,7 +184,7 @@ export function dailyPage(portal = false): string {
       <p class="by">by Nexus6Studio</p>
       <p>${CONTENT_WARNING}</p>
       <p><a class="play" id="daily-play" href="${GAME_URL}">Play today's Daily</a><button class="copy" id="daily-copy" type="button">${COPY_LABEL}</button></p>
-      <p><a href="${GUIDE_URL}">Guide</a> <a href="${PRESS_URL}">Press</a> <a href="${ARENAS_URL}">Arenas</a></p>
+      <p><a href="${GUIDE_URL}">Guide</a> <a href="${PRESS_URL}">Press</a> <a href="${ARENAS_URL}">Arenas</a> <a href="${CHANGELOG_URL}">Changelog</a></p>
       <p>FRAG needs a keyboard and mouse. Touch alone can't play.</p>
       <h2>How the Daily works</h2>
       <p>The Daily is one UTC-seeded run per day. Every browser plays the same level, seed, and mutator that day.</p>
