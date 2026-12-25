@@ -58,6 +58,7 @@ export function mountHud(
   paintAnnouncements(sample: CalloutSample): void;
   setSpeed(velocity: PlanarVelocity): void;
   setSpeedometer(on: boolean): void;
+  setWeapon(slot: "carbine" | "scatter"): void;
   refreshDaily(at?: Date): void;
 } {
   const root = document.createElement("div");
@@ -102,7 +103,21 @@ export function mountHud(
   cue.className = "hud-cue";
   cue.hidden = true;
   ammoStat.root.append(cue);
-  bar.append(hpStat.root, armorStat.root, ammoStat.root);
+  const weapons = document.createElement("div");
+  weapons.id = "hud-weapons";
+  weapons.setAttribute("aria-hidden", "true");
+  const slot1 = document.createElement("span");
+  slot1.id = "hud-weapon-1";
+  slot1.className = "hud-weapon";
+  slot1.dataset.active = "true";
+  slot1.textContent = "1 CARBINE";
+  const slot2 = document.createElement("span");
+  slot2.id = "hud-weapon-2";
+  slot2.className = "hud-weapon";
+  slot2.dataset.active = "false";
+  slot2.textContent = "2 ARC-4";
+  weapons.append(slot1, slot2);
+  bar.append(hpStat.root, armorStat.root, weapons, ammoStat.root);
 
   const waveEl = document.createElement("p");
   waveEl.id = "hud-wave";
@@ -627,6 +642,12 @@ export function mountHud(
       showSpeed = on;
       speed.hidden = !on;
       if (!on) lines.hidden = true;
+    },
+    setWeapon(slot: "carbine" | "scatter"): void {
+      const scatter = slot === "scatter";
+      slot1.dataset.active = scatter ? "false" : "true";
+      slot2.dataset.active = scatter ? "true" : "false";
+      crosshair.dataset.spread = scatter ? "arc4" : "carbine";
     },
     setSpeed(velocity: PlanarVelocity): void {
       const view = speedReadout(velocity);

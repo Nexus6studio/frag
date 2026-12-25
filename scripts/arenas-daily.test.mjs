@@ -94,6 +94,7 @@ test("arenas and daily pages match live mutators, medals, crawl files, and warni
   assert.match(arenas, /Cyber-Ganger Rusher/);
   assert.match(arenas, /flechette carbine/);
   assert.match(arenas, /charged pierce burst/);
+  assert.match(arenas, /ARC-4 Scattergun/);
   assert.match(arenas, /href="https:\/\/frag\.n6s\.ai\/\?level=atrium"/);
   assert.match(arenas, /href="https:\/\/frag\.n6s\.ai\/\?level=yard"/);
   assert.match(arenas, /src="\/press\/atrium\.webp"/);

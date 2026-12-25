@@ -7079,6 +7079,7 @@ const CONTROL_LINES = [
   "Space jump",
   "Left mouse fire",
   "Right mouse charged burst",
+  "1 / 2 / Q / Scroll swap",
   "R reload",
   "Esc pause",
   "M mute",

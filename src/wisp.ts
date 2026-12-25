@@ -174,6 +174,8 @@ export interface WispSim {
   update(dt: number, feet: Vec3): void;
   aliveCount(): number;
   hurt(index: number, amount: number): void;
+  /** Close-range ARC-4 shove. Ignored when the drone is dead. */
+  shove(index: number, dx: number, dz: number): void;
   killAlive(): void;
   restart(origin: Vec3): void;
   recap(): DeathRecap;
@@ -763,6 +765,16 @@ export function createWispSim(options: WispOptions): WispSim {
       const drone = drones[index];
       if (!drone) return;
       applyFlechette(drone, amount);
+    },
+    shove(index: number, dx: number, dz: number): void {
+      const drone = drones[index];
+      if (!drone || !drone.alive) return;
+      if (!Number.isFinite(dx) || !Number.isFinite(dz)) return;
+      const next = { x: drone.position.x + dx, y: drone.position.y, z: drone.position.z + dz };
+      if (sphereHitsHull(next, WISP_RADIUS + 0.05, hull)) return;
+      drone.position.x = next.x;
+      drone.position.z = next.z;
+      clampVolume(drone.position, arena);
     },
     tickFlash(dt: number): void {
       if (!(dt > 0)) return;

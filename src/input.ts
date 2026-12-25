@@ -45,6 +45,14 @@ export interface InputState {
    * an unlock, `discard`, or the sample that read it.
    */
   firePresses: number;
+  /** Digit1 / Numpad1 down edge. Selects the flechette carbine. */
+  weapon1: boolean;
+  /** Digit2 / Numpad2 down edge. Selects the ARC-4 Scattergun. */
+  weapon2: boolean;
+  /** KeyQ down edge. Toggles the two weapons. */
+  weaponToggle: boolean;
+  /** Wheel notches since the previous sample. Positive is away from the player. */
+  wheel: number;
 }
 
 export const KEY_ACTIONS: Readonly<Record<string, Action>> = {
@@ -132,6 +140,10 @@ export function emptyInput(): InputState {
     lookX: 0,
     lookY: 0,
     firePresses: 0,
+    weapon1: false,
+    weapon2: false,
+    weaponToggle: false,
+    wheel: 0,
   };
 }
 
@@ -171,6 +183,10 @@ export function takeLatch(latch: InputLatch, lookX = 0, lookY = 0): InputState {
     lookX,
     lookY,
     firePresses: 0,
+    weapon1: false,
+    weapon2: false,
+    weaponToggle: false,
+    wheel: 0,
   };
   for (const action of ACTIONS) {
     latch.pressed[action] = false;
@@ -193,6 +209,10 @@ export function createInput(
   let fire = false;
   let alt = false;
   let firePresses = 0;
+  let weapon1 = false;
+  let weapon2 = false;
+  let weaponToggle = false;
+  let wheel = 0;
   let lookX = 0;
   let lookY = 0;
   let armed = false;
@@ -215,6 +235,10 @@ export function createInput(
   function disarm(): void {
     clearLatch(latch);
     firePresses = 0;
+    weapon1 = false;
+    weapon2 = false;
+    weaponToggle = false;
+    wheel = 0;
     armed = false;
     lookX = 0;
     lookY = 0;
@@ -222,6 +246,18 @@ export function createInput(
 
   function onKeyDown(event: KeyboardEvent): void {
     if (event.repeat) return;
+    if (event.code === "Digit1" || event.code === "Numpad1") {
+      if (armed || locked()) weapon1 = true;
+      return;
+    }
+    if (event.code === "Digit2" || event.code === "Numpad2") {
+      if (armed || locked()) weapon2 = true;
+      return;
+    }
+    if (event.code === "KeyQ") {
+      if (armed || locked()) weaponToggle = true;
+      return;
+    }
     if (actionForCode(event.code) === null) return;
     held.add(event.code);
     // Space would scroll the page. The shell already handles Esc and the debug keys.
@@ -285,6 +321,13 @@ export function createInput(
     lookY += event.movementY;
   }
 
+  function onWheel(event: WheelEvent): void {
+    if (!armed && !locked()) return;
+    if (event.deltaY === 0) return;
+    wheel += event.deltaY > 0 ? 1 : -1;
+    event.preventDefault();
+  }
+
   function onBlur(): void {
     // A missed keyup (alt-tab) would otherwise stick a button on.
     held.clear();
@@ -311,6 +354,7 @@ export function createInput(
   window.addEventListener("mousedown", onMouseDown);
   window.addEventListener("mouseup", onMouseUp);
   window.addEventListener("mousemove", onMouseMove);
+  window.addEventListener("wheel", onWheel, { passive: false });
   window.addEventListener("blur", onBlur);
   document.addEventListener("pointerlockchange", onLockChange);
 
@@ -332,6 +376,10 @@ export function createInput(
         state.lookX = 0;
         state.lookY = 0;
         state.firePresses = 0;
+        state.weapon1 = false;
+        state.weapon2 = false;
+        state.weaponToggle = false;
+        state.wheel = 0;
         return state;
       }
       if (!armed) {
@@ -346,10 +394,22 @@ export function createInput(
       state.lookY = frame.lookY;
       state.firePresses = firePresses;
       firePresses = 0;
+      state.weapon1 = weapon1;
+      state.weapon2 = weapon2;
+      state.weaponToggle = weaponToggle;
+      state.wheel = wheel;
+      weapon1 = false;
+      weapon2 = false;
+      weaponToggle = false;
+      wheel = 0;
       return state;
     },
     discard(): void {
       firePresses = 0;
+      weapon1 = false;
+      weapon2 = false;
+      weaponToggle = false;
+      wheel = 0;
     },
   };
 }

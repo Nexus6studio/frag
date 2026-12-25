@@ -162,6 +162,13 @@ export interface QuillDriver {
    * magazine. Returns how many rounds fit. Ammo pads call this.
    */
   grantReserve(amount: number): number;
+  /**
+   * Spend magazine rounds for the ARC-4. Returns false when the magazine
+   * cannot pay. A short magazine with reserve left starts a reload.
+   */
+  spendMag(rounds: number): boolean;
+  /** Drop an in-progress pierce charge. Weapon swap calls this. */
+  cancelCharge(): void;
   /** Magazine 40, reserve 40, no live flechettes. A death restart calls this. */
   reset(): void;
 }
@@ -639,6 +646,23 @@ export function createQuill(options: QuillOptions = {}): QuillDriver {
       reserve += gain;
       publish();
       return gain;
+    },
+    spendMag(rounds: number): boolean {
+      if (!Number.isFinite(rounds) || rounds <= 0) return false;
+      const need = Math.floor(rounds);
+      if (reloading || mag < need) {
+        if (!reloading && mag < need && reserve > 0) tryStartReload();
+        publish();
+        return false;
+      }
+      mag -= need;
+      if (mag <= 0 && reserve > 0) tryStartReload();
+      publish();
+      return true;
+    },
+    cancelCharge(): void {
+      if (!charging) return;
+      abortCharge();
     },
     reset(): void {
       if (charging) options.onEvent?.({ type: "quill-charge-end" });

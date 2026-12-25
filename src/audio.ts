@@ -111,6 +111,15 @@ const RECIPES: Record<CueId, Recipe> = {
     tones: [{ type: "square", from: 640, to: 260, dur: 0.045, gain: 0.12, at: 0 }],
     noise: [{ dur: 0.03, gain: 0.08, freq: 400, at: 0 }],
   },
+  // ARC-4 blast. Low sub thud, band-passed crack, metallic cycle click.
+  scatter: {
+    dur: 0.16,
+    tones: [
+      { type: "sine", from: 68, to: 32, dur: 0.14, gain: 0.22, at: 0 },
+      { type: "triangle", from: 420, to: 180, dur: 0.04, gain: 0.08, at: 0.05 },
+    ],
+    noise: [{ dur: 0.07, gain: 0.16, freq: 280, at: 0 }],
+  },
   dry: {
     dur: 0.016,
     tones: [{ type: "square", from: 520, to: 390, dur: 0.012, gain: 0.05, at: 0 }],

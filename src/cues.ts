@@ -6,6 +6,7 @@ export const LOW_HP = 25;
 
 export type SimEvent =
   | { type: "quill-shot" }
+  | { type: "scatter-shot" }
   | { type: "quill-dry" }
   | { type: "quill-charge" }
   | { type: "quill-charge-end" }
@@ -24,6 +25,7 @@ export type SimEvent =
 
 export type CueId =
   | "flechette"
+  | "scatter"
   | "dry"
   | "charge"
   | "charge-end"
@@ -48,6 +50,8 @@ export function cueFor(event: SimEvent): CueId {
   switch (event.type) {
     case "quill-shot":
       return "flechette";
+    case "scatter-shot":
+      return "scatter";
     case "quill-dry":
       return "dry";
     case "quill-charge":

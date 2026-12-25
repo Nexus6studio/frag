@@ -10,6 +10,7 @@ const CARD = [
   "Space jump",
   "Left mouse fire",
   "Right mouse charged burst",
+  "1 / 2 / Q / Scroll swap",
   "R reload",
   "Esc pause",
   "M mute",
@@ -42,7 +43,7 @@ test("the controls card matches the live bindings", () => {
   const text = CARD.join("\n");
   assert.equal(text.includes("Invert"), false);
   assert.equal(text.includes("debug"), false);
-  assert.equal(text.includes("weapon"), false);
+  assert.equal(text.includes("1 / 2 / Q / Scroll"), true);
 });
 
 test("a moved binding no longer matches the card", () => {
