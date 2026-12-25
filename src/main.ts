@@ -69,6 +69,8 @@ import {
 } from "./move";
 import { aimDirection, createQuill, muzzleOrigin } from "./quill.ts";
 import { mountQuillView } from "./quill-view.ts";
+import { createLoadout } from "./loadout.ts";
+import { arc4KnockbackMeters } from "./scattergun.ts";
 import { applyDamage, createPickupSim, exposeDamageDebug } from "./pickups.ts";
 import { subscribePlayerHurt } from "./player/hurt.ts";
 import { createPlayerState, exposePlayerDebug } from "./player/state";
@@ -238,6 +240,18 @@ subscribePlayerHurt((source) => {
   feedback.noteDamage(look.yaw, camera.position, source);
 });
 const quill = createQuill({ hull, player, onEvent: hear, bounds: yardMode ? YARD_BOUNDS : undefined });
+let fightShove: ((hit: { point: { x: number; y: number; z: number }; direction: { x: number; y: number; z: number }; distance: number }) => void) | null =
+  null;
+const loadout = createLoadout({
+  quill,
+  hull,
+  hitboxes: playerHitboxes,
+  bounds: yardMode ? YARD_BOUNDS : undefined,
+  onEvent: hear,
+  onScatterHit(hit) {
+    fightShove?.(hit);
+  },
+});
 const pickups = createPickupSim(quill, levelPads, hear);
 const debugTarget = import.meta.env.DEV
   ? {
@@ -249,7 +263,31 @@ const debugTarget = import.meta.env.DEV
       radius: 0.35,
     }
   : null;
-const quillView = mountQuillView(scene, camera, quill, debugTarget);
+const quillView = mountQuillView(
+  scene,
+  camera,
+  {
+    get poolCap() {
+      return quill.poolCap;
+    },
+    get slots() {
+      return quill.slots;
+    },
+    get mag() {
+      return quill.mag;
+    },
+    get charge() {
+      return loadout.charge;
+    },
+    get chargeAbort() {
+      return loadout.chargeAbort;
+    },
+    get flash() {
+      return loadout.flash;
+    },
+  },
+  debugTarget,
+);
 const fight = createFight({
   hull,
   player,
@@ -279,6 +317,10 @@ if (typeof benchFrags === "number" && Number.isInteger(benchFrags) && benchFrags
   const seeded = Math.min(benchFrags, 10_000);
   for (let i = 0; i < seeded; i += 1) fight.director.noteFrag();
 }
+fightShove = (hit) => {
+  const meters = arc4KnockbackMeters(hit.distance);
+  if (meters > 0) fight.shoveNear(hit.point, hit.direction, meters);
+};
 const wisps = fight.wisps;
 const enforcers = fight.enforcers;
 const rushers = fight.rushers;
@@ -308,7 +350,7 @@ function restartRun(): void {
   input.discard();
   restartCombat({
     player,
-    quill,
+    quill: loadout,
     pickups,
     wisps,
     origin: spawn,
@@ -404,6 +446,10 @@ const quillCommand = {
   reload: false,
   alt: false,
   altEdge: false,
+  weapon1: false,
+  weapon2: false,
+  weaponToggle: false,
+  wheel: 0,
   origin: muzzle,
   direction: aim,
 };
@@ -800,8 +846,12 @@ function frame(time: number): void {
       quillCommand.reload = controls.pressed.reload;
       quillCommand.alt = controls.down.alt;
       quillCommand.altEdge = controls.pressed.alt;
+      quillCommand.weapon1 = controls.weapon1;
+      quillCommand.weapon2 = controls.weapon2;
+      quillCommand.weaponToggle = controls.weaponToggle;
+      quillCommand.wheel = controls.wheel;
       fight.canisters.setFocus(bodyCenter);
-      quill.update(simDt, quillCommand);
+      loadout.update(simDt, quillCommand);
       // Grace, bursts, and bolts run whenever play is running, even if the
       // pointer lock was rejected. The title and pause must not burn the
       // spawn grace or leave a burst to land on resume.
@@ -839,7 +889,9 @@ function frame(time: number): void {
   hud.setSpeed(body.velocity);
   const speed = planarSpeedOf(body.velocity);
   if (playing && living) walkPhase = stepWalkPhase(walkPhase, simDt, speed);
-  look.setViewPunch(quill.punchDeg);
+  look.setViewPunch(loadout.punchDeg);
+  hud.setWeapon(loadout.weapon);
+  quillView.setWeapon(loadout.weapon);
   // The title camera is a wall-clock sway. It does not write the aim the
   // player spawns with, and the next playing frame puts the eye back.
   if (shell.phase === "title") {
@@ -853,7 +905,7 @@ function frame(time: number): void {
   }
   quillView.setPose(
     viewmodelOffset({
-      kick: quill.kick,
+      kick: loadout.kick,
       strafe: strafeOf(look.yaw, body.velocity),
       planarSpeed: speed,
       walkPhase,

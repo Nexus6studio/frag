@@ -35,6 +35,8 @@ test("control-table codes map onto one action each", () => {
     assert.equal(actionForCode(code), action, code);
   }
   assert.equal(actionForCode("KeyQ"), null);
+  assert.equal(actionForCode("Digit1"), null);
+  assert.equal(actionForCode("Digit2"), null);
   assert.equal(actionForCode("Enter"), null);
 });
 

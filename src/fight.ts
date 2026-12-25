@@ -22,6 +22,8 @@ export interface Fight {
   update(dt: number, feet: Vec3): void;
   /** Age enemy hit flashes without stepping the fight. */
   tickFlash(dt: number): void;
+  /** Shove the living enemy nearest `point` along `dir`. */
+  shoveNear(point: Vec3, dir: Vec3, meters: number): void;
   killAll(): void;
   /** Drop blood on one living rusher, or an enforcer if no rusher is up. The roster stays. */
   spillGore(): boolean;
@@ -216,6 +218,52 @@ export function createFight(options: {
       wisps.tickFlash(dt);
       enforcers.tickFlash(dt);
       rushers.tickFlash(dt);
+    },
+    shoveNear(point: Vec3, dir: Vec3, meters: number): void {
+      if (!(meters > 0) || !Number.isFinite(meters)) return;
+      const len = Math.hypot(dir.x, dir.z);
+      if (!(len > 1e-6)) return;
+      const dx = (dir.x / len) * meters;
+      const dz = (dir.z / len) * meters;
+      let best = 1.4;
+      let kind: "wisp" | "enforcer" | "rusher" | null = null;
+      let index = -1;
+      const drones = wisps.drones;
+      for (let i = 0; i < drones.length; i += 1) {
+        const drone = drones[i]!;
+        if (!drone.alive) continue;
+        const gap = Math.hypot(drone.position.x - point.x, drone.position.y - point.y, drone.position.z - point.z);
+        if (gap < best) {
+          best = gap;
+          kind = "wisp";
+          index = i;
+        }
+      }
+      const hounds = enforcers.units;
+      for (let i = 0; i < hounds.length; i += 1) {
+        const unit = hounds[i]!;
+        if (!unit.alive) continue;
+        const gap = Math.hypot(unit.position.x - point.x, unit.position.y + 0.9 - point.y, unit.position.z - point.z);
+        if (gap < best) {
+          best = gap;
+          kind = "enforcer";
+          index = i;
+        }
+      }
+      const flankers = rushers.units;
+      for (let i = 0; i < flankers.length; i += 1) {
+        const unit = flankers[i]!;
+        if (!unit.alive) continue;
+        const gap = Math.hypot(unit.position.x - point.x, unit.position.y + 0.9 - point.y, unit.position.z - point.z);
+        if (gap < best) {
+          best = gap;
+          kind = "rusher";
+          index = i;
+        }
+      }
+      if (kind === "wisp") wisps.shove(index, dx, dz);
+      else if (kind === "enforcer") enforcers.shove(index, dx, dz);
+      else if (kind === "rusher") rushers.shove(index, dx, dz);
     },
     killAll(): void {
       enforcers.killAlive();

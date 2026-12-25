@@ -27,6 +27,7 @@ import { registerHitbox, type HitboxHandle } from "./hitbox.ts";
 import type { Vec3 } from "./move.ts";
 import { QUILL_LENGTH, QUILL_MAG, type QuillDriver } from "./quill.ts";
 import { SPINE_VERTEX_COUNT, paintSpine } from "./quill-spine.ts";
+import type { WeaponId } from "./loadout.ts";
 
 export interface QuillDebugTarget {
   center: Vec3;
@@ -39,6 +40,9 @@ const BARREL = 0x2a3142;
 const CYAN = 0x3de1ff;
 const MAGENTA = 0xff3aa8;
 const AMBER = 0xf5a623;
+const ARC_RECEIVER = 0x14151c;
+const ARC_DARK = 0x1a1d24;
+const ARC_RAIL = 0x00e5ff;
 
 const REST_X = 0.2;
 const REST_Y = -0.22;
@@ -60,21 +64,29 @@ const _scale = new Vector3(1, 1, 1);
 export function mountQuillView(
   scene: Scene,
   camera: PerspectiveCamera,
-  driver: QuillDriver,
+  driver: Pick<QuillDriver, "poolCap" | "slots" | "mag" | "charge" | "chargeAbort" | "flash">,
   debugTarget: QuillDebugTarget | null,
-): { sync(): void; setDebugVisible(visible: boolean): void; setPose(pose: QuillPose): void } {
+): {
+  sync(): void;
+  setDebugVisible(visible: boolean): void;
+  setPose(pose: QuillPose): void;
+  setWeapon(id: WeaponId): void;
+} {
   const anchor = new Group();
   anchor.name = "quill-driver";
   anchor.position.set(REST_X, REST_Y, REST_Z);
   camera.add(anchor);
   if (camera.parent !== scene) scene.add(camera);
 
-  const viewmodel = new Mesh(viewmodelGeometry(), viewmodelMaterial());
+  const carbineGeometry = viewmodelGeometry();
+  const scatterGeometry = scattergunGeometry();
+  const viewmodel = new Mesh(carbineGeometry, viewmodelMaterial());
   viewmodel.name = "quill-viewmodel";
   viewmodel.frustumCulled = false;
   anchor.add(viewmodel);
-  const spineVertex = viewmodel.geometry.getAttribute("position").count - SPINE_VERTEX_COUNT;
+  const spineVertex = carbineGeometry.getAttribute("position").count - SPINE_VERTEX_COUNT;
   let shownMag = QUILL_MAG;
+  let weapon: WeaponId = "carbine";
 
   const flashMaterial = new MeshBasicMaterial({
     vertexColors: true,
@@ -129,6 +141,12 @@ export function mountQuillView(
     setPose(next: QuillPose): void {
       pose = next;
     },
+    setWeapon(id: WeaponId): void {
+      if (id === weapon) return;
+      weapon = id;
+      viewmodel.geometry = id === "scatter" ? scatterGeometry : carbineGeometry;
+      shownMag = -1;
+    },
     sync(): void {
       anchor.position.set(pose.x, pose.y, pose.z);
       anchor.rotation.x = pose.pitch;
@@ -150,7 +168,7 @@ export function mountQuillView(
         flash.scale.set(0.85, 0.85, 0.7);
         flashMaterial.opacity = driver.chargeAbort * 0.9;
       } else if (flashing) {
-        flashMaterial.color.setHex(0xffffff);
+        flashMaterial.color.setHex(weapon === "scatter" ? AMBER : 0xffffff);
         const scale = 0.65 + driver.flash;
         flash.scale.set(scale, scale, scale * 1.4);
         flashMaterial.opacity = driver.flash;
@@ -175,10 +193,10 @@ export function mountQuillView(
         );
         count += 1;
       }
-      if (driver.mag !== shownMag) {
+      if (weapon === "carbine" && driver.mag !== shownMag) {
         shownMag = driver.mag;
-        const positions = viewmodel.geometry.getAttribute("position");
-        const colors = viewmodel.geometry.getAttribute("color");
+        const positions = carbineGeometry.getAttribute("position");
+        const colors = carbineGeometry.getAttribute("color");
         paintSpine(
           positions.array as Float32Array,
           colors.array as Float32Array,
@@ -279,6 +297,30 @@ function viewmodelGeometry(): BufferGeometry {
   paintSpine(spinePos, spineCol, 0, 1);
   for (let i = 0; i < spinePos.length; i += 1) position.push(spinePos[i]!);
   for (let i = 0; i < spineCol.length; i += 1) color.push(spineCol[i]!);
+  const geometry = new BufferGeometry();
+  geometry.setAttribute("position", new Float32BufferAttribute(position, 3));
+  geometry.setAttribute("color", new Float32BufferAttribute(color, 3));
+  return geometry;
+}
+
+function scattergunGeometry(): BufferGeometry {
+  const position: number[] = [];
+  const color: number[] = [];
+  const parts: readonly (readonly [number, number, number, number, number, number, number])[] = [
+    [-0.038, 0.046, -0.048, 0.05, -0.16, 0.12, ARC_RECEIVER],
+    [-0.028, 0.034, -0.022, 0.028, -0.46, -0.14, ARC_DARK],
+    [-0.018, 0.022, -0.01, 0.018, -0.56, -0.44, ARC_RECEIVER],
+    [-0.02, 0.026, 0.05, 0.066, -0.38, 0.06, ARC_DARK],
+    [-0.052, -0.03, -0.008, 0.02, -0.36, -0.12, ARC_RAIL],
+    [-0.02, 0.034, -0.17, -0.04, -0.06, 0.05, ARC_DARK],
+    [-0.012, 0.03, -0.14, -0.03, 0.05, 0.14, ARC_DARK],
+    [-0.024, 0.036, -0.024, 0.04, 0.1, 0.26, ARC_RECEIVER],
+    [-0.01, 0.016, 0.066, 0.09, -0.42, -0.36, ARC_RAIL],
+  ];
+  for (const part of parts) {
+    const [r, g, b] = hexRgb(part[6]);
+    pushBox(position, color, part[0], part[1], part[2], part[3], part[4], part[5], r, g, b);
+  }
   const geometry = new BufferGeometry();
   geometry.setAttribute("position", new Float32BufferAttribute(position, 3));
   geometry.setAttribute("color", new Float32BufferAttribute(color, 3));

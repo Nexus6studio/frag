@@ -145,6 +145,8 @@ export interface EnforcerSim {
   update(dt: number, feet: Vec3): void;
   aliveCount(): number;
   hurt(index: number, amount: number): void;
+  /** Close-range ARC-4 shove. Ignored when the hound is dead or the hull blocks. */
+  shove(index: number, dx: number, dz: number): void;
   /** Drop blood at one living enforcer. The unit stays up so a draw sample can include both. */
   spillBlood(): boolean;
   /** Age the hit flash. Safe to call when the rest of the sim is paused. */
@@ -469,6 +471,18 @@ export function createEnforcerSim(options: EnforcerOptions): EnforcerSim {
       const unit = units[index];
       if (!unit) return;
       applyHit(unit, amount);
+    },
+    shove(index: number, dx: number, dz: number): void {
+      const unit = units[index];
+      if (!unit || !unit.alive) return;
+      if (!Number.isFinite(dx) || !Number.isFinite(dz)) return;
+      const next = { x: unit.position.x + dx, y: unit.position.y, z: unit.position.z + dz };
+      if (!capsuleClear(next, hull)) return;
+      unit.body.position.x = next.x;
+      unit.body.position.z = next.z;
+      unit.body.velocity.x = 0;
+      unit.body.velocity.z = 0;
+      syncChest(unit);
     },
     spillBlood(): boolean {
       for (let i = 0; i < units.length; i += 1) {

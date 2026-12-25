@@ -145,6 +145,9 @@ export function guidePage(portal = false): string {
       <p>When you die, the recap shows the wave, the frags, and the time. Click the recap to restart.</p>
       <h2>Controls</h2>
       <ul id="controls">${controls}</ul>
+      <h2>Weapons</h2>
+      <p>flechette carbine with a charged pierce burst. Left mouse fires. Right mouse charges the burst. Key 1 selects it.</p>
+      <p>ARC-4 Scattergun. Left mouse fires a close blast. Right mouse does nothing on this weapon. Key 2 selects it. Q and the mouse wheel swap weapons.</p>
       <h2>Enemies</h2>
       <ul>
         <li>WISP-4 drone. It hovers and fires a plasma burst, and a glow announces the burst.</li>

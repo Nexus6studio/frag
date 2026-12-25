@@ -18,6 +18,7 @@ import { WISP_TELEGRAPH, WISP_WAVE1_SPAWN_GRACE, createWispSim } from "../src/wi
 
 const EVENTS = [
   { type: "quill-shot" },
+  { type: "scatter-shot" },
   { type: "quill-dry" },
   { type: "quill-charge" },
   { type: "quill-charge-end" },
@@ -102,6 +103,7 @@ test("each sim event maps to its own cue", () => {
   const cues = EVENTS.map((event) => cueFor(event));
   assert.deepEqual(cues, [
     "flechette",
+    "scatter",
     "dry",
     "charge",
     "charge-end",
@@ -492,6 +494,7 @@ function listen(sampleRate = 8000) {
 test("cues stay under 900 Hz, decay instead of swelling, and keep their timing", () => {
   const voices = {
     flechette: { wave: ["square"], from: [640], to: [260], at: [0], toneDur: [0.065], noise: [400], noiseDur: [0.03] },
+    scatter: { wave: ["sine", "triangle"], from: [68, 420], to: [32, 180], at: [0, 0.05], toneDur: [0.16, 0.06], noise: [280], noiseDur: [0.07] },
     dry: { wave: ["square"], from: [520], to: [390], at: [0], toneDur: [0.032], noise: [], noiseDur: [] },
     "reload-slide": { wave: [], from: [], to: [], at: [], toneDur: [], noise: [360], noiseDur: [0.08] },
     "reload-lock": { wave: ["triangle"], from: [160], to: [80], at: [0], toneDur: [0.06], noise: [280], noiseDur: [0.018] },

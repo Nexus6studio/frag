@@ -59,6 +59,9 @@ test("the guide controls match playerControlLines and the tips stay tied to the 
   assert.deepEqual(controlLines(html), [...playerControlLines()]);
   assert.ok(WISP_TELEGRAPH > 0);
   assert.match(html, /a glow announces the burst/);
+  assert.match(html, /flechette carbine/);
+  assert.match(html, /ARC-4 Scattergun/);
+  assert.match(html, /1 \/ 2 \/ Q \/ Scroll swap/);
   const enforcer = fs.readFileSync(path.join(root, "src/enforcer.ts"), "utf8");
   assert.match(enforcer, /a round stops on a wall/);
   assert.match(html, /a wall stops its stun-blaster/);
