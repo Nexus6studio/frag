@@ -8,6 +8,7 @@ import path from "node:path";
 import test from "node:test";
 import { PROD_ORIGIN } from "../src/challenge.ts";
 import { arenasPage } from "../src/arenas.ts";
+import { changelogFeed, changelogPage } from "../src/changelog.ts";
 import { llmsTxt, pressPage, robotsTxt, sitemapXml } from "../src/crawl.ts";
 import { dailyPage } from "../src/daily-page.ts";
 import { guidePage } from "../src/guide.ts";
@@ -153,6 +154,7 @@ test("the built site serves crawl files, a press page, and a guide", { timeout: 
     `${PROD_ORIGIN}/guide/`,
     `${PROD_ORIGIN}/arenas/`,
     `${PROD_ORIGIN}/daily/`,
+    `${PROD_ORIGIN}/changelog/`,
   ]);
 
   assert.equal(fs.readFileSync(path.join(prodDir, "robots.txt"), "utf8"), robotsTxt(false));
@@ -166,11 +168,14 @@ test("the built site serves crawl files, a press page, and a guide", { timeout: 
   assert.match(llms, /Controls:/);
   assert.match(llms, /\?level=&seed=&beat=&wave=/);
   assert.match(llms, /&daily=YYYY-MM-DD/);
+  assert.match(llms, /&mutator=<id>/);
   assert.match(llms, new RegExp(`${PROD_ORIGIN.replace(/[.]/g, "\\.")}/`));
   assert.match(llms, new RegExp(`${PROD_ORIGIN.replace(/[.]/g, "\\.")}/press/`));
   assert.match(llms, new RegExp(`${PROD_ORIGIN.replace(/[.]/g, "\\.")}/guide/`));
   assert.match(llms, new RegExp(`${PROD_ORIGIN.replace(/[.]/g, "\\.")}/arenas/`));
   assert.match(llms, new RegExp(`${PROD_ORIGIN.replace(/[.]/g, "\\.")}/daily/`));
+  assert.match(llms, new RegExp(`${PROD_ORIGIN.replace(/[.]/g, "\\.")}/changelog/`));
+  assert.match(llms, new RegExp(`${PROD_ORIGIN.replace(/[.]/g, "\\.")}/feed\\.xml`));
 
   const html = fs.readFileSync(path.join(prodDir, "press/index.html"), "utf8");
   const tags = analyticsTags(html);
@@ -218,16 +223,25 @@ test("the built site serves crawl files, a press page, and a guide", { timeout: 
   const dailyHtml = fs.readFileSync(path.join(prodDir, "daily/index.html"), "utf8");
   assert.equal(withoutAnalytics(arenasHtml), arenasPage());
   assert.equal(withoutAnalytics(dailyHtml), dailyPage());
+  const changelogHtml = fs.readFileSync(path.join(prodDir, "changelog/index.html"), "utf8");
+  assert.equal(withoutAnalytics(changelogHtml), changelogPage());
+  assert.equal(fs.readFileSync(path.join(prodDir, "feed.xml"), "utf8"), changelogFeed());
   assert.deepEqual(analyticsTags(arenasHtml), tags);
   assert.deepEqual(analyticsTags(dailyHtml), tags);
+  assert.deepEqual(analyticsTags(changelogHtml), tags);
   const stageArenas = fs.readFileSync(path.join(stageDir, "arenas/index.html"), "utf8");
   const stageDaily = fs.readFileSync(path.join(stageDir, "daily/index.html"), "utf8");
+  const stageChangelog = fs.readFileSync(path.join(stageDir, "changelog/index.html"), "utf8");
   assert.equal(withoutAnalytics(stageArenas), arenasPage());
   assert.equal(withoutAnalytics(stageDaily), dailyPage());
+  assert.equal(withoutAnalytics(stageChangelog), changelogPage());
+  assert.equal(fs.readFileSync(path.join(stageDir, "feed.xml"), "utf8"), changelogFeed());
   assert.deepEqual(analyticsTags(stageArenas), analyticsTags(stageGuide));
   assert.deepEqual(analyticsTags(stageDaily), analyticsTags(stageGuide));
+  assert.deepEqual(analyticsTags(stageChangelog), analyticsTags(stageGuide));
   assert.equal(stageArenas.split(sentence).length - 1, 1);
   assert.equal(stageDaily.split(sentence).length - 1, 1);
+  assert.equal(stageChangelog.split(sentence).length - 1, 1);
 
   const hash = crypto.createHash("sha256").update(card.raw, "utf8").digest("base64");
   const guideHash = crypto.createHash("sha256").update(guideCard.raw, "utf8").digest("base64");
@@ -235,6 +249,8 @@ test("the built site serves crawl files, a press page, and a guide", { timeout: 
   const dailyCard = jsonLd(dailyHtml);
   const arenasHash = crypto.createHash("sha256").update(arenasCard.raw, "utf8").digest("base64");
   const dailyHash = crypto.createHash("sha256").update(dailyCard.raw, "utf8").digest("base64");
+  const changelogCard = jsonLd(changelogHtml);
+  const changelogHash = crypto.createHash("sha256").update(changelogCard.raw, "utf8").digest("base64");
   const dailyScript = dailyHtml.match(/<script>([\s\S]*?)<\/script>/);
   assert.ok(dailyScript, "daily play script missing");
   const dailyScriptHash = crypto.createHash("sha256").update(dailyScript[1], "utf8").digest("base64");
@@ -246,6 +262,7 @@ test("the built site serves crawl files, a press page, and a guide", { timeout: 
   );
   assert.ok(config.globalHeaders["Content-Security-Policy"].includes(`'sha256-${arenasHash}'`), "arenas JSON-LD is not allowed by CSP");
   assert.ok(config.globalHeaders["Content-Security-Policy"].includes(`'sha256-${dailyHash}'`), "daily JSON-LD is not allowed by CSP");
+  assert.ok(config.globalHeaders["Content-Security-Policy"].includes(`'sha256-${changelogHash}'`), "changelog JSON-LD is not allowed by CSP");
   assert.ok(config.globalHeaders["Content-Security-Policy"].includes(`'sha256-${dailyScriptHash}'`), "daily play script is not allowed by CSP");
   assert.equal(config.navigationFallback, undefined);
   assert.deepEqual(config.responseOverrides, { "404": { rewrite: "/404.html", statusCode: 404 } });
@@ -260,6 +277,7 @@ test("the built site serves crawl files, a press page, and a guide", { timeout: 
     ["/sitemap.xml", /xml/],
     ["/robots.txt", /text\/plain/],
     ["/llms.txt", /text\/plain/],
+    ["/feed.xml", /atom\+xml|xml/],
   ]) {
     const found = config.routes.find((entry) => entry.route === route);
     assert.ok(found, route);
@@ -302,7 +320,14 @@ function serveStatic(dir) {
       return;
     }
     const ext = path.extname(full);
-    const type = ext === ".html" ? "text/html; charset=utf-8" : ext === ".txt" ? "text/plain; charset=utf-8" : "application/octet-stream";
+    const type =
+      ext === ".html"
+        ? "text/html; charset=utf-8"
+        : ext === ".txt"
+          ? "text/plain; charset=utf-8"
+          : ext === ".xml"
+            ? "application/xml; charset=utf-8"
+            : "application/octet-stream";
     res.writeHead(200, { "Content-Type": type });
     fs.createReadStream(full).pipe(res);
   });
@@ -329,6 +354,7 @@ async function assertStagingGuide(dir) {
     for (const [pathname, page] of [
       ["/arenas/", arenasPage()],
       ["/daily/", dailyPage()],
+      ["/changelog/", changelogPage()],
     ]) {
       const served = await fetch(`${origin}${pathname}`);
       assert.equal(served.status, 200, pathname);
@@ -336,6 +362,9 @@ async function assertStagingGuide(dir) {
       assert.equal(withoutAnalytics(servedBody), page, pathname);
       assert.doesNotMatch(servedBody, /id="title-play"|id="app-shell"/);
     }
+    const feed = await fetch(`${origin}/feed.xml`);
+    assert.equal(feed.status, 200);
+    assert.equal(await feed.text(), changelogFeed());
     const missing = await fetch(`${origin}/guide/missing`);
     assert.equal(missing.status, 404);
     assert.doesNotMatch(await missing.text(), /id="title-play"/);

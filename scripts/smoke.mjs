@@ -33,6 +33,7 @@ import { yardWavePlan } from "../src/yard-waves.ts";
 import { GROUND_Y } from "../src/atrium.ts";
 import { challengeLine } from "../src/challenge.ts";
 import { assertArenasDaily } from "./smoke-arenas-daily.mjs";
+import { assertChangelog } from "./smoke-changelog.mjs";
 import { assertGuide } from "./smoke-guide.mjs";
 import { assertPress } from "./smoke-press.mjs";
 import { dailyQuery, dailyRoll, dailyTitle, nextDailyLine, previousUtcDay, utcDateKey } from "../src/daily.ts";
@@ -5205,7 +5206,7 @@ function interceptedGaConsole(_type, text) {
 }
 
 async function assertProdStaticAnalytics(context, state, errors) {
-  for (const pathname of ["/press/", "/guide/", "/arenas/", "/daily/", "/press", "/guide", "/arenas", "/daily"]) {
+  for (const pathname of ["/press/", "/guide/", "/arenas/", "/daily/", "/changelog/", "/press", "/guide", "/arenas", "/daily", "/changelog"]) {
     const before = state.gtmHits;
     const staticPage = await context.newPage();
     noteConsole(staticPage, errors, `consent-prod ${pathname}`, interceptedGaConsole);
@@ -7901,6 +7902,7 @@ try {
     await assertPress(browser, origin, errors);
     await assertGuide(browser, origin, errors);
     await assertArenasDaily(browser, origin, errors);
+    await assertChangelog(browser, origin, errors);
 
     if (errors.length > 0) {
       console.error(errors.join("\n"));

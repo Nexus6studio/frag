@@ -88,6 +88,7 @@ test("crawl files name the guide and the footer link is in the title", () => {
     GUIDE_URL,
     `${PROD_ORIGIN}/arenas/`,
     `${PROD_ORIGIN}/daily/`,
+    `${PROD_ORIGIN}/changelog/`,
   ]);
   assert.match(llmsTxt(), new RegExp(`Guide: ${GUIDE_URL.replace(/[.]/g, "\\.")}`));
   assert.match(pressPage(), new RegExp(`href="${GUIDE_URL.replace(/[.]/g, "\\.")}">Guide</a>`));

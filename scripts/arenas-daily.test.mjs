@@ -153,6 +153,7 @@ test("arenas and daily pages match live mutators, medals, crawl files, and warni
     GUIDE_URL,
     ARENAS_URL,
     DAILY_PAGE_URL,
+    `${PROD_ORIGIN}/changelog/`,
   ]);
 
   const llms = llmsTxt();
@@ -174,6 +175,7 @@ test("arenas and daily pages match live mutators, medals, crawl files, and warni
     assert.match(html, /href="https:\/\/frag\.n6s\.ai\/press\/"/);
     assert.match(html, /href="https:\/\/frag\.n6s\.ai\/arenas\/"/);
     assert.match(html, /href="https:\/\/frag\.n6s\.ai\/daily\/"/);
+    assert.match(html, /href="https:\/\/frag\.n6s\.ai\/changelog\/"/);
   }
 
   const config = JSON.parse(fs.readFileSync(path.join(root, "public/staticwebapp.config.json"), "utf8"));

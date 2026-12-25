@@ -2,6 +2,7 @@ import { defineConfig } from "vite";
 import { shortBuildId } from "./src/build.ts";
 import { PROD_ORIGIN } from "./src/challenge.ts";
 import { arenasPage } from "./src/arenas.ts";
+import { changelogFeed, changelogPage } from "./src/changelog.ts";
 import { llmsTxt, pressPage, robotsTxt, sitemapXml } from "./src/crawl.ts";
 import { dailyPage } from "./src/daily-page.ts";
 import { guidePage } from "./src/guide.ts";
@@ -161,10 +162,12 @@ export default defineConfig(async () => {
           this.emitFile({ type: "asset", fileName: "robots.txt", source: robotsTxt(stagingNoindex()) });
           this.emitFile({ type: "asset", fileName: "sitemap.xml", source: sitemapXml() });
           this.emitFile({ type: "asset", fileName: "llms.txt", source: llmsTxt() });
+          this.emitFile({ type: "asset", fileName: "feed.xml", source: changelogFeed() });
           this.emitFile({ type: "asset", fileName: "press/index.html", source: withPageAnalytics(pressPage(portal), src) });
           this.emitFile({ type: "asset", fileName: "guide/index.html", source: withPageAnalytics(guidePage(portal), src) });
           this.emitFile({ type: "asset", fileName: "arenas/index.html", source: withPageAnalytics(arenasPage(portal), src) });
           this.emitFile({ type: "asset", fileName: "daily/index.html", source: withPageAnalytics(dailyPage(portal), src) });
+          this.emitFile({ type: "asset", fileName: "changelog/index.html", source: withPageAnalytics(changelogPage(portal), src) });
         },
       },
       {

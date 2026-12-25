@@ -4,6 +4,7 @@
 
 import { ARENAS_URL } from "./arenas.ts";
 import { PROD_ORIGIN } from "./challenge.ts";
+import { CHANGELOG_URL, FEED_URL } from "./changelog.ts";
 import { DAILY_PAGE_URL } from "./daily-page.ts";
 import { GUIDE_URL } from "./guide.ts";
 
@@ -32,7 +33,7 @@ export function robotsTxt(noindex: boolean): string {
 }
 
 export function sitemapXml(): string {
-  const urls = [GAME_URL, PRESS_URL, GUIDE_URL, ARENAS_URL, DAILY_PAGE_URL];
+  const urls = [GAME_URL, PRESS_URL, GUIDE_URL, ARENAS_URL, DAILY_PAGE_URL, CHANGELOG_URL];
   const body = urls.map((loc) => `  <url><loc>${loc}</loc></url>`).join("\n");
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${body}\n</urlset>\n`;
 }
@@ -49,7 +50,7 @@ export function llmsTxt(): string {
     "",
     "Controls: WASD to move, mouse to look, Space to jump, left mouse to fire, right mouse for a charged burst, 1 / 2 / Q / Scroll to swap weapons, R to reload, Esc to pause, M to mute.",
     "",
-    "Challenge links use ?level=&seed=&beat=&wave= and can add &daily=YYYY-MM-DD.",
+    "Challenge links use ?level=&seed=&beat=&wave= and can add &daily=YYYY-MM-DD and &mutator=<id>.",
     "",
     "Daily mutators: Low Grav, Glass Cannon (player takes 1.5x, enemies take 2x), Rusher Rush, Overcharge, Blackout.",
     "",
@@ -64,6 +65,8 @@ export function llmsTxt(): string {
     `Guide: ${GUIDE_URL}`,
     `Arenas: ${ARENAS_URL}`,
     `Daily: ${DAILY_PAGE_URL}`,
+    `Changelog: ${CHANGELOG_URL}`,
+    `Feed: ${FEED_URL}`,
     "",
   ].join("\n");
 }
@@ -195,7 +198,7 @@ export function pressPage(portal = false): string {
       <p class="by">by Nexus6Studio</p>
       <p>${PRESS_PITCH}</p>
       <p><a class="play" href="${GAME_URL}">Play now</a></p>
-      <p><a href="${GUIDE_URL}">Guide</a> <a href="${PROD_ORIGIN}/arenas/">Arenas</a> <a href="${PROD_ORIGIN}/daily/">Daily</a></p>
+      <p><a href="${GUIDE_URL}">Guide</a> <a href="${PROD_ORIGIN}/arenas/">Arenas</a> <a href="${PROD_ORIGIN}/daily/">Daily</a> <a href="${CHANGELOG_URL}">Changelog</a></p>
       <p>${CONTENT_WARNING}</p>
       <h2>Fact sheet</h2>
       <dl class="facts">${factRows}</dl>

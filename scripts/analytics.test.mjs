@@ -64,7 +64,7 @@ const GTAG_SRC = `https://www.googletagmanager.com/gtag/js?id=${GA_MEASUREMENT_I
 
 const CSP = [
   "default-src 'self'",
-  "script-src 'self' 'sha256-VPI6dZ+bIM/QkiZKm2vvptyldUto6sTnJE88cuGVooQ=' 'sha256-h11xE8y8ZwBB50c6xUIGQN6HSJBa4PIfAMx1ljXiD5w=' 'sha256-M/yOEi7EseQEpH/wFoxtTbmLYnyummzM8AGe1ZTPmAQ=' 'sha256-uu3t8QbpHLLBnB9AaXBsMIY82M0iIN1j6bAFUTDAtyk=' 'sha256-Ka35lNstks4axCon3qYc56WsaTDD++/yyNxVouhupto=' 'sha256-8PA9x7NOFXBIwpH4u74qe6azXSGRJ/GPnCtCk8PJDvg=' https://www.googletagmanager.com",
+  "script-src 'self' 'sha256-VPI6dZ+bIM/QkiZKm2vvptyldUto6sTnJE88cuGVooQ=' 'sha256-h11xE8y8ZwBB50c6xUIGQN6HSJBa4PIfAMx1ljXiD5w=' 'sha256-M/yOEi7EseQEpH/wFoxtTbmLYnyummzM8AGe1ZTPmAQ=' 'sha256-uu3t8QbpHLLBnB9AaXBsMIY82M0iIN1j6bAFUTDAtyk=' 'sha256-Ka35lNstks4axCon3qYc56WsaTDD++/yyNxVouhupto=' 'sha256-8PA9x7NOFXBIwpH4u74qe6azXSGRJ/GPnCtCk8PJDvg=' 'sha256-kW1pTVRdRm2j/uJ5L1TA4Oz0V30eHSW95tiMaz8nMLU=' https://www.googletagmanager.com",
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob: https://*.google-analytics.com https://www.googletagmanager.com",
   "font-src 'self'",
