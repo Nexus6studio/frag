@@ -162,7 +162,7 @@ export function arenasPage(portal = false): string {
         <li>UNIT-7 Hound. It walks in armor, and a wall stops its stun-blaster.</li>
         <li>Cyber-Ganger Rusher. It lunges after a windup, and strafing out of reach during that windup makes the lunge miss.</li>
         <li>flechette carbine with a charged pierce burst. Left mouse fires. Right mouse charges the burst.</li>
-        <li>ARC-4 Scattergun. Left mouse fires a close blast. Right mouse does nothing on this weapon.</li>
+        <li>ARC-4 Scattergun. Left mouse fires a close blast. Right mouse does nothing on this weapon. 1 / 2 / Q / Scroll swap weapons.</li>
       </ul>
       <h2>Screenshots</h2>
       ${shots}
