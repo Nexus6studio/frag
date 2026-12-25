@@ -21,7 +21,7 @@ import {
   type DailyView,
 } from "../daily.ts";
 import { MEDAL_COLOR, medalFor, medalGapLine, medalStamp, type MedalRank } from "../medals.ts";
-import { mutatorLabel, mutatorName } from "../mutator.ts";
+import { mutatorName, runMutatorLine } from "../mutator.ts";
 import {
   SAVE_CARD_LABEL,
   SAVED_LABEL,
@@ -131,7 +131,7 @@ export function mountHud(
   mutatorBanner.id = "mutator-banner";
   mutatorBanner.hidden = true;
   mutatorBanner.setAttribute("aria-hidden", "true");
-  const runMutator = mutatorLabel(hooks?.daily?.mutator ?? null);
+  const runMutator = runMutatorLine(hooks?.daily?.mutator ?? null, hooks?.daily?.day != null);
   const callout = document.createElement("p");
   callout.id = "streak-callout";
   callout.hidden = true;

@@ -72,9 +72,9 @@ export interface DailySession {
   /** Today's daily updates the streak. A past day, an override, or no day, does not. */
   record: boolean;
   day: string | null;
-  /** Active mutator. Null on free play and on a challenge link that names none. */
+  /** Active mutator. Null on Standard Free Play and on a challenge link that names none. */
   mutator: MutatorId | null;
-  /** False for a past-day link or a dev/staging `?mutator=` override. Death writes nothing. */
+  /** False for a past-day link, a Daily override, or a mutated Free Play or challenge run. */
   persist: boolean;
 }
 
@@ -137,17 +137,19 @@ function overrideAllowed(host: MutatorHost): boolean {
 }
 
 /**
- * The mutator a URL should play. A valid `?mutator=` on dev or staging is an
- * override. On prod that param is a challenge mutator only when the link also
- * has a seed and is not a daily. A daily, including a past day, uses the date.
+ * The mutator a URL should play. A daily on prod uses that UTC date and
+ * ignores `?mutator=`. Dev or staging may override a daily. A valid
+ * `?mutator=` on Free Play or a challenge link applies on every host.
  */
 export function runMutator(search: string, host: MutatorHost = {}): { id: MutatorId | null; override: boolean } {
   const params = paramsOf(search);
   const parsed = parseMutatorId(params?.get("mutator"));
-  if (parsed && overrideAllowed(host)) return { id: parsed, override: true };
   const day = parseDailyDay(params?.get("daily"));
-  if (day) return { id: mutatorForDay(day), override: false };
-  if (parsed && parseChallenge(search).seed !== null) return { id: parsed, override: false };
+  if (day) {
+    if (parsed && overrideAllowed(host)) return { id: parsed, override: true };
+    return { id: mutatorForDay(day), override: false };
+  }
+  if (parsed) return { id: parsed, override: overrideAllowed(host) };
   return { id: null, override: false };
 }
 
@@ -204,7 +206,7 @@ export function dailySession(
   const params = paramsOf(search);
   const day = parseDailyDay(params?.get("daily"));
   const mod = runMutator(search, host);
-  if (!day) return { run: base, record: false, day: null, mutator: mod.id, persist: !mod.override };
+  if (!day) return { run: base, record: false, day: null, mutator: mod.id, persist: mod.id === null };
   const today = utcDateKey(now);
   if (day === today) {
     const roll = dailyRoll(today);

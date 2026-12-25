@@ -21,7 +21,7 @@ import { mountPortal, portalBuild } from "./portal.ts";
 import { bootPwa } from "./pwa.ts";
 import { activeChallenge, applyShareMeta, harnessSeed, playMode, randomSeed } from "./challenge.ts";
 import { dailySession, startDailyClock } from "./daily.ts";
-import { lightScale, mutatorLabel, setActiveMutator } from "./mutator.ts";
+import { lightScale, runMutatorLine, setActiveMutator } from "./mutator.ts";
 import { rollWavePlan } from "./seed.ts";
 import { waveSpawnCounts } from "./waves.ts";
 import { createYardNav } from "./yard-nav.ts";
@@ -331,7 +331,7 @@ const canisterView = mountCanisterView(scene, fight.canisters);
 
 let walkPhase = 0;
 
-const callouts = createCallouts(mutatorLabel(session.mutator));
+const callouts = createCallouts(runMutatorLine(session.mutator, session.day !== null));
 let announcedWave = -1;
 let announcedFrags = 0;
 let announcedClears = 0;

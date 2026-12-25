@@ -4,7 +4,7 @@
 
 import { levelId, type LevelId } from "./level.ts";
 import { medalFor, medalStamp } from "./medals.ts";
-import { mutatorForDay, mutatorLabel, parseMutatorId } from "./mutator.ts";
+import { mutatorForDay, mutatorLabel, mutatorName, parseMutatorId, type MutatorId } from "./mutator.ts";
 import { countsAsRun, formatFrags, scoreLine, type RunScore } from "./scores.ts";
 import { reachedWave } from "./waves.ts";
 
@@ -27,6 +27,7 @@ export interface ParsedChallenge {
   seed: number | null;
   beat: number | null;
   wave: number | null;
+  mutator: MutatorId | null;
 }
 
 export interface ResolvedRun {
@@ -75,7 +76,7 @@ function searchParams(search: string): URLSearchParams | null {
 
 export function parseChallenge(search: string): ParsedChallenge {
   const params = searchParams(search);
-  if (!params) return { level: "atrium", seed: null, beat: null, wave: null };
+  if (!params) return { level: "atrium", seed: null, beat: null, wave: null, mutator: null };
   const seed = integerParam(params.get("seed"));
   const beat = integerParam(params.get("beat"));
   const wave = integerParam(params.get("wave"));
@@ -84,6 +85,7 @@ export function parseChallenge(search: string): ParsedChallenge {
     seed: seed === null ? null : clampSeed(seed),
     beat: beat === null ? null : clampInt(beat, 0, BEAT_MAX),
     wave: wave === null ? null : clampInt(wave, 1, WAVE_MAX),
+    mutator: parseMutatorId(params.get("mutator")),
   };
 }
 
@@ -112,8 +114,10 @@ export function levelName(level: LevelId): string {
   return level === "yard" ? "Coolant Yard" : "Atrium";
 }
 
-export function challengeLine(level: LevelId, beat: number, wave: number): string {
-  return `Beat ${formatFrags(beat)} · wave ${wave} · ${levelName(level)}`;
+export function challengeLine(level: LevelId, beat: number, wave: number, mutator?: string | null): string {
+  const base = `Beat ${formatFrags(beat)} · wave ${wave} · ${levelName(level)}`;
+  const name = mutator?.trim() ? mutator.trim() : null;
+  return name ? `${base} · ${name}` : base;
 }
 
 /** beat=0 is an old or hand-made link, not a challenge. The level and seed still apply. */
@@ -141,7 +145,7 @@ export function paintChallenge(search: string, root: ParentNode = document): voi
     return;
   }
   line.hidden = false;
-  line.textContent = challengeLine(parsed.level, active.beat, active.wave);
+  line.textContent = challengeLine(parsed.level, active.beat, active.wave, mutatorName(parsed.mutator));
 }
 
 function datedDay(day: string | null | undefined): string | null {
@@ -186,7 +190,7 @@ export function shareText(
   const body = !countsAsRun(run)
     ? `${PROD_ORIGIN}/?level=${level}\nTry FRAG — ${levelName(level)}`
     : `${challengeUrl(level, seed, run.frags, reachedWave(run.wave), daily, mod)}\n${scoreLine(run)}`;
-  const line = mutatorLabel(mod);
+  const line = day ? mutatorLabel(mod) : mutatorName(mod);
   const withMod = line ? `${body}\n${line}` : body;
   return rank ? `${withMod}\n${medalStamp(rank)}` : withMod;
 }

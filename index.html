@@ -355,6 +355,27 @@
         box-shadow: inset 3px 0 0 #ff2e9f;
       }
 
+      #title-mutator-choices {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-top: 8px;
+      }
+
+      #title-mutator-choices button {
+        width: auto;
+        border: 1px solid #00e5ff;
+      }
+
+      #title-mutator-choices button[aria-pressed="true"] {
+        border-color: #ff2e9f;
+        box-shadow: inset 3px 0 0 #ff2e9f;
+      }
+
+      #title-mutator-choices[hidden] {
+        display: none;
+      }
+
       .bests {
         display: flex;
         flex-direction: column;
@@ -715,6 +736,7 @@
                 Yard
               </button>
             </div>
+            <div id="title-mutator-choices" class="title-choice"></div>
           </div>
           <p class="title-credits">
             <a data-title-focus href="https://github.com/Nexus6studio/frag/blob/main/ASSETS.md">Assets</a>

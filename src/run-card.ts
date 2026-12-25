@@ -43,6 +43,7 @@ export interface RunCardFields {
   medal: string | null;
   medalColor: string | null;
   daily: string | null;
+  mutator: string | null;
   streak: string | null;
   challenge: "Challenge beaten" | null;
   footer: "frag.n6s.ai";
@@ -116,6 +117,7 @@ export function formatRunCard(input: RunCardInput): RunCardFields {
     medal: rank ? medalStamp(rank) : null,
     medalColor: rank ? MEDAL_COLOR[rank] : null,
     daily: day && mutator ? `Daily · ${day} · ${mutator}` : day ? `Daily · ${day}` : null,
+    mutator: !day && mutator ? mutator : null,
     streak: day && streakN >= 1 ? `Streak ${streakN}` : null,
     challenge: input.challengeBeaten ? "Challenge beaten" : null,
     footer: "frag.n6s.ai",
@@ -194,6 +196,11 @@ export function renderRunCard(canvas: HTMLCanvasElement | RunCardCanvas, card: R
   if (card.daily) {
     setType(ctx, 22, 700, "0.04em", MUTED);
     ctx.fillText(card.daily, cx, y);
+    y += 34;
+  }
+  if (card.mutator) {
+    setType(ctx, 22, 700, "0.04em", MUTED);
+    ctx.fillText(card.mutator, cx, y);
     y += 34;
   }
   if (card.streak) {
