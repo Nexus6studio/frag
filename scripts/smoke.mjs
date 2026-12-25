@@ -5650,11 +5650,28 @@ async function assertFreePlayMutator(browser, errors) {
     if (glassStyle.playBg !== "rgb(245, 166, 35)") errors.push(`Play fill ${glassStyle.playBg}`);
     step = "play mutated";
     await playFromTitle(page);
-    await page.waitForFunction(
-      () => document.querySelector("#hud")?.getAttribute("data-mode") === "dead",
-      undefined,
-      { timeout: 30_000 },
-    );
+    await waitUntilPlaying(page, "free-play mutator play");
+    // Preview has no __fragDamage hook. Walk in and wait on sim time, the same
+    // stall/ceiling budget the other recap cases use, so slow CI WebGL can die.
+    await page.keyboard.down("KeyW");
+    try {
+      await waitForSimGoal(
+        page,
+        () =>
+          page.evaluate(() => {
+            const canvas = document.querySelector("canvas");
+            const sim = canvas instanceof HTMLCanvasElement ? canvas.fragSim?.sim : Number.NaN;
+            return {
+              sim,
+              dead: document.querySelector("#hud")?.getAttribute("data-mode") === "dead",
+            };
+          }),
+        (live) => live.dead,
+        "free-play mutator death",
+      );
+    } finally {
+      await page.keyboard.up("KeyW").catch(() => {});
+    }
     const recap = await page.evaluate(() => ({
       mutator: document.querySelector("#recap-mutator")?.textContent ?? "",
       medal: document.querySelector("#recap-medal")?.textContent ?? "",
