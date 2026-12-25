@@ -1,16 +1,65 @@
-// Title panels: Settings, Bests, and Level. Play and the pointer lock stay
-// in the shell. Arrow keys move focus among the visible title controls.
-// Enter is the shell's Play key, except on a credits link.
+// Title panels: Settings, Bests, Level, and Free Play mutator. Play and the
+// pointer lock stay in the shell. Arrow keys move focus among the visible
+// title controls. Enter is the shell's Play key, except on a credits link.
 
 import { paintChallenge } from "./challenge.ts";
-import { createDailyBook, dailyChrome, dailyNavigation, paintOptionalLine, titleMutatorId } from "./daily.ts";
-import { mutatorLabel } from "./mutator.ts";
+import {
+  createDailyBook,
+  dailyChrome,
+  dailyNavigation,
+  paintOptionalLine,
+  parseDailyDay,
+  titleMutatorId,
+} from "./daily.ts";
+import { MUTATORS, mutatorLabel, parseMutatorId, type MutatorId } from "./mutator.ts";
 import { applyLevelChoice, levelId, type LevelId, type LevelLocation } from "./level.ts";
 import { serviceLines } from "./record.ts";
 import { formatBestReadout, loadBests } from "./scores.ts";
 
 const PANEL_NAMES = ["settings", "bests", "level"] as const;
 type PanelName = (typeof PANEL_NAMES)[number];
+
+export const FREE_PLAY_STANDARD = "standard";
+
+export interface FreePlayMutatorChoice {
+  id: typeof FREE_PLAY_STANDARD | MutatorId;
+  name: string;
+}
+
+export function freePlayMutatorChoices(): FreePlayMutatorChoice[] {
+  return [{ id: FREE_PLAY_STANDARD, name: "Standard" }, ...MUTATORS.map((row) => ({ id: row.id, name: row.name }))];
+}
+
+function searchParams(search: string): URLSearchParams {
+  try {
+    return new URLSearchParams(search.startsWith("?") ? search.slice(1) : search);
+  } catch {
+    return new URLSearchParams();
+  }
+}
+
+/** Standard when the param is missing, unknown, or malformed. */
+export function mutatorChoice(search: string): typeof FREE_PLAY_STANDARD | MutatorId {
+  return parseMutatorId(searchParams(search).get("mutator")) ?? FREE_PLAY_STANDARD;
+}
+
+/**
+ * Standard removes `mutator`. Any table id sets it. Other params stay.
+ * Nothing is stored: the URL is the whole Free Play choice.
+ */
+export function mutatorUrl(search: string, pathname: string, next: string): string {
+  const params = searchParams(search);
+  const id = next === FREE_PLAY_STANDARD ? null : parseMutatorId(next);
+  if (id) params.set("mutator", id);
+  else params.delete("mutator");
+  const query = params.toString();
+  return `${pathname}${query ? `?${query}` : ""}`;
+}
+
+export function applyMutatorChoice(next: string, location: LevelLocation): void {
+  if (mutatorChoice(location.search) === (parseMutatorId(next) ?? FREE_PLAY_STANDARD)) return;
+  location.assign(mutatorUrl(location.search, location.pathname, next));
+}
 
 export function nextTitleFocus(
   items: readonly HTMLElement[],
@@ -54,6 +103,7 @@ export function mountTitleMenu(location: LevelLocation = window.location): { ref
   const recordDays = required<HTMLElement>("#record-days");
   const atrium = required<HTMLButtonElement>("#title-level-atrium");
   const yard = required<HTMLButtonElement>("#title-level-yard");
+  const mutatorChoices = required<HTMLElement>("#title-mutator-choices");
   const dailyButton = required<HTMLButtonElement>("#title-daily");
   const dailyLine = required<HTMLElement>("#daily-line");
   const dailyTitleText = required<HTMLElement>("#daily-title");
@@ -63,6 +113,7 @@ export function mountTitleMenu(location: LevelLocation = window.location): { ref
   const credits = required<HTMLElement>(".title-credits");
   const dailyBook = createDailyBook();
   let dailyTucked = false;
+  const dailyLocked = parseDailyDay(searchParams(location.search).get("daily")) !== null;
 
   function paintBests(): void {
     const readout = formatBestReadout(loadBests());
@@ -100,6 +151,32 @@ export function mountTitleMenu(location: LevelLocation = window.location): { ref
     const current = levelId(location.search);
     atrium.setAttribute("aria-pressed", current === "atrium" ? "true" : "false");
     yard.setAttribute("aria-pressed", current === "yard" ? "true" : "false");
+  }
+
+  function paintMutator(): void {
+    const current = mutatorChoice(location.search);
+    for (const chip of mutatorChoices.querySelectorAll("button")) {
+      chip.setAttribute("aria-pressed", chip.dataset.mutator === current ? "true" : "false");
+    }
+  }
+
+  function fillMutatorChoices(): void {
+    mutatorChoices.replaceChildren();
+    for (const choice of freePlayMutatorChoices()) {
+      const chip = document.createElement("button");
+      chip.type = "button";
+      chip.id = `title-mutator-${choice.id}`;
+      chip.dataset.titleFocus = "";
+      chip.dataset.mutator = choice.id;
+      chip.textContent = choice.name;
+      chip.addEventListener("click", (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        applyMutatorChoice(choice.id, location);
+      });
+      mutatorChoices.append(chip);
+    }
+    paintMutator();
   }
 
   function toggle(name: PanelName): void {
@@ -166,6 +243,8 @@ export function mountTitleMenu(location: LevelLocation = window.location): { ref
     location.assign(next.href);
   });
   window.addEventListener("keydown", onArrow);
+  if (dailyLocked) mutatorChoices.hidden = true;
+  else fillMutatorChoices();
   paintBests();
   paintLevel();
   paintChallenge(location.search);

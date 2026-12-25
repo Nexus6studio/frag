@@ -5590,6 +5590,155 @@ async function assertLevelMenu(browser, errors) {
   }
 }
 
+async function assertFreePlayMutator(browser, errors) {
+  const context = await browser.newContext();
+  const page = await context.newPage({ viewport: { width: 1280, height: 720 } });
+  noteConsole(page, errors, "free-play-mutator");
+  page.on("request", (request) => {
+    const url = request.url();
+    if (url.startsWith(`${origin}/`) || url === origin || url.startsWith("data:")) return;
+    errors.push(`free-play-mutator unexpected network request: ${url}`);
+  });
+  let step = "open";
+  try {
+    await page.addInitScript(() => {
+      window.__fragBenchHp = 1;
+      window.__fragBenchFrags = 15;
+    });
+    step = "title";
+    await page.goto(`${origin}/`, { waitUntil: "load", timeout: 20_000 });
+    await waitForDrawnFrame(page, "free-play mutator title");
+    step = "pick glass";
+    await page.locator("#title-level").click();
+    const chips = await page.evaluate(() => {
+      const nodes = [...document.querySelectorAll("#title-mutator-choices button")];
+      return nodes.map((node) => ({
+        id: node.id,
+        text: (node.textContent ?? "").trim(),
+        pressed: node.getAttribute("aria-pressed"),
+        border: getComputedStyle(node).borderTopColor,
+      }));
+    });
+    const names = chips.map((chip) => chip.text);
+    if (names[0] !== "Standard" || !names.includes("Glass Cannon") || names.length !== 6) {
+      errors.push(`free-play mutator chips ${JSON.stringify(names)}`);
+    }
+    const standard = chips.find((chip) => chip.text === "Standard");
+    if (standard?.pressed !== "true") errors.push("Standard was not the default mutator");
+    await followLevelChoice(page, "#title-mutator-glass", /[?&]mutator=glass(?:&|$)/, "free-play mutator glass");
+    await waitForDrawnFrame(page, "free-play mutator glass");
+    await page.locator("#title-level").click();
+    const glassPressed = await page.locator("#title-mutator-glass").getAttribute("aria-pressed");
+    if (glassPressed !== "true") errors.push(`Glass Cannon was not selected (${glassPressed})`);
+    const glassStyle = await page.evaluate(() => {
+      const chip = document.querySelector("#title-mutator-glass");
+      const idle = document.querySelector("#title-mutator-standard");
+      const play = document.querySelector("#title-play");
+      return {
+        glassBorder: chip instanceof HTMLElement ? getComputedStyle(chip).borderTopColor : "",
+        glassShadow: chip instanceof HTMLElement ? getComputedStyle(chip).boxShadow : "",
+        idleBorder: idle instanceof HTMLElement ? getComputedStyle(idle).borderTopColor : "",
+        playBg: play instanceof HTMLElement ? getComputedStyle(play).backgroundColor : "",
+      };
+    });
+    if (glassStyle.idleBorder !== "rgb(0, 229, 255)") {
+      errors.push(`unselected mutator border ${glassStyle.idleBorder}`);
+    }
+    if (glassStyle.glassBorder !== "rgb(255, 46, 159)" || !glassStyle.glassShadow.includes("rgb(255, 46, 159)")) {
+      errors.push(`selected mutator style ${JSON.stringify(glassStyle)}`);
+    }
+    if (glassStyle.playBg !== "rgb(245, 166, 35)") errors.push(`Play fill ${glassStyle.playBg}`);
+    step = "play mutated";
+    await playFromTitle(page);
+    await page.waitForFunction(
+      () => document.querySelector("#hud")?.getAttribute("data-mode") === "dead",
+      undefined,
+      { timeout: 30_000 },
+    );
+    const recap = await page.evaluate(() => ({
+      mutator: document.querySelector("#recap-mutator")?.textContent ?? "",
+      medal: document.querySelector("#recap-medal")?.textContent ?? "",
+      medalHidden: document.querySelector("#recap-medal") instanceof HTMLElement
+        ? document.querySelector("#recap-medal").hidden
+        : true,
+      scores: localStorage.getItem("frag:scores:v1"),
+      record: localStorage.getItem("frag:record:v1"),
+    }));
+    if (recap.mutator !== "Glass Cannon") errors.push(`mutated recap mutator ${JSON.stringify(recap.mutator)}`);
+    if (recap.medalHidden || recap.medal !== "BRONZE") {
+      errors.push(`mutated recap medal ${JSON.stringify(recap)}`);
+    }
+    if (recap.scores != null) errors.push(`mutated run wrote scores ${recap.scores}`);
+    if (recap.record != null) errors.push(`mutated run wrote record ${recap.record}`);
+    await page.setViewportSize({ width: 960, height: 600 });
+    await settleFrames(page);
+    assertRecapInside(await page.evaluate(readRecapFit), errors, "mutated recap 960x600");
+    await page.setViewportSize({ width: 640, height: 360 });
+    await settleFrames(page);
+    assertRecapInside(await page.evaluate(readRecapFit), errors, "mutated recap 640x360");
+    await page.setViewportSize({ width: 1280, height: 720 });
+    step = "challenge banner";
+    await page.goto(`${origin}/?level=atrium&seed=4&beat=12&wave=3&mutator=glass`, {
+      waitUntil: "load",
+      timeout: 20_000,
+    });
+    await waitForDrawnFrame(page, "free-play mutator challenge");
+    const banner = await page.evaluate(() => {
+      const line = document.querySelector("#challenge-line");
+      return {
+        hidden: line instanceof HTMLElement ? line.hidden : true,
+        text: line?.textContent ?? "",
+      };
+    });
+    if (banner.hidden || banner.text !== "Beat 12 frags · wave 3 · Atrium · Glass Cannon") {
+      errors.push(`mutated challenge banner ${JSON.stringify(banner)}`);
+    }
+    for (const size of [
+      { width: 1280, height: 720 },
+      { width: 960, height: 600 },
+      { width: 640, height: 360 },
+      { width: 390, height: 844 },
+    ]) {
+      await page.setViewportSize(size);
+      await page.evaluate(() => {
+        const card = document.querySelector("#title-card");
+        if (card instanceof HTMLElement) card.scrollTop = 0;
+      });
+      const fit = await page.evaluate(() => {
+        const box = (selector) => {
+          const el = document.querySelector(selector);
+          if (!(el instanceof HTMLElement) || el.hidden) return null;
+          const rect = el.getBoundingClientRect();
+          return { top: rect.top, left: rect.left, bottom: rect.bottom, right: rect.right };
+        };
+        const inside = (part) =>
+          !!part &&
+          part.top >= -1 &&
+          part.left >= -1 &&
+          part.bottom <= window.innerHeight + 1 &&
+          part.right <= window.innerWidth + 1;
+        const card = document.querySelector("#title-card");
+        return {
+          overflowX:
+            document.documentElement.scrollWidth > window.innerWidth + 1 ||
+            (card instanceof HTMLElement && card.scrollWidth > card.clientWidth + 1),
+          word: inside(box("#title-wordmark")),
+          play: inside(box("#title-play")),
+        };
+      });
+      if (fit.overflowX) errors.push(`free-play mutator overflow at ${size.width}x${size.height}`);
+      if (!fit.word) errors.push(`free-play mutator wordmark clipped at ${size.width}x${size.height}`);
+      if (!fit.play) errors.push(`free-play mutator Play clipped at ${size.width}x${size.height}`);
+    }
+    console.log("free-play mutator picker, mutated death, challenge banner, 960x600 and 640x360");
+  } catch (error) {
+    const message = error instanceof Error ? error.message.split("\n").slice(0, 4).join(" | ") : String(error);
+    errors.push(`free-play mutator failed at ${step}: ${message}`);
+  } finally {
+    await context.close();
+  }
+}
+
 async function assertBestsOnReload(page, errors) {
   try {
     const before = await page.evaluate(() => localStorage.getItem("frag:scores:v1"));
@@ -7707,6 +7856,7 @@ try {
       { name: "charge-glow", run: () => assertChargeGlow(browser, errors) },
       { name: "title-settings", run: () => assertTitleSettings(browser, errors) },
       { name: "level-menu", run: () => assertLevelMenu(browser, errors) },
+      { name: "free-play-mutator", run: () => assertFreePlayMutator(browser, errors) },
       { name: "beat-zero-preview", run: () => assertBeatZero(browser, errors, origin, false) },
       { name: "consent-prod", run: () => assertConsentProd(browser, errors) },
     ];

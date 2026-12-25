@@ -85,6 +85,7 @@ test("free-play run with no medal formats the core stats and omits extras", () =
   assert.equal(card.clock, "01:35");
   assert.equal(card.medal, null);
   assert.equal(card.daily, null);
+  assert.equal(card.mutator, null);
   assert.equal(card.streak, null);
   assert.equal(card.challenge, null);
   assert.equal(card.footer, "frag.n6s.ai");
@@ -118,6 +119,7 @@ test("Daily run names the UTC day, mutator, and streak", () => {
   });
   assert.equal(card.level, "Coolant Yard");
   assert.equal(card.daily, "Daily · 2026-12-21 · Low Grav");
+  assert.equal(card.mutator, null);
   assert.equal(card.streak, "Streak 3");
   assert.equal(card.medal, "BRONZE");
   assert.equal(card.medalColor, "#f5a623");

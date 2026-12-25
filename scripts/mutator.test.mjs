@@ -402,11 +402,11 @@ test("challenge links carry a mutator, and bad values play with none", () => {
   assert.equal(devOverride.persist, false);
   assert.equal(devOverride.record, false);
   const ignored = dailySession("?mutator=glass", now, 1, prod);
-  assert.equal(ignored.mutator, null);
-  assert.equal(ignored.persist, true);
+  assert.equal(ignored.mutator, "glass");
+  assert.equal(ignored.persist, false);
   const replay = dailySession("?level=yard&seed=8&mutator=rushers", now, 1, prod);
   assert.equal(replay.mutator, "rushers");
-  assert.equal(replay.persist, true);
+  assert.equal(replay.persist, false);
   const todayForced = dailySession(
     `?level=${roll.level}&seed=${roll.seed}&daily=${day}&mutator=glass`,
     now,

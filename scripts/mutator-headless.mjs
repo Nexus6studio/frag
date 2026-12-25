@@ -369,7 +369,7 @@ try {
     if (writes.scores != null) errors.push(`override wrote scores ${writes.scores}`);
     if ((writes.counts["frag:daily:v1"] ?? 0) !== 0) errors.push(`override daily writes ${writes.counts["frag:daily:v1"]}`);
     if ((writes.counts["frag:scores:v1"] ?? 0) !== 0) errors.push(`override score writes ${writes.counts["frag:scores:v1"]}`);
-    if (writes.banner !== "Daily: Glass Cannon") errors.push(`override recap ${writes.banner}`);
+    if (writes.banner !== "Glass Cannon") errors.push(`override recap ${writes.banner}`);
     await override.close();
     await page.close();
   } finally {

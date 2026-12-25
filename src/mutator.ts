@@ -65,6 +65,11 @@ export function mutatorLabel(id: MutatorId | null | undefined): string | null {
   return name ? `Daily: ${name}` : null;
 }
 
+/** Daily runs keep the Daily prefix. Free Play and challenge runs use the table name. */
+export function runMutatorLine(id: MutatorId | null | undefined, daily: boolean): string | null {
+  return daily ? mutatorLabel(id) : mutatorName(id);
+}
+
 function activeRow(): (typeof MUTATORS)[number] | null {
   if (!active) return null;
   for (const row of MUTATORS) if (row.id === active) return row;
