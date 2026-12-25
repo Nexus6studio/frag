@@ -126,6 +126,8 @@ test("Free Play mutator choices are Standard plus the mutator table", () => {
   assert.match(html, /#title-mutator-choices button[\s\S]*border:\s*1px solid #00e5ff/i);
   assert.match(html, /#title-mutator-choices button\[aria-pressed="true"\][\s\S]*#ff2e9f/i);
   assert.match(html, /#title-play[\s\S]*#f5a623/i);
+  assert.match(html, /#title-mutator-choices\s*\{[^}]*grid-template-columns:\s*repeat\(3,/);
+  assert.match(html, /@media \(max-width: 720px\)[\s\S]*#title-mutator-choices[\s\S]*repeat\(2,/);
 });
 
 test("picking a Free Play mutator writes the url and Standard clears it", () => {

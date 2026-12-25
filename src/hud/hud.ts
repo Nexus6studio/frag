@@ -20,7 +20,7 @@ import {
   type DailySession,
   type DailyView,
 } from "../daily.ts";
-import { MEDAL_COLOR, medalFor, medalGapLine, medalStamp, type MedalRank } from "../medals.ts";
+import { MEDAL_COLOR, medalFor, medalGapLine, medalPaceLine, medalPaceRank, medalStamp, type MedalRank } from "../medals.ts";
 import { mutatorName, runMutatorLine } from "../mutator.ts";
 import {
   SAVE_CARD_LABEL,
@@ -53,6 +53,7 @@ export function mountHud(
   },
 ): {
   setWave(wave: number): void;
+  setMedalPace(frags: number): void;
   setMuted(muted: boolean): void;
   setCombat(sample: FeedbackSample): void;
   paintAnnouncements(sample: CalloutSample): void;
@@ -122,6 +123,13 @@ export function mountHud(
   const waveEl = document.createElement("p");
   waveEl.id = "hud-wave";
   waveEl.textContent = "WAVE 1";
+
+  const medalLevel = hooks?.share?.().level ?? "atrium";
+  const medalPace = document.createElement("p");
+  medalPace.id = "hud-medal-pace";
+  medalPace.dataset.medal = "bronze";
+  medalPace.textContent = medalPaceLine(medalLevel, 0);
+  medalPace.style.color = MEDAL_COLOR.bronze;
 
   const banner = document.createElement("p");
   banner.id = "wave-banner";
@@ -253,7 +261,7 @@ export function mountHud(
   }
   let showSpeed = true;
 
-  root.append(crosshair, marker, arcs, lines, waveEl, mutatorBanner, banner, callout, bar, speed, mute, death);
+  root.append(crosshair, marker, arcs, lines, waveEl, medalPace, mutatorBanner, banner, callout, bar, speed, mute, death);
 
   const els: HudElements = {
     root,
@@ -626,6 +634,14 @@ export function mountHud(
       const text = `WAVE ${n}`;
       if (waveEl.textContent !== text) waveEl.textContent = text;
     },
+    setMedalPace(frags: number): void {
+      const text = medalPaceLine(medalLevel, frags);
+      const rank = medalPaceRank(medalLevel, frags);
+      if (medalPace.textContent !== text) medalPace.textContent = text;
+      if (medalPace.dataset.medal !== rank) medalPace.dataset.medal = rank;
+      const color = MEDAL_COLOR[rank];
+      if (medalPace.style.color !== color) medalPace.style.color = color;
+    },
     setMuted(muted: boolean): void {
       mute.hidden = !muted;
     },
@@ -673,7 +689,7 @@ export function mountHud(
           el.hidden = true;
           continue;
         }
-        if (!obstacles) obstacles = hudEdgeObstacles([bar, waveEl, mute]);
+        if (!obstacles) obstacles = hudEdgeObstacles([bar, waveEl, medalPace, mute]);
         const seated = seatArcPeak(arc, obstacles);
         el.hidden = false;
         el.style.left = `${(seated.x * 100).toFixed(2)}%`;

@@ -5626,6 +5626,63 @@ async function assertFreePlayMutator(browser, errors) {
     }
     const standard = chips.find((chip) => chip.text === "Standard");
     if (standard?.pressed !== "true") errors.push("Standard was not the default mutator");
+    for (const size of [
+      { width: 1280, height: 720 },
+      { width: 960, height: 600 },
+      { width: 640, height: 360 },
+      { width: 390, height: 844 },
+    ]) {
+      await page.setViewportSize(size);
+      await page.evaluate(() => {
+        const card = document.querySelector("#title-card");
+        if (card instanceof HTMLElement) card.scrollTop = 0;
+      });
+      await settleFrames(page);
+      const fold = await page.evaluate(() => {
+        const card = document.querySelector("#title-card");
+        const chips = [...document.querySelectorAll("#title-mutator-choices button")];
+        const word = document.querySelector("#title-wordmark");
+        const box = (el) => {
+          if (!(el instanceof HTMLElement) || el.hidden) return null;
+          const rect = el.getBoundingClientRect();
+          return { top: rect.top, left: rect.left, bottom: rect.bottom, right: rect.right, width: rect.width, height: rect.height };
+        };
+        const inside = (part) =>
+          !!part &&
+          part.width > 0 &&
+          part.height > 0 &&
+          part.top >= -1 &&
+          part.left >= -1 &&
+          part.bottom <= window.innerHeight + 1 &&
+          part.right <= window.innerWidth + 1;
+        const wordBox = box(word);
+        return {
+          width: window.innerWidth,
+          height: window.innerHeight,
+          columns: getComputedStyle(document.querySelector("#title-mutator-choices")).gridTemplateColumns.split(" ").length,
+          chips: chips.map((chip) => ({ text: (chip.textContent ?? "").trim(), inside: inside(box(chip)) })),
+          overflowX:
+            document.documentElement.scrollWidth > window.innerWidth + 1 ||
+            (card instanceof HTMLElement && card.scrollWidth > card.clientWidth + 1),
+          cardScroll: card instanceof HTMLElement ? card.scrollHeight > card.clientHeight + 1 : false,
+          word: inside(wordBox),
+        };
+      });
+      if (fold.chips.length !== 6) errors.push(`mutator grid chip count ${fold.chips.length} at ${size.width}x${size.height}`);
+      if (fold.overflowX) errors.push(`mutator grid overflow at ${size.width}x${size.height}`);
+      if (!fold.word) errors.push(`mutator grid wordmark clipped at ${size.width}x${size.height}`);
+      if (size.width >= 960) {
+        if (fold.columns !== 3) errors.push(`mutator grid columns ${fold.columns} at ${size.width}x${size.height}`);
+        if (fold.cardScroll) errors.push(`mutator grid title card scrolled at ${size.width}x${size.height}`);
+        for (const chip of fold.chips) {
+          if (!chip.inside) errors.push(`mutator chip ${JSON.stringify(chip.text)} below the fold at ${size.width}x${size.height}`);
+        }
+      } else if (fold.columns !== 2) {
+        errors.push(`mutator grid columns ${fold.columns} at ${size.width}x${size.height}`);
+      }
+    }
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await settleFrames(page);
     await followLevelChoice(page, "#title-mutator-glass", /[?&]mutator=glass(?:&|$)/, "free-play mutator glass");
     await waitForDrawnFrame(page, "free-play mutator glass");
     await page.locator("#title-level").click();
@@ -5752,6 +5809,165 @@ async function assertFreePlayMutator(browser, errors) {
   } catch (error) {
     const message = error instanceof Error ? error.message.split("\n").slice(0, 4).join(" | ") : String(error);
     errors.push(`free-play mutator failed at ${step}: ${message}`);
+  } finally {
+    await context.close();
+  }
+}
+
+async function readMedalPaceHud(page) {
+  return page.evaluate(() => {
+    const box = (selector) => {
+      const el = document.querySelector(selector);
+      if (!(el instanceof HTMLElement)) return null;
+      const rect = el.getBoundingClientRect();
+      const style = getComputedStyle(el);
+      return {
+        text: (el.textContent ?? "").trim(),
+        hidden: el.hidden || style.visibility === "hidden" || style.display === "none",
+        color: style.color,
+        left: rect.left,
+        top: rect.top,
+        right: rect.right,
+        bottom: rect.bottom,
+        width: rect.width,
+        height: rect.height,
+      };
+    };
+    const overlaps = (a, b) =>
+      !!a &&
+      !!b &&
+      !a.hidden &&
+      !b.hidden &&
+      a.width > 0 &&
+      b.width > 0 &&
+      a.left < b.right - 0.5 &&
+      b.left < a.right - 0.5 &&
+      a.top < b.bottom - 0.5 &&
+      b.top < a.bottom - 0.5;
+    const pace = box("#hud-medal-pace");
+    const cross = box("#crosshair");
+    const banner = box("#wave-banner");
+    const weapons = box("#hud-weapons");
+    const wave = box("#hud-wave");
+    return {
+      width: window.innerWidth,
+      height: window.innerHeight,
+      mode: document.querySelector("#hud")?.getAttribute("data-mode") ?? "",
+      pace,
+      inside:
+        !!pace &&
+        pace.width > 0 &&
+        pace.height > 0 &&
+        pace.left >= -1 &&
+        pace.top >= -1 &&
+        pace.right <= window.innerWidth + 1 &&
+        pace.bottom <= window.innerHeight + 1,
+      overlap: overlaps(pace, cross) || overlaps(pace, banner) || overlaps(pace, weapons) || overlaps(pace, wave),
+    };
+  });
+}
+
+function assertMedalPaceFit(report, errors, label, expected) {
+  if (!report?.pace) {
+    errors.push(`${label}: medal-pace missing`);
+    return;
+  }
+  if (report.mode !== "play") errors.push(`${label}: hud mode ${report.mode}`);
+  if (report.pace.text !== expected) errors.push(`${label}: medal-pace ${JSON.stringify(report.pace.text)}`);
+  if (!report.inside) errors.push(`${label}: medal-pace clipped at ${report.width}x${report.height}`);
+  if (report.overlap) errors.push(`${label}: medal-pace overlap at ${report.width}x${report.height}`);
+}
+
+async function assertMedalPaceHud(browser, errors) {
+  const sizes = [
+    { width: 1280, height: 720 },
+    { width: 960, height: 600 },
+    { width: 640, height: 360 },
+  ];
+  const context = await browser.newContext({ viewport: sizes[0] });
+  const page = await context.newPage();
+  noteConsole(page, errors, "medal-pace");
+  page.on("request", (request) => {
+    const url = request.url();
+    if (url.startsWith(`${origin}/`) || url === origin || url.startsWith("data:")) return;
+    errors.push(`medal-pace unexpected network request: ${url}`);
+  });
+  let step = "atrium start";
+  try {
+    await page.goto(`${origin}/`, { waitUntil: "load", timeout: 20_000 });
+    await waitForDrawnFrame(page, "medal-pace atrium title");
+    await playFromTitle(page);
+    await waitUntilPlaying(page, "medal-pace atrium play");
+    await settleFrames(page);
+    for (const size of sizes) {
+      await page.setViewportSize(size);
+      await settleFrames(page);
+      assertMedalPaceFit(await readMedalPaceHud(page), errors, `medal-pace atrium ${size.width}x${size.height}`, "0/15 BRONZE");
+    }
+
+    step = "frag increment";
+    await page.addInitScript(() => {
+      window.__fragBenchFrags = 12;
+      window.__fragBenchHp = 1;
+    });
+    await page.setViewportSize(sizes[0]);
+    await page.goto(`${origin}/`, { waitUntil: "load", timeout: 20_000 });
+    await waitForDrawnFrame(page, "medal-pace frag title");
+    await playFromTitle(page);
+    await waitUntilPlaying(page, "medal-pace frag play");
+    await settleFrames(page);
+    assertMedalPaceFit(await readMedalPaceHud(page), errors, "medal-pace frag 12", "12/15 BRONZE");
+
+    step = "restart";
+    await page.keyboard.down("KeyW");
+    try {
+      await waitForSimGoal(
+        page,
+        () =>
+          page.evaluate(() => {
+            const canvas = document.querySelector("canvas");
+            const sim = canvas instanceof HTMLCanvasElement ? canvas.fragSim?.sim : Number.NaN;
+            return {
+              sim,
+              dead: document.querySelector("#hud")?.getAttribute("data-mode") === "dead",
+            };
+          }),
+        (live) => live.dead,
+        "medal-pace death",
+      );
+    } finally {
+      await page.keyboard.up("KeyW").catch(() => {});
+    }
+    await new Promise((resolve) => setTimeout(resolve, 1100));
+    await page.locator("#play-again").click({ force: true });
+    await waitUntilPlaying(page, "medal-pace restart");
+    await page.waitForFunction(
+      () => (document.querySelector("#hud-medal-pace")?.textContent ?? "").trim() === "0/15 BRONZE",
+      undefined,
+      { timeout: 5_000 },
+    );
+    await settleFrames(page);
+    assertMedalPaceFit(await readMedalPaceHud(page), errors, "medal-pace restart", "0/15 BRONZE");
+
+    step = "yard start";
+    await page.addInitScript(() => {
+      delete window.__fragBenchFrags;
+      delete window.__fragBenchHp;
+    });
+    await page.goto(`${origin}/?level=yard`, { waitUntil: "load", timeout: 20_000 });
+    await waitForDrawnFrame(page, "medal-pace yard title");
+    await playFromTitle(page);
+    await waitUntilPlaying(page, "medal-pace yard play");
+    await settleFrames(page);
+    for (const size of sizes) {
+      await page.setViewportSize(size);
+      await settleFrames(page);
+      assertMedalPaceFit(await readMedalPaceHud(page), errors, `medal-pace yard ${size.width}x${size.height}`, "0/12 BRONZE");
+    }
+    console.log("medal-pace atrium, frag increment, restart, yard, 1280x720 960x600 640x360");
+  } catch (error) {
+    const message = error instanceof Error ? error.message.split("\n").slice(0, 4).join(" | ") : String(error);
+    errors.push(`medal-pace failed at ${step}: ${message}`);
   } finally {
     await context.close();
   }
@@ -7875,6 +8091,7 @@ try {
       { name: "title-settings", run: () => assertTitleSettings(browser, errors) },
       { name: "level-menu", run: () => assertLevelMenu(browser, errors) },
       { name: "free-play-mutator", run: () => assertFreePlayMutator(browser, errors) },
+      { name: "medal-pace", run: () => assertMedalPaceHud(browser, errors) },
       { name: "beat-zero-preview", run: () => assertBeatZero(browser, errors, origin, false) },
       { name: "consent-prod", run: () => assertConsentProd(browser, errors) },
     ];

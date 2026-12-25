@@ -382,8 +382,53 @@ html[data-cursor="none"] canvas {
 }
 
 #hud[data-mode="hidden"] #hud-wave,
-#hud[data-mode="dead"] #hud-wave {
+#hud[data-mode="dead"] #hud-wave,
+#hud[data-mode="hidden"] #hud-medal-pace,
+#hud[data-mode="dead"] #hud-medal-pace {
   visibility: hidden;
+}
+
+#hud-medal-pace {
+  position: absolute;
+  top: 16px;
+  left: 16px;
+  margin: 0;
+  padding: 4px 8px;
+  background: #14151c;
+  color: #f7f8ff;
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  line-height: 1;
+  white-space: nowrap;
+  box-shadow: 0 0 0 1px #07080d;
+  text-shadow:
+    1px 0 0 #07080d,
+    -1px 0 0 #07080d,
+    0 1px 0 #07080d,
+    0 -1px 0 #07080d;
+}
+
+#hud-medal-pace[data-medal="bronze"] {
+  color: #f5a623;
+}
+
+#hud-medal-pace[data-medal="silver"] {
+  color: #b7bdc9;
+}
+
+#hud-medal-pace[data-medal="gold"] {
+  color: #f0c36a;
+}
+
+@media (max-width: 420px) {
+  #hud-medal-pace {
+    top: 8px;
+    left: 8px;
+    padding: 3px 6px;
+    font-size: 14px;
+  }
 }
 
 /* Transient copy. The plate matches the wave label so the type stays above
