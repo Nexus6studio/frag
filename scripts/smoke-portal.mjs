@@ -567,6 +567,8 @@ async function readPlayHud(frame) {
       banner: measure(document.querySelector("#wave-banner")),
       speed: measure(document.querySelector("#hud-speed")),
       cross: measure(document.querySelector("#crosshair")),
+      weapons: measure(document.querySelector("#hud-weapons")),
+      pace: measure(document.querySelector("#hud-medal-pace")),
       overlap: overlaps(hp.box, armor.box) || overlaps(armor.box, ammo.box) || overlaps(hp.box, ammo.box),
     };
   });
@@ -597,6 +599,7 @@ function assertHudFits(report, errors, label) {
     ["banner", report.banner, false],
     ["speed", report.speed, true],
     ["crosshair", report.cross, true],
+    ["medal-pace", report.pace, true],
   ]) {
     const shown = !!box && box.display !== "none" && box.visibility !== "hidden" && box.width > 0 && box.height > 0;
     if (!shown) {
@@ -605,6 +608,30 @@ function assertHudFits(report, errors, label) {
     }
     if (outsideBox(box, report.width, report.height)) errors.push(`${label}: ${name} clipped`);
     else if (name !== "crosshair" && !(box.px >= 14)) errors.push(`${label}: ${name} is ${box.px}px`);
+  }
+  if (report.pace?.text !== "0/15 BRONZE" && report.pace?.text !== "0/12 BRONZE") {
+    errors.push(`${label}: medal-pace ${JSON.stringify(report.pace?.text ?? "")}`);
+  }
+  const paceOverlap = (a, b) =>
+    !!a &&
+    !!b &&
+    a.width > 0 &&
+    b.width > 0 &&
+    a.display !== "none" &&
+    b.display !== "none" &&
+    a.visibility !== "hidden" &&
+    b.visibility !== "hidden" &&
+    a.left < b.right - 0.5 &&
+    b.left < a.right - 0.5 &&
+    a.top < b.bottom - 0.5 &&
+    b.top < a.bottom - 0.5;
+  if (
+    paceOverlap(report.pace, report.cross) ||
+    paceOverlap(report.pace, report.banner) ||
+    paceOverlap(report.pace, report.weapons) ||
+    paceOverlap(report.pace, report.wave)
+  ) {
+    errors.push(`${label}: medal-pace overlap`);
   }
   console.log(`portal hud ${label}: mode ${report.mode} at ${report.width}x${report.height}`);
 }

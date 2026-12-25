@@ -862,6 +862,7 @@ function frame(time: number): void {
     }
   }
   hud.setWave(wisps.wave);
+  hud.setMedalPace(wisps.frags);
   if (playing && living) {
     const wave = wisps.wave;
     const frags = wisps.frags;

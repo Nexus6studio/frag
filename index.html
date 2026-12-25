@@ -356,15 +356,26 @@
       }
 
       #title-mutator-choices {
-        display: flex;
-        flex-wrap: wrap;
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
         gap: 8px;
         margin-top: 8px;
       }
 
       #title-mutator-choices button {
-        width: auto;
+        box-sizing: border-box;
+        width: 100%;
+        min-width: 0;
+        padding: 4px 6px;
         border: 1px solid #00e5ff;
+        text-align: center;
+        white-space: nowrap;
+      }
+
+      @media (max-width: 720px) {
+        #title-mutator-choices {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
       }
 
       #title-mutator-choices button[aria-pressed="true"] {
@@ -373,6 +384,15 @@
       }
 
       #title-mutator-choices[hidden] {
+        display: none;
+      }
+
+      /* Level plus the mutator grid is taller than the closed card. Tuck the
+         daily line, credits, and controls while it is open so 1280x720 and
+         960x600 keep every chip above the fold without scrolling the card. */
+      .title-card:has(#title-level-panel:not([hidden])) #daily-line,
+      .title-card:has(#title-level-panel:not([hidden])) .title-credits,
+      .title-card:has(#title-level-panel:not([hidden])) #title-controls {
         display: none;
       }
 

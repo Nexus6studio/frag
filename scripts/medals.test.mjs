@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { shareText } from "../src/challenge.ts";
 import { DAILY_KEY, dailySession, utcDateKey } from "../src/daily.ts";
-import { MEDAL_COLOR, MEDAL_TABLE, medalFor, medalGapLine, medalStamp } from "../src/medals.ts";
+import { MEDAL_COLOR, MEDAL_TABLE, medalFor, medalGapLine, medalPaceLine, medalPaceRank, medalStamp } from "../src/medals.ts";
 import { RECORD_KEY, awardMedal, createRecordBook, parseRecord, serviceLines } from "../src/record.ts";
 import { CONSENT_KEY } from "../src/consent.ts";
 import { SCORES_KEY, scoreLine } from "../src/scores.ts";
@@ -86,6 +86,41 @@ test("the recap names the next medal gap on Atrium and Coolant Yard", () => {
   assert.equal(medalGapLine("yard", 49), "1 frag to Gold");
   assert.equal(medalGapLine("yard", 50), "Gold earned");
   assert.equal(medalGapLine("yard", 80), "Gold earned");
+});
+
+test("the live HUD medal-pace line follows the same table on Atrium and Coolant Yard", () => {
+  const atrium = [
+    [0, "0/15 BRONZE", "bronze"],
+    [14, "14/15 BRONZE", "bronze"],
+    [15, "15/35 SILVER", "silver"],
+    [34, "34/35 SILVER", "silver"],
+    [35, "35/60 GOLD", "gold"],
+    [59, "59/60 GOLD", "gold"],
+    [60, "GOLD", "gold"],
+    [61, "GOLD", "gold"],
+  ];
+  const yard = [
+    [0, "0/12 BRONZE", "bronze"],
+    [11, "11/12 BRONZE", "bronze"],
+    [12, "12/30 SILVER", "silver"],
+    [29, "29/30 SILVER", "silver"],
+    [30, "30/50 GOLD", "gold"],
+    [49, "49/50 GOLD", "gold"],
+    [50, "GOLD", "gold"],
+    [51, "GOLD", "gold"],
+  ];
+  for (const [frags, line, rank] of atrium) {
+    assert.equal(medalPaceLine("atrium", frags), line);
+    assert.equal(medalPaceRank("atrium", frags), rank);
+  }
+  for (const [frags, line, rank] of yard) {
+    assert.equal(medalPaceLine("yard", frags), line);
+    assert.equal(medalPaceRank("yard", frags), rank);
+  }
+  assert.equal(medalPaceLine("atrium", Number.NaN), "0/15 BRONZE");
+  assert.equal(medalPaceLine("yard", -3), "0/12 BRONZE");
+  assert.equal(MEDAL_TABLE.atrium.bronze, 15);
+  assert.equal(MEDAL_TABLE.yard.bronze, 12);
 });
 
 test("medal thresholds are one table and ignore mutators", () => {

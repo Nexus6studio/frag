@@ -50,6 +50,29 @@ function gapLine(remaining: number, rank: "Bronze" | "Silver" | "Gold"): string 
   return remaining === 1 ? `1 frag to ${rank}` : `${remaining} frags to ${rank}`;
 }
 
+/** Rank whose color the live HUD pace line uses. Gold stays gold after it is earned. */
+export function medalPaceRank(level: LevelId, frags: number): MedalRank {
+  const row = MEDAL_TABLE[level];
+  const n = fragCount(frags);
+  if (n >= row.silver) return "gold";
+  if (n >= row.bronze) return "silver";
+  return "bronze";
+}
+
+/**
+ * Live HUD pace toward the next medal on this level.
+ * Below bronze: `0/15 BRONZE`. After bronze: silver target. After silver: gold target.
+ * Gold earned stays `GOLD`.
+ */
+export function medalPaceLine(level: LevelId, frags: number): string {
+  const row = MEDAL_TABLE[level];
+  const n = fragCount(frags);
+  if (n >= row.gold) return "GOLD";
+  if (n >= row.silver) return `${n}/${row.gold} GOLD`;
+  if (n >= row.bronze) return `${n}/${row.silver} SILVER`;
+  return `${n}/${row.bronze} BRONZE`;
+}
+
 /** Recap line for the next medal on this level. Gold already earned stays quiet of a gap. */
 export function medalGapLine(level: LevelId, frags: number): string {
   const row = MEDAL_TABLE[level];

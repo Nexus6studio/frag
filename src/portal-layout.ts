@@ -15,6 +15,10 @@ html[data-frag-portal] .setting-check[hidden] {
   display: none;
 }
 
+html[data-frag-portal] #title-mutator-choices {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
 /* Settings makes the card taller than a 960x600 or 640x360 iframe. Cap the
    card and scroll it. The closed title does not match this, so that screen
    stays put. The wordmark stays at the top of the scrollport instead of
