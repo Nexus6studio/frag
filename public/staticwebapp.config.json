@@ -1,4 +1,5 @@
 {
+  "trailingSlash": "auto",
   "mimeTypes": {
     ".xml": "application/xml",
     ".txt": "text/plain",
