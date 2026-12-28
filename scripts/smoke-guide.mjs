@@ -101,7 +101,9 @@ async function assertGuidePage(browser, origin, errors, viewport) {
     if (layout.canonical !== guideUrl) errors.push(`${label}: canonical ${layout.canonical}`);
     if (layout.ogUrl !== guideUrl) errors.push(`${label}: og:url ${layout.ogUrl}`);
     if (layout.ogImage !== `${PROD_ORIGIN}/og/atrium.png`) errors.push(`${label}: og:image ${layout.ogImage}`);
-    if (layout.title !== "FRAG — guide") errors.push(`${label}: title ${layout.title}`);
+    if (layout.title !== "FRAG — free cyberpunk browser FPS guide, controls, and weapons") {
+      errors.push(`${label}: title ${layout.title}`);
+    }
   } catch (error) {
     const message = error instanceof Error ? error.message.split("\n")[0] : String(error);
     errors.push(`${label}: ${message}`);

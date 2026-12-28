@@ -93,7 +93,21 @@ test("crawl files name the guide and the footer link is in the title", () => {
   assert.match(llmsTxt(), new RegExp(`Guide: ${GUIDE_URL.replace(/[.]/g, "\\.")}`));
   assert.match(pressPage(), new RegExp(`href="${GUIDE_URL.replace(/[.]/g, "\\.")}">Guide</a>`));
   const index = fs.readFileSync(path.join(root, "index.html"), "utf8");
-  assert.match(index, /id="title-guide" href="\/guide\/">Guide<\/a>\s*<a href="\/press\/">Press<\/a>/);
+  const footer = index.split('id="title-footer"')[1]?.split("</p>")[0] ?? "";
+  const footerLinks = [...footer.matchAll(/<a\b([^>]*)>([^<]*)<\/a>/g)].map((match) => ({
+    attrs: match[1],
+    text: match[2],
+  }));
+  assert.deepEqual(
+    footerLinks.map((link) => link.text),
+    ["Guide", "Arenas", "Daily", "Changelog", "Press"],
+  );
+  assert.match(footerLinks[0].attrs, /id="title-guide"/);
+  assert.match(footerLinks[0].attrs, /href="\/guide\/"/);
+  assert.match(footerLinks[1].attrs, /href="\/arenas\/"/);
+  assert.match(footerLinks[2].attrs, /href="\/daily\/"/);
+  assert.match(footerLinks[3].attrs, /href="\/changelog\/"/);
+  assert.match(footerLinks[4].attrs, /href="\/press\/"/);
   const portal = guidePage(true);
   assert.match(portal, /src="\.\.\/press\/atrium\.webp"/);
   assert.doesNotMatch(portal, /src="\/press\//);
@@ -109,4 +123,45 @@ test("crawl files name the guide and the footer link is in the title", () => {
   assert.match(sw, /"\/guide\/"/);
   assert.equal(sw.includes('"/guide"'), true);
   assert.doesNotMatch(sw, /PRECACHE = \["\/guide/);
+});
+
+test("the guide snippet title and description are the search copy", () => {
+  const title = "FRAG — free cyberpunk browser FPS guide, controls, and weapons";
+  const description =
+    "Play FRAG, a free cyberpunk browser FPS with two levels, two weapons, and daily mutators. Nothing to install, no account, keyboard and mouse.";
+  assert.equal(GUIDE_TITLE, title);
+  assert.equal(GUIDE_DESCRIPTION, description);
+  const html = guidePage();
+  assert.match(html, new RegExp(`<title>${title}</title>`));
+  assert.match(html, new RegExp(`name="description" content="${description.replace(/[.]/g, "\\.")}"`));
+  assert.match(html, new RegExp(`property="og:title" content="${title}"`));
+  assert.match(html, new RegExp(`property="og:description" content="${description.replace(/[.]/g, "\\.")}"`));
+  assert.match(html, new RegExp(`name="twitter:title" content="${title}"`));
+  assert.match(html, new RegExp(`name="twitter:description" content="${description.replace(/[.]/g, "\\.")}"`));
+  assert.match(html, /rel="canonical" href="https:\/\/frag\.n6s\.ai\/guide\/"/);
+  assert.match(html, /Contains blood and gibs on fictional enemies, plus flashing lights\./);
+});
+
+test("slashless page paths 301 to the trailing-slash canonical", () => {
+  const config = JSON.parse(fs.readFileSync(path.join(root, "public/staticwebapp.config.json"), "utf8"));
+  const pairs = [
+    ["/guide", "/guide/"],
+    ["/press", "/press/"],
+    ["/arenas", "/arenas/"],
+    ["/daily", "/daily/"],
+    ["/changelog", "/changelog/"],
+  ];
+  for (const [from, to] of pairs) {
+    const found = config.routes.find((entry) => entry.route === from);
+    assert.ok(found, from);
+    assert.equal(found.redirect, to);
+    assert.equal(found.statusCode, 301);
+    const canonical = config.routes.find((entry) => entry.route === to);
+    assert.equal(canonical?.redirect, undefined, to);
+  }
+  const assets = config.routes.find((entry) => entry.route === "/assets/*");
+  assert.equal(assets.headers["Cache-Control"], "public, max-age=31536000, immutable");
+  const sw = config.routes.find((entry) => entry.route === "/sw.js");
+  assert.equal(sw.headers["Cache-Control"], "no-cache");
+  assert.equal(config.navigationFallback, undefined);
 });

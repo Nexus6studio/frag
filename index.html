@@ -579,14 +579,15 @@
       #title-footer {
         position: absolute;
         right: 16px;
+        left: 16px;
         bottom: 12px;
         display: flex;
-        flex-wrap: nowrap;
+        flex-wrap: wrap;
+        justify-content: flex-end;
         gap: 8px;
         align-items: center;
         margin: 0;
         pointer-events: none;
-        white-space: nowrap;
       }
 
       #title-footer a {
@@ -791,6 +792,9 @@
         </section>
         <p id="title-footer">
           <a id="title-guide" href="/guide/">Guide</a>
+          <a href="/arenas/">Arenas</a>
+          <a href="/daily/">Daily</a>
+          <a href="/changelog/">Changelog</a>
           <a href="/press/">Press</a>
           <span id="build-hash" class="build-hash"></span>
         </p>

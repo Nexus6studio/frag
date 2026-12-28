@@ -94,7 +94,14 @@ test("the portal build uses relative assets and omits the GA4 tag", { timeout: 1
   assert.doesNotMatch(html, /gtag\s*\(/);
   assert.match(bundled, /https:\/\/frag\.n6s\.ai\//);
   assert.match(html, /id="title-guide" href="https:\/\/frag\.n6s\.ai\/guide\/" target="_blank" rel="noopener"/);
+  assert.match(html, /href="https:\/\/frag\.n6s\.ai\/arenas\/" target="_blank" rel="noopener">Arenas<\/a>/);
+  assert.match(html, /href="https:\/\/frag\.n6s\.ai\/daily\/" target="_blank" rel="noopener">Daily<\/a>/);
+  assert.match(html, /href="https:\/\/frag\.n6s\.ai\/changelog\/" target="_blank" rel="noopener">Changelog<\/a>/);
   assert.match(html, /href="https:\/\/frag\.n6s\.ai\/press\/" target="_blank" rel="noopener">Press<\/a>/);
+  assert.doesNotMatch(html, /href="\/arenas\/"/);
+  assert.doesNotMatch(html, /href="\/daily\/"/);
+  assert.doesNotMatch(html, /href="\/changelog\/"/);
+  assert.doesNotMatch(html, /href="\/press\/"/);
   assert.match(html, /href="\.\/favicon-48\.png"/);
   assert.equal(fs.existsSync(path.join(dist, "404.html")), false);
   assert.doesNotMatch(html, /href="\/guide\/"/);

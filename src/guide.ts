@@ -14,9 +14,9 @@ const DAILY_URL = `${PROD_ORIGIN}/daily/`;
 const CHANGELOG_URL = `${PROD_ORIGIN}/changelog/`;
 const KEY_ART = `${PROD_ORIGIN}/og/atrium.png`;
 
-export const GUIDE_TITLE = "FRAG — guide";
+export const GUIDE_TITLE = "FRAG — free cyberpunk browser FPS guide, controls, and weapons";
 export const GUIDE_DESCRIPTION =
-  "FRAG is a free browser FPS. Nothing to install, and no account. It needs a keyboard and mouse.";
+  "Play FRAG, a free cyberpunk browser FPS with two levels, two weapons, and daily mutators. Nothing to install, no account, keyboard and mouse.";
 
 /** Visible Q&A. The JSON-LD is built from this same list. */
 export const GUIDE_FAQ: ReadonlyArray<readonly [string, string]> = [

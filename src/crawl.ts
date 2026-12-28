@@ -32,9 +32,10 @@ export function robotsTxt(noindex: boolean): string {
   return `User-agent: *\nAllow: /\n\nSitemap: ${PROD_ORIGIN}/sitemap.xml\n`;
 }
 
-export function sitemapXml(): string {
+export function sitemapXml(lastmod = new Date().toISOString().slice(0, 10)): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(lastmod)) throw new Error(`sitemap lastmod ${lastmod}`);
   const urls = [GAME_URL, PRESS_URL, GUIDE_URL, ARENAS_URL, DAILY_PAGE_URL, CHANGELOG_URL];
-  const body = urls.map((loc) => `  <url><loc>${loc}</loc></url>`).join("\n");
+  const body = urls.map((loc) => `  <url><loc>${loc}</loc><lastmod>${lastmod}</lastmod></url>`).join("\n");
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${body}\n</urlset>\n`;
 }
 
