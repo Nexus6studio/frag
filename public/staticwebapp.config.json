@@ -55,6 +55,31 @@
       "headers": {
         "Cache-Control": "public, max-age=31536000, immutable"
       }
+    },
+    {
+      "route": "/guide",
+      "redirect": "/guide/",
+      "statusCode": 301
+    },
+    {
+      "route": "/press",
+      "redirect": "/press/",
+      "statusCode": 301
+    },
+    {
+      "route": "/arenas",
+      "redirect": "/arenas/",
+      "statusCode": 301
+    },
+    {
+      "route": "/daily",
+      "redirect": "/daily/",
+      "statusCode": 301
+    },
+    {
+      "route": "/changelog",
+      "redirect": "/changelog/",
+      "statusCode": 301
     }
   ],
   "responseOverrides": {

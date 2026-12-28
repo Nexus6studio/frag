@@ -70,12 +70,15 @@ function parseSitemap(xml) {
   const tagRe = /<(\/?)([A-Za-z0-9:-]+)([^>]*)>/g;
   const stack = [];
   const locs = [];
+  const lastmods = [];
   let lastIndex = 0;
   for (const match of doc.matchAll(tagRe)) {
     const text = doc.slice(lastIndex, match.index);
     if (text.trim()) {
-      if (stack.at(-1) !== "loc") throw new Error(`text outside loc: ${text.trim()}`);
-      locs.push(text.trim());
+      const open = stack.at(-1);
+      if (open === "loc") locs.push(text.trim());
+      else if (open === "lastmod") lastmods.push(text.trim());
+      else throw new Error(`text outside loc: ${text.trim()}`);
     }
     lastIndex = match.index + match[0].length;
     const name = match[2];
@@ -90,6 +93,17 @@ function parseSitemap(xml) {
   }
   if (stack.length > 0) throw new Error(`unclosed ${stack.join(",")}`);
   if (doc.slice(lastIndex).trim()) throw new Error("trailing markup");
+  return { locs, lastmods };
+}
+
+function assertSitemapLastmod(xml) {
+  const { locs, lastmods } = parseSitemap(xml);
+  assert.equal(locs.length, 6);
+  assert.equal(lastmods.length, 6);
+  for (const lastmod of lastmods) {
+    assert.match(lastmod, /^\d{4}-\d{2}-\d{2}$/);
+    assert.equal(new Date(`${lastmod}T00:00:00Z`).toISOString().slice(0, 10), lastmod);
+  }
   return locs;
 }
 
@@ -137,6 +151,22 @@ function viteBuild(outDir, noindex) {
   });
 }
 
+test("dist sitemap lists six canonical urls with a lastmod date", { timeout: 180_000 }, () => {
+  const dist = path.join(root, "dist");
+  const built = viteBuild(dist, false);
+  assert.equal(built.status, 0, `${built.stdout}\n${built.stderr}`);
+  const xml = fs.readFileSync(path.join(dist, "sitemap.xml"), "utf8");
+  const locs = assertSitemapLastmod(xml);
+  assert.deepEqual(locs, [
+    `${PROD_ORIGIN}/`,
+    `${PROD_ORIGIN}/press/`,
+    `${PROD_ORIGIN}/guide/`,
+    `${PROD_ORIGIN}/arenas/`,
+    `${PROD_ORIGIN}/daily/`,
+    `${PROD_ORIGIN}/changelog/`,
+  ]);
+});
+
 test("the built site serves crawl files, a press page, and a guide", { timeout: 180_000 }, async () => {
   const prodDir = fs.mkdtempSync(path.join(os.tmpdir(), "frag-crawl-prod-"));
   const stageDir = fs.mkdtempSync(path.join(os.tmpdir(), "frag-crawl-stage-"));
@@ -147,7 +177,7 @@ test("the built site serves crawl files, a press page, and a guide", { timeout: 
 
   const xml = fs.readFileSync(path.join(prodDir, "sitemap.xml"), "utf8");
   assert.equal(xml, sitemapXml());
-  const locs = parseSitemap(xml);
+  const locs = assertSitemapLastmod(xml);
   assert.deepEqual(locs, [
     `${PROD_ORIGIN}/`,
     `${PROD_ORIGIN}/press/`,

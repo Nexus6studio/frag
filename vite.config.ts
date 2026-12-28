@@ -69,6 +69,11 @@ function portalDocument(html: string): string {
   const pressAttr = `href="${PROD_ORIGIN}/press/" target="_blank" rel="noopener"`;
   if (linked.includes('href="/press/"')) linked = linked.replace('href="/press/"', pressAttr);
   else if (!linked.includes(pressAttr)) throw new Error("portal press link missing");
+  for (const path of ["/arenas/", "/daily/", "/changelog/"]) {
+    const attr = `href="${PROD_ORIGIN}${path}" target="_blank" rel="noopener"`;
+    if (linked.includes(`href="${path}"`)) linked = linked.replace(`href="${path}"`, attr);
+    else if (!linked.includes(attr)) throw new Error(`portal ${path} link missing`);
+  }
   if (!linked.includes('href="/favicon-48.png"') && !linked.includes('href="./favicon-48.png"')) {
     throw new Error("portal favicon missing");
   }
