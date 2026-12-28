@@ -144,6 +144,7 @@ test("the guide snippet title and description are the search copy", () => {
 
 test("slashless page paths 301 to the trailing-slash canonical", () => {
   const config = JSON.parse(fs.readFileSync(path.join(root, "public/staticwebapp.config.json"), "utf8"));
+  assert.equal(config.trailingSlash, "auto");
   const pairs = [
     ["/guide", "/guide/"],
     ["/press", "/press/"],
