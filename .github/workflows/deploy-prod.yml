@@ -66,3 +66,14 @@ jobs:
         run: echo "static_web_app_url=${STATIC_WEB_APP_URL}"
         env:
           STATIC_WEB_APP_URL: ${{ steps.deploy.outputs.static_web_app_url }}
+
+      - name: Verify production build
+        if: inputs.target == 'game'
+        run: node scripts/verify-prod.mjs
+        env:
+          GITHUB_SHA: ${{ github.sha }}
+
+      - name: IndexNow ping
+        if: inputs.target == 'game'
+        continue-on-error: true
+        run: node scripts/indexnow.mjs
