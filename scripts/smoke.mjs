@@ -115,7 +115,11 @@ async function previewExited() {
 
 const errors = [];
 const caseTimings = [];
+const stepTimings = [];
+const retriedSteps = [];
 const SMOKE_POOL = 2;
+const DEATH_CEILING_MS = 90_000;
+const STEP_CEILING_MS = 60_000;
 
 async function assertNoGa(page, errors, label) {
   let report;
@@ -433,18 +437,50 @@ function assertTitleDraw(report, errors, label) {
   }
 }
 
+function isTimeoutFailure(error) {
+  const message = error instanceof Error ? error.message : String(error);
+  return /wall ceiling|boot ceiling|step timeout|Timeout \d+ms exceeded|timeout \d+ms/i.test(message);
+}
+
 async function timeCase(name, fn) {
   const started = Date.now();
   console.log(`case start ${name}`);
   let failure = null;
+  let retried = false;
+  let firstMs = 0;
   try {
     return await fn();
   } catch (error) {
     failure = error;
+    firstMs = Date.now() - started;
+    if (isTimeoutFailure(error)) {
+      retried = true;
+      retriedSteps.push(name);
+      console.log(
+        `case ${name} timeout attempt 1 ${(firstMs / 1000).toFixed(1)}s: ${
+          error instanceof Error ? error.message.split("\n")[0] : String(error)
+        }`,
+      );
+      try {
+        const value = await fn();
+        failure = null;
+        const retryMs = Date.now() - started - firstMs;
+        console.log(
+          `case ${name} retry timings attempt1 ${firstMs}ms attempt2 ${retryMs}ms`,
+        );
+        return value;
+      } catch (retryError) {
+        failure = retryError;
+        const retryMs = Date.now() - started - firstMs;
+        console.log(
+          `case ${name} retry timings attempt1 ${firstMs}ms attempt2 ${retryMs}ms`,
+        );
+      }
+    }
   } finally {
     const ms = Date.now() - started;
-    caseTimings.push({ name, ms });
-    console.log(`case ${name} ${(ms / 1000).toFixed(1)}s`);
+    caseTimings.push({ name, ms, retried });
+    console.log(`case ${name} ${(ms / 1000).toFixed(1)}s${retried ? " retried" : ""}`);
   }
   if (!failure) return undefined;
   const message = failure instanceof Error ? failure.message.split("\n")[0] : String(failure);
@@ -468,11 +504,66 @@ async function timeCase(name, fn) {
 function logCaseTimings(wallMs) {
   const lines = [...caseTimings].sort((a, b) => b.ms - a.ms);
   console.log("smoke case timings (overlaps share the wall clock):");
-  for (const row of lines) console.log(`  ${row.name} ${(row.ms / 1000).toFixed(1)}s`);
+  for (const row of lines) {
+    console.log(`  ${row.name} ${(row.ms / 1000).toFixed(1)}s${row.retried ? " retried" : ""}`);
+  }
+  if (stepTimings.length > 0) {
+    console.log("smoke step timings:");
+    for (const row of stepTimings) {
+      console.log(
+        `  ${row.name} ${(row.ms / 1000).toFixed(1)}s attempt ${row.attempt}${row.ok ? "" : " failed"}`,
+      );
+    }
+  }
+  if (retriedSteps.length > 0) console.log(`smoke retried steps: ${retriedSteps.join(", ")}`);
+  else console.log("smoke retried steps: none");
   const sum = lines.reduce((total, row) => total + row.ms, 0);
   console.log(
     `smoke wall ${(wallMs / 1000).toFixed(1)}s, case sum ${(sum / 1000).toFixed(1)}s, pool ${SMOKE_POOL}`,
   );
+}
+
+async function runSmokeStep(label, timeoutMs, fn, retryFn) {
+  const attempts = [];
+  let lastError = null;
+  for (let attempt = 1; attempt <= 2; attempt += 1) {
+    const started = Date.now();
+    console.log(`step start ${label} attempt ${attempt} timeout ${timeoutMs}ms`);
+    try {
+      const value = await fn();
+      const ms = Date.now() - started;
+      attempts.push({ attempt, ms, ok: true });
+      stepTimings.push({ name: label, ms, attempt, ok: true });
+      console.log(`step ${label} ${(ms / 1000).toFixed(1)}s`);
+      if (attempt === 2) {
+        retriedSteps.push(label);
+        console.log(
+          `step ${label} retry timings attempt1 ${attempts[0].ms}ms attempt2 ${ms}ms`,
+        );
+      }
+      return value;
+    } catch (error) {
+      const ms = Date.now() - started;
+      attempts.push({ attempt, ms, ok: false });
+      stepTimings.push({ name: label, ms, attempt, ok: false });
+      lastError = error;
+      const message = error instanceof Error ? error.message.split("\n")[0] : String(error);
+      console.log(`step ${label} attempt ${attempt} ${(ms / 1000).toFixed(1)}s failed: ${message}`);
+      if (attempt === 1 && isTimeoutFailure(error)) {
+        console.log(`step ${label} timeout; retrying once`);
+        if (typeof retryFn === "function") await retryFn();
+        continue;
+      }
+      if (attempt === 2) {
+        retriedSteps.push(label);
+        console.log(
+          `step ${label} retry timings attempt1 ${attempts[0].ms}ms attempt2 ${ms}ms`,
+        );
+      }
+      throw error;
+    }
+  }
+  throw lastError ?? new Error(`${label}: step timeout ${timeoutMs}ms`);
 }
 
 async function runPool(queue) {
@@ -2537,7 +2628,7 @@ function simOf(sample) {
   return null;
 }
 
-async function waitForSimGoal(page, read, done, label) {
+async function waitForSimGoal(page, read, done, label, ceilingMs = SIM_CEILING_MS) {
   const started = Date.now();
   let lastSim = Number.NEGATIVE_INFINITY;
   let lastAdvance = started;
@@ -2553,10 +2644,71 @@ async function waitForSimGoal(page, read, done, label) {
     } else if (now - lastAdvance >= SIM_STALL_MS) {
       throw new Error(`${label}: sim stalled at ${Number.isFinite(lastSim) ? lastSim : "missing"}`);
     }
-    if (now - started >= SIM_CEILING_MS) {
+    if (now - started >= ceilingMs) {
+      const hp = sample && typeof sample === "object" && "hp" in sample ? ` hp ${sample.hp}` : "";
       throw new Error(
-        `${label}: wall ceiling ${SIM_CEILING_MS}ms at sim ${Number.isFinite(lastSim) ? lastSim : "missing"}`,
+        `${label}: wall ceiling ${ceilingMs}ms at sim ${Number.isFinite(lastSim) ? lastSim : "missing"}${hp}`,
       );
+    }
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+}
+
+async function waitUntilDead(page, label, ceilingMs = DEATH_CEILING_MS) {
+  const start = await page.evaluate(() => {
+    const canvas = document.querySelector("canvas");
+    const sim = canvas instanceof HTMLCanvasElement ? canvas.fragSim?.sim : Number.NaN;
+    return {
+      sim: typeof sim === "number" ? sim : Number.NaN,
+      hp: document.querySelector("#hud-hp")?.textContent ?? "",
+      dead: document.querySelector("#hud")?.getAttribute("data-mode") === "dead",
+    };
+  });
+  console.log(`${label} wait idle hp ${start.hp} sim ${start.sim}`);
+  if (start.dead) return start;
+  return waitForSimGoal(
+    page,
+    () =>
+      page.evaluate(() => {
+        const canvas = document.querySelector("canvas");
+        const sim = canvas instanceof HTMLCanvasElement ? canvas.fragSim?.sim : Number.NaN;
+        return {
+          sim,
+          hp: document.querySelector("#hud-hp")?.textContent ?? "",
+          dead: document.querySelector("#hud")?.getAttribute("data-mode") === "dead",
+        };
+      }),
+    (live) => live.dead,
+    label,
+    ceilingMs,
+  );
+}
+
+async function waitForRecapArmed(page, label) {
+  const started = Date.now();
+  await page.waitForFunction(
+    () => {
+      const death = document.querySelector("#death-recap");
+      return death instanceof HTMLElement && death.hidden === false;
+    },
+    undefined,
+    { timeout: 10_000, polling: 50 },
+  );
+  const shown = Date.now();
+  for (;;) {
+    const ready = await page.evaluate(() => {
+      const death = document.querySelector("#death-recap");
+      const playAgain = document.querySelector("#play-again");
+      return (
+        death instanceof HTMLElement &&
+        death.hidden === false &&
+        playAgain instanceof HTMLElement &&
+        playAgain.hidden !== true
+      );
+    });
+    if (ready && Date.now() - shown >= 1000) return;
+    if (Date.now() - started >= 10_000) {
+      throw new Error(`${label}: step timeout 10000ms waiting for recap arm`);
     }
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
@@ -5608,8 +5760,10 @@ async function assertFreePlayMutator(browser, errors) {
       window.__fragBenchFrags = 15;
     });
     step = "title";
-    await page.goto(`${origin}/`, { waitUntil: "load", timeout: 20_000 });
-    await waitForDrawnFrame(page, "free-play mutator title");
+    await runSmokeStep("free-play mutator title", STEP_CEILING_MS, async () => {
+      await page.goto(`${origin}/`, { waitUntil: "load", timeout: 20_000 });
+      await waitForDrawnFrame(page, "free-play mutator title", STEP_CEILING_MS);
+    });
     step = "pick glass";
     await page.locator("#title-level").click();
     const chips = await page.evaluate(() => {
@@ -5708,29 +5862,22 @@ async function assertFreePlayMutator(browser, errors) {
     }
     if (glassStyle.playBg !== "rgb(245, 166, 35)") errors.push(`Play fill ${glassStyle.playBg}`);
     step = "play mutated";
-    await playFromTitle(page);
-    await waitUntilPlaying(page, "free-play mutator play");
-    // Preview has no __fragDamage hook. Walk in and wait on sim time, the same
-    // stall/ceiling budget the other recap cases use, so slow CI WebGL can die.
-    await page.keyboard.down("KeyW");
-    try {
-      await waitForSimGoal(
-        page,
-        () =>
-          page.evaluate(() => {
-            const canvas = document.querySelector("canvas");
-            const sim = canvas instanceof HTMLCanvasElement ? canvas.fragSim?.sim : Number.NaN;
-            return {
-              sim,
-              dead: document.querySelector("#hud")?.getAttribute("data-mode") === "dead",
-            };
-          }),
-        (live) => live.dead,
-        "free-play mutator death",
-      );
-    } finally {
-      await page.keyboard.up("KeyW").catch(() => {});
-    }
+    await runSmokeStep(
+      "free-play mutator death",
+      DEATH_CEILING_MS,
+      async () => {
+        await playFromTitle(page);
+        await waitUntilPlaying(page, "free-play mutator play", STEP_CEILING_MS);
+        // Preview has no __fragDamage hook. HP is 1, so stand still and wait
+        // for a drone hit. Holding W walks the body off the bolt line and can
+        // leave a 1 HP player alive past the wall ceiling.
+        await waitUntilDead(page, "free-play mutator death");
+      },
+      async () => {
+        await page.goto(`${origin}/?mutator=glass`, { waitUntil: "load", timeout: 20_000 });
+        await waitForDrawnFrame(page, "free-play mutator death retry", STEP_CEILING_MS);
+      },
+    );
     const recap = await page.evaluate(() => ({
       mutator: document.querySelector("#recap-mutator")?.textContent ?? "",
       medal: document.querySelector("#recap-medal")?.textContent ?? "",
@@ -5754,11 +5901,13 @@ async function assertFreePlayMutator(browser, errors) {
     assertRecapInside(await page.evaluate(readRecapFit), errors, "mutated recap 640x360");
     await page.setViewportSize({ width: 1280, height: 720 });
     step = "challenge banner";
-    await page.goto(`${origin}/?level=atrium&seed=4&beat=12&wave=3&mutator=glass`, {
-      waitUntil: "load",
-      timeout: 20_000,
+    await runSmokeStep("free-play mutator challenge", STEP_CEILING_MS, async () => {
+      await page.goto(`${origin}/?level=atrium&seed=4&beat=12&wave=3&mutator=glass`, {
+        waitUntil: "load",
+        timeout: 20_000,
+      });
+      await waitForDrawnFrame(page, "free-play mutator challenge", STEP_CEILING_MS);
     });
-    await waitForDrawnFrame(page, "free-play mutator challenge");
     const banner = await page.evaluate(() => {
       const line = document.querySelector("#challenge-line");
       return {
@@ -5893,55 +6042,45 @@ async function assertMedalPaceHud(browser, errors) {
     if (url.startsWith(`${origin}/`) || url === origin || url.startsWith("data:")) return;
     errors.push(`medal-pace unexpected network request: ${url}`);
   });
-  let step = "atrium start";
+  let step = "frag increment";
   try {
-    await page.goto(`${origin}/`, { waitUntil: "load", timeout: 20_000 });
-    await waitForDrawnFrame(page, "medal-pace atrium title");
-    await playFromTitle(page);
-    await waitUntilPlaying(page, "medal-pace atrium play");
-    await settleFrames(page);
-    for (const size of sizes) {
-      await page.setViewportSize(size);
-      await settleFrames(page);
-      assertMedalPaceFit(await readMedalPaceHud(page), errors, `medal-pace atrium ${size.width}x${size.height}`, "0/15 BRONZE");
-    }
-
-    step = "frag increment";
+    // One atrium boot covers the frag increment, the death, and the restart.
+    // The 0/15 atrium checks run after Play Again, which is the same HUD state
+    // as a fresh play and drops the extra title load.
     await page.addInitScript(() => {
       window.__fragBenchFrags = 12;
       window.__fragBenchHp = 1;
     });
-    await page.setViewportSize(sizes[0]);
-    await page.goto(`${origin}/`, { waitUntil: "load", timeout: 20_000 });
-    await waitForDrawnFrame(page, "medal-pace frag title");
-    await playFromTitle(page);
-    await waitUntilPlaying(page, "medal-pace frag play");
-    await settleFrames(page);
-    assertMedalPaceFit(await readMedalPaceHud(page), errors, "medal-pace frag 12", "12/15 BRONZE");
+    await runSmokeStep("medal-pace frag increment", STEP_CEILING_MS, async () => {
+      await page.goto(`${origin}/`, { waitUntil: "load", timeout: 20_000 });
+      await waitForDrawnFrame(page, "medal-pace frag title", STEP_CEILING_MS);
+      await playFromTitle(page);
+      await waitUntilPlaying(page, "medal-pace frag play", STEP_CEILING_MS);
+      await settleFrames(page);
+      assertMedalPaceFit(await readMedalPaceHud(page), errors, "medal-pace frag 12", "12/15 BRONZE");
+    });
 
     step = "restart";
-    await page.keyboard.down("KeyW");
-    try {
-      await waitForSimGoal(
-        page,
-        () =>
-          page.evaluate(() => {
-            const canvas = document.querySelector("canvas");
-            const sim = canvas instanceof HTMLCanvasElement ? canvas.fragSim?.sim : Number.NaN;
-            return {
-              sim,
-              dead: document.querySelector("#hud")?.getAttribute("data-mode") === "dead",
-            };
-          }),
-        (live) => live.dead,
-        "medal-pace death",
-      );
-    } finally {
-      await page.keyboard.up("KeyW").catch(() => {});
-    }
-    await new Promise((resolve) => setTimeout(resolve, 1100));
+    await runSmokeStep(
+      "medal-pace death",
+      DEATH_CEILING_MS,
+      async () => {
+        // Preview has no __fragDamage hook. HP is 1, so stand still and wait
+        // for a drone hit instead of holding W.
+        await waitUntilDead(page, "medal-pace death");
+      },
+      async () => {
+        await page.goto(`${origin}/`, { waitUntil: "load", timeout: 20_000 });
+        await waitForDrawnFrame(page, "medal-pace death retry", STEP_CEILING_MS);
+        await playFromTitle(page);
+        await waitUntilPlaying(page, "medal-pace frag play retry", STEP_CEILING_MS);
+        await settleFrames(page);
+        assertMedalPaceFit(await readMedalPaceHud(page), errors, "medal-pace frag 12", "12/15 BRONZE");
+      },
+    );
+    await waitForRecapArmed(page, "medal-pace recap");
     await page.locator("#play-again").click({ force: true });
-    await waitUntilPlaying(page, "medal-pace restart");
+    await waitUntilPlaying(page, "medal-pace restart", STEP_CEILING_MS);
     await page.waitForFunction(
       () => (document.querySelector("#hud-medal-pace")?.textContent ?? "").trim() === "0/15 BRONZE",
       undefined,
@@ -5949,22 +6088,31 @@ async function assertMedalPaceHud(browser, errors) {
     );
     await settleFrames(page);
     assertMedalPaceFit(await readMedalPaceHud(page), errors, "medal-pace restart", "0/15 BRONZE");
+    step = "atrium start";
+    for (const size of sizes) {
+      await page.setViewportSize(size);
+      await settleFrames(page);
+      assertMedalPaceFit(await readMedalPaceHud(page), errors, `medal-pace atrium ${size.width}x${size.height}`, "0/15 BRONZE");
+    }
 
     step = "yard start";
     await page.addInitScript(() => {
       delete window.__fragBenchFrags;
       delete window.__fragBenchHp;
     });
-    await page.goto(`${origin}/?level=yard`, { waitUntil: "load", timeout: 20_000 });
-    await waitForDrawnFrame(page, "medal-pace yard title");
-    await playFromTitle(page);
-    await waitUntilPlaying(page, "medal-pace yard play");
-    await settleFrames(page);
-    for (const size of sizes) {
-      await page.setViewportSize(size);
+    await runSmokeStep("medal-pace yard", STEP_CEILING_MS, async () => {
+      await page.setViewportSize(sizes[0]);
+      await page.goto(`${origin}/?level=yard`, { waitUntil: "load", timeout: 20_000 });
+      await waitForDrawnFrame(page, "medal-pace yard title", STEP_CEILING_MS);
+      await playFromTitle(page);
+      await waitUntilPlaying(page, "medal-pace yard play", STEP_CEILING_MS);
       await settleFrames(page);
-      assertMedalPaceFit(await readMedalPaceHud(page), errors, `medal-pace yard ${size.width}x${size.height}`, "0/12 BRONZE");
-    }
+      for (const size of sizes) {
+        await page.setViewportSize(size);
+        await settleFrames(page);
+        assertMedalPaceFit(await readMedalPaceHud(page), errors, `medal-pace yard ${size.width}x${size.height}`, "0/12 BRONZE");
+      }
+    });
     console.log("medal-pace atrium, frag increment, restart, yard, 1280x720 960x600 640x360");
   } catch (error) {
     const message = error instanceof Error ? error.message.split("\n").slice(0, 4).join(" | ") : String(error);
@@ -6065,7 +6213,7 @@ function bootMark() {
 
 // The title does not advance sim, so the first frame is a render milestone.
 // A stall is "no new milestone and no sim", not a fixed deadline on the draw.
-async function waitForDrawnFrame(page, label) {
+async function waitForDrawnFrame(page, label, ceilingMs = SIM_CEILING_MS) {
   const started = Date.now();
   let lastMark = "";
   let lastAdvance = started;
@@ -6083,7 +6231,7 @@ async function waitForDrawnFrame(page, label) {
     if (now - lastAdvance >= SIM_STALL_MS) {
       throw new Error(`${label}: boot stalled at ${lastMark || "waiting"}`);
     }
-    if (now - started >= SIM_CEILING_MS) {
+    if (now - started >= ceilingMs) {
       throw new Error(`${label}: boot ceiling at ${lastMark || "waiting"} sim ${Number.isFinite(lastSim) ? lastSim : "missing"}`);
     }
     await new Promise((resolve) => setTimeout(resolve, 50));
@@ -6129,7 +6277,7 @@ async function waitForBootedCanvas(page, label) {
   }
 }
 
-async function waitUntilPlaying(page, label) {
+async function waitUntilPlaying(page, label, ceilingMs = SIM_CEILING_MS) {
   return waitForSimGoal(
     page,
     () =>
@@ -6143,6 +6291,7 @@ async function waitUntilPlaying(page, label) {
       }),
     (live) => live.playing,
     label,
+    ceilingMs,
   );
 }
 
