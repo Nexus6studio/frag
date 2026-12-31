@@ -384,6 +384,116 @@ async function composeArenas(page, atrium, yard) {
   return Uint8Array.from(bytes);
 }
 
+async function composeMutatorsIndex(page, scene) {
+  const bytes = await page.evaluate((rgba) => {
+    const out = document.createElement("canvas");
+    out.width = 1200;
+    out.height = 630;
+    const ctx = out.getContext("2d", { willReadFrequently: true });
+    const image = ctx.createImageData(1200, 630);
+    image.data.set(rgba);
+    ctx.putImageData(image, 0, 0);
+    ctx.fillStyle = "rgba(10, 11, 16, 0.55)";
+    ctx.fillRect(0, 0, 1200, 630);
+    ctx.fillStyle = "#14151c";
+    ctx.fillRect(48, 48, 640, 534);
+    ctx.strokeStyle = "#00e5ff";
+    ctx.lineWidth = 1;
+    ctx.strokeRect(48.5, 48.5, 639, 533);
+    ctx.fillStyle = "#f4f6fb";
+    ctx.font = "800 72px ui-sans-serif, system-ui, sans-serif";
+    if ("letterSpacing" in ctx) ctx.letterSpacing = "0.12em";
+    ctx.fillText("FRAG", 80, 148);
+    const width = Math.max(168, ctx.measureText("FRAG").width);
+    const split = 80 + width * 0.68;
+    ctx.fillStyle = "#00e5ff";
+    ctx.fillRect(80, 164, split - 80, 3);
+    ctx.fillStyle = "#ff2e9f";
+    ctx.fillRect(split, 164, 80 + width - split, 3);
+    if ("letterSpacing" in ctx) ctx.letterSpacing = "0.08em";
+    ctx.fillStyle = "#f5a623";
+    ctx.font = "700 22px ui-sans-serif, system-ui, sans-serif";
+    ctx.fillText("MUTATORS", 80, 214);
+    if ("letterSpacing" in ctx) ctx.letterSpacing = "0";
+    ctx.fillStyle = "#f4f6fb";
+    ctx.font = "700 36px ui-sans-serif, system-ui, sans-serif";
+    ctx.fillText("FRAG mutators", 80, 268);
+    ctx.font = "400 24px ui-sans-serif, system-ui, sans-serif";
+    const names = ["Low Grav", "Glass Cannon", "Rusher Rush", "Overcharge", "Blackout"];
+    for (let i = 0; i < names.length; i += 1) {
+      ctx.fillStyle = i % 2 === 0 ? "#00e5ff" : "#ff2e9f";
+      ctx.fillRect(80, 292 + i * 40, 10, 10);
+      ctx.fillStyle = "#f4f6fb";
+      ctx.fillText(names[i], 104, 304 + i * 40);
+    }
+    ctx.fillStyle = "#f4f6fb";
+    ctx.font = "700 20px ui-sans-serif, system-ui, sans-serif";
+    ctx.fillText("frag.n6s.ai/mutators/", 80, 548);
+    return Array.from(ctx.getImageData(0, 0, 1200, 630).data);
+  }, Array.from(scene));
+  return Uint8Array.from(bytes);
+}
+
+async function composeMutator(page, scene, name, effect, pathLabel) {
+  const bytes = await page.evaluate(
+    ({ rgba, name, effect, pathLabel }) => {
+      const out = document.createElement("canvas");
+      out.width = 1200;
+      out.height = 630;
+      const ctx = out.getContext("2d", { willReadFrequently: true });
+      const image = ctx.createImageData(1200, 630);
+      image.data.set(rgba);
+      ctx.putImageData(image, 0, 0);
+      ctx.fillStyle = "rgba(10, 11, 16, 0.55)";
+      ctx.fillRect(0, 0, 1200, 630);
+      ctx.fillStyle = "#14151c";
+      ctx.fillRect(48, 48, 720, 534);
+      ctx.strokeStyle = "#00e5ff";
+      ctx.lineWidth = 1;
+      ctx.strokeRect(48.5, 48.5, 719, 533);
+      ctx.fillStyle = "#f4f6fb";
+      ctx.font = "800 72px ui-sans-serif, system-ui, sans-serif";
+      if ("letterSpacing" in ctx) ctx.letterSpacing = "0.12em";
+      ctx.fillText("FRAG", 80, 148);
+      const width = Math.max(168, ctx.measureText("FRAG").width);
+      const split = 80 + width * 0.68;
+      ctx.fillStyle = "#00e5ff";
+      ctx.fillRect(80, 164, split - 80, 3);
+      ctx.fillStyle = "#ff2e9f";
+      ctx.fillRect(split, 164, 80 + width - split, 3);
+      if ("letterSpacing" in ctx) ctx.letterSpacing = "0.08em";
+      ctx.fillStyle = "#f5a623";
+      ctx.font = "700 22px ui-sans-serif, system-ui, sans-serif";
+      ctx.fillText("MUTATOR", 80, 214);
+      if ("letterSpacing" in ctx) ctx.letterSpacing = "0";
+      ctx.fillStyle = "#f4f6fb";
+      ctx.font = "700 40px ui-sans-serif, system-ui, sans-serif";
+      ctx.fillText(name, 80, 280);
+      ctx.font = "400 24px ui-sans-serif, system-ui, sans-serif";
+      const words = effect.split(" ");
+      let line = "";
+      let y = 340;
+      for (const word of words) {
+        const next = line ? `${line} ${word}` : word;
+        if (ctx.measureText(next).width > 640) {
+          ctx.fillText(line, 80, y);
+          line = word;
+          y += 34;
+        } else {
+          line = next;
+        }
+      }
+      if (line) ctx.fillText(line, 80, y);
+      ctx.fillStyle = "#f4f6fb";
+      ctx.font = "700 20px ui-sans-serif, system-ui, sans-serif";
+      ctx.fillText(pathLabel, 80, 548);
+      return Array.from(ctx.getImageData(0, 0, 1200, 630).data);
+    },
+    { rgba: Array.from(scene), name, effect, pathLabel },
+  );
+  return Uint8Array.from(bytes);
+}
+
 const dev = spawn(process.execPath, [path.join(root, "node_modules/vite/bin/vite.js"), "--host", host, "--port", String(port), "--strictPort"], {
   cwd: root,
   stdio: ["ignore", "pipe", "pipe"],
@@ -398,7 +508,8 @@ try {
   });
   fs.mkdirSync(path.join(root, "public/og"), { recursive: true });
   const shareOnly = process.argv.includes("--share");
-  if (!shareOnly) {
+  const mutatorsOnly = process.argv.includes("--mutators");
+  if (!shareOnly && !mutatorsOnly) {
     for (const level of ["atrium", "yard"]) {
       const page = await browser.newPage({ viewport: { width: WIDTH, height: HEIGHT }, deviceScaleFactor: 1 });
       await page.addInitScript(() => {
@@ -427,10 +538,29 @@ try {
   const yardScene = await grabScene(yardPage, "yard");
   await yardPage.close();
   const composePage = await browser.newPage({ viewport: { width: WIDTH, height: HEIGHT }, deviceScaleFactor: 1 });
-  const dailyBytes = writeIndexed(await composeDaily(composePage, atriumScene), path.join(root, "public/og-daily.png"));
-  const arenasBytes = writeIndexed(await composeArenas(composePage, atriumScene, yardScene), path.join(root, "public/og-arenas.png"));
-  console.log(`og-daily ${dailyBytes} bytes`);
-  console.log(`og-arenas ${arenasBytes} bytes`);
+  if (!mutatorsOnly) {
+    const dailyBytes = writeIndexed(await composeDaily(composePage, atriumScene), path.join(root, "public/og-daily.png"));
+    const arenasBytes = writeIndexed(await composeArenas(composePage, atriumScene, yardScene), path.join(root, "public/og-arenas.png"));
+    console.log(`og-daily ${dailyBytes} bytes`);
+    console.log(`og-arenas ${arenasBytes} bytes`);
+  }
+  const indexBytes = writeIndexed(await composeMutatorsIndex(composePage, atriumScene), path.join(root, "public/og/mutators.png"));
+  console.log(`og/mutators ${indexBytes} bytes`);
+  const cards = [
+    ["low-grav", "Low Grav", "Jump is 1.5x and gravity is 0.6x.", "atrium"],
+    ["glass", "Glass Cannon", "The player takes 1.5x damage. Enemies take 2x damage.", "atrium"],
+    ["rushers", "Rusher Rush", "Wave 1 adds a Cyber-Ganger Rusher. Rushers move at 1.2x speed.", "yard"],
+    ["overcharge", "Overcharge", "The charged pierce burst takes half as long.", "yard"],
+    ["blackout", "Blackout", "Lights drop to 0.35. Outlines rise to 1.5x.", "atrium"],
+  ];
+  for (const [id, name, effect, level] of cards) {
+    const scene = level === "yard" ? yardScene : atriumScene;
+    const bytes = writeIndexed(
+      await composeMutator(composePage, scene, name, effect, `frag.n6s.ai/mutators/${id}/`),
+      path.join(root, "public/og", `mutator-${id}.png`),
+    );
+    console.log(`og/mutator-${id} ${bytes} bytes`);
+  }
   await composePage.close();
 } finally {
   await browser?.close();

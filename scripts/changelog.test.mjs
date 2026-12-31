@@ -161,12 +161,18 @@ test("changelog page, Atom feed, sitemap, and llms.txt stay in sync", () => {
   assert.doesNotMatch(feed, /!/);
 
   const locs = [...sitemapXml().matchAll(/<loc>([^<]+)<\/loc>/g)].map((match) => match[1]);
-  assert.equal(locs.length, 6);
+  assert.equal(locs.length, 12);
   assert.deepEqual(locs, [
     `${PROD_ORIGIN}/`,
     `${PROD_ORIGIN}/press/`,
     `${PROD_ORIGIN}/guide/`,
     `${PROD_ORIGIN}/arenas/`,
+    `${PROD_ORIGIN}/mutators/`,
+    `${PROD_ORIGIN}/mutators/low-grav/`,
+    `${PROD_ORIGIN}/mutators/glass/`,
+    `${PROD_ORIGIN}/mutators/rushers/`,
+    `${PROD_ORIGIN}/mutators/overcharge/`,
+    `${PROD_ORIGIN}/mutators/blackout/`,
     `${PROD_ORIGIN}/daily/`,
     CHANGELOG_URL,
   ]);

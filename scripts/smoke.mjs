@@ -33,6 +33,7 @@ import { yardWavePlan } from "../src/yard-waves.ts";
 import { GROUND_Y } from "../src/atrium.ts";
 import { challengeLine } from "../src/challenge.ts";
 import { assertArenasDaily } from "./smoke-arenas-daily.mjs";
+import { assertMutators } from "./smoke-mutators.mjs";
 import { assertChangelog } from "./smoke-changelog.mjs";
 import { assertGuide } from "./smoke-guide.mjs";
 import { assertPress } from "./smoke-press.mjs";
@@ -8119,6 +8120,7 @@ try {
     await assertPress(browser, origin, errors);
     await assertGuide(browser, origin, errors);
     await assertArenasDaily(browser, origin, errors);
+    await assertMutators(browser, origin, errors);
     await assertChangelog(browser, origin, errors);
 
     if (errors.length > 0) {

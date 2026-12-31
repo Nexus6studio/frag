@@ -12,6 +12,8 @@ import { changelogFeed, changelogPage } from "../src/changelog.ts";
 import { llmsTxt, pressPage, robotsTxt, sitemapXml } from "../src/crawl.ts";
 import { dailyPage } from "../src/daily-page.ts";
 import { guidePage } from "../src/guide.ts";
+import { MUTATORS } from "../src/mutator.ts";
+import { mutatorPage, mutatorPageJsonLd, mutatorsIndexJsonLd, mutatorsIndexPage } from "../src/mutators-page.ts";
 
 const root = path.resolve(import.meta.dirname, "..");
 const EMAIL = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i;
@@ -98,8 +100,8 @@ function parseSitemap(xml) {
 
 function assertSitemapLastmod(xml) {
   const { locs, lastmods } = parseSitemap(xml);
-  assert.equal(locs.length, 6);
-  assert.equal(lastmods.length, 6);
+  assert.equal(locs.length, 12);
+  assert.equal(lastmods.length, 12);
   for (const lastmod of lastmods) {
     assert.match(lastmod, /^\d{4}-\d{2}-\d{2}$/);
     assert.equal(new Date(`${lastmod}T00:00:00Z`).toISOString().slice(0, 10), lastmod);
@@ -151,7 +153,7 @@ function viteBuild(outDir, noindex) {
   });
 }
 
-test("dist sitemap lists six canonical urls with a lastmod date", { timeout: 180_000 }, () => {
+test("dist sitemap lists twelve canonical urls with a lastmod date", { timeout: 180_000 }, () => {
   const dist = path.join(root, "dist");
   const built = viteBuild(dist, false);
   assert.equal(built.status, 0, `${built.stdout}\n${built.stderr}`);
@@ -162,6 +164,12 @@ test("dist sitemap lists six canonical urls with a lastmod date", { timeout: 180
     `${PROD_ORIGIN}/press/`,
     `${PROD_ORIGIN}/guide/`,
     `${PROD_ORIGIN}/arenas/`,
+    `${PROD_ORIGIN}/mutators/`,
+    `${PROD_ORIGIN}/mutators/low-grav/`,
+    `${PROD_ORIGIN}/mutators/glass/`,
+    `${PROD_ORIGIN}/mutators/rushers/`,
+    `${PROD_ORIGIN}/mutators/overcharge/`,
+    `${PROD_ORIGIN}/mutators/blackout/`,
     `${PROD_ORIGIN}/daily/`,
     `${PROD_ORIGIN}/changelog/`,
   ]);
@@ -183,6 +191,12 @@ test("the built site serves crawl files, a press page, and a guide", { timeout: 
     `${PROD_ORIGIN}/press/`,
     `${PROD_ORIGIN}/guide/`,
     `${PROD_ORIGIN}/arenas/`,
+    `${PROD_ORIGIN}/mutators/`,
+    `${PROD_ORIGIN}/mutators/low-grav/`,
+    `${PROD_ORIGIN}/mutators/glass/`,
+    `${PROD_ORIGIN}/mutators/rushers/`,
+    `${PROD_ORIGIN}/mutators/overcharge/`,
+    `${PROD_ORIGIN}/mutators/blackout/`,
     `${PROD_ORIGIN}/daily/`,
     `${PROD_ORIGIN}/changelog/`,
   ]);
@@ -203,6 +217,12 @@ test("the built site serves crawl files, a press page, and a guide", { timeout: 
   assert.match(llms, new RegExp(`${PROD_ORIGIN.replace(/[.]/g, "\\.")}/press/`));
   assert.match(llms, new RegExp(`${PROD_ORIGIN.replace(/[.]/g, "\\.")}/guide/`));
   assert.match(llms, new RegExp(`${PROD_ORIGIN.replace(/[.]/g, "\\.")}/arenas/`));
+  assert.match(llms, new RegExp(`${PROD_ORIGIN.replace(/[.]/g, "\\.")}/mutators/`));
+  assert.match(llms, new RegExp(`${PROD_ORIGIN.replace(/[.]/g, "\\.")}/mutators/low-grav/`));
+  assert.match(llms, new RegExp(`${PROD_ORIGIN.replace(/[.]/g, "\\.")}/mutators/glass/`));
+  assert.match(llms, new RegExp(`${PROD_ORIGIN.replace(/[.]/g, "\\.")}/mutators/rushers/`));
+  assert.match(llms, new RegExp(`${PROD_ORIGIN.replace(/[.]/g, "\\.")}/mutators/overcharge/`));
+  assert.match(llms, new RegExp(`${PROD_ORIGIN.replace(/[.]/g, "\\.")}/mutators/blackout/`));
   assert.match(llms, new RegExp(`${PROD_ORIGIN.replace(/[.]/g, "\\.")}/daily/`));
   assert.match(llms, new RegExp(`${PROD_ORIGIN.replace(/[.]/g, "\\.")}/changelog/`));
   assert.match(llms, new RegExp(`${PROD_ORIGIN.replace(/[.]/g, "\\.")}/feed\\.xml`));
@@ -255,23 +275,34 @@ test("the built site serves crawl files, a press page, and a guide", { timeout: 
   assert.equal(withoutAnalytics(dailyHtml), dailyPage());
   const changelogHtml = fs.readFileSync(path.join(prodDir, "changelog/index.html"), "utf8");
   assert.equal(withoutAnalytics(changelogHtml), changelogPage());
+  const mutatorsHtml = fs.readFileSync(path.join(prodDir, "mutators/index.html"), "utf8");
+  assert.equal(withoutAnalytics(mutatorsHtml), mutatorsIndexPage());
   assert.equal(fs.readFileSync(path.join(prodDir, "feed.xml"), "utf8"), changelogFeed());
   assert.deepEqual(analyticsTags(arenasHtml), tags);
   assert.deepEqual(analyticsTags(dailyHtml), tags);
   assert.deepEqual(analyticsTags(changelogHtml), tags);
+  assert.deepEqual(analyticsTags(mutatorsHtml), tags);
   const stageArenas = fs.readFileSync(path.join(stageDir, "arenas/index.html"), "utf8");
   const stageDaily = fs.readFileSync(path.join(stageDir, "daily/index.html"), "utf8");
   const stageChangelog = fs.readFileSync(path.join(stageDir, "changelog/index.html"), "utf8");
+  const stageMutators = fs.readFileSync(path.join(stageDir, "mutators/index.html"), "utf8");
   assert.equal(withoutAnalytics(stageArenas), arenasPage());
   assert.equal(withoutAnalytics(stageDaily), dailyPage());
   assert.equal(withoutAnalytics(stageChangelog), changelogPage());
+  assert.equal(withoutAnalytics(stageMutators), mutatorsIndexPage());
   assert.equal(fs.readFileSync(path.join(stageDir, "feed.xml"), "utf8"), changelogFeed());
   assert.deepEqual(analyticsTags(stageArenas), analyticsTags(stageGuide));
   assert.deepEqual(analyticsTags(stageDaily), analyticsTags(stageGuide));
   assert.deepEqual(analyticsTags(stageChangelog), analyticsTags(stageGuide));
+  assert.deepEqual(analyticsTags(stageMutators), analyticsTags(stageGuide));
   assert.equal(stageArenas.split(sentence).length - 1, 1);
   assert.equal(stageDaily.split(sentence).length - 1, 1);
   assert.equal(stageChangelog.split(sentence).length - 1, 1);
+  for (const row of MUTATORS) {
+    const built = fs.readFileSync(path.join(prodDir, `mutators/${row.id}/index.html`), "utf8");
+    assert.equal(withoutAnalytics(built), mutatorPage(row.id), row.id);
+    assert.equal(built.split(sentence).length - 1, 1, row.id);
+  }
 
   const hash = crypto.createHash("sha256").update(card.raw, "utf8").digest("base64");
   const guideHash = crypto.createHash("sha256").update(guideCard.raw, "utf8").digest("base64");
@@ -294,6 +325,12 @@ test("the built site serves crawl files, a press page, and a guide", { timeout: 
   assert.ok(config.globalHeaders["Content-Security-Policy"].includes(`'sha256-${dailyHash}'`), "daily JSON-LD is not allowed by CSP");
   assert.ok(config.globalHeaders["Content-Security-Policy"].includes(`'sha256-${changelogHash}'`), "changelog JSON-LD is not allowed by CSP");
   assert.ok(config.globalHeaders["Content-Security-Policy"].includes(`'sha256-${dailyScriptHash}'`), "daily play script is not allowed by CSP");
+  const mutatorsIndexHash = crypto.createHash("sha256").update(mutatorsIndexJsonLd(), "utf8").digest("base64");
+  assert.ok(config.globalHeaders["Content-Security-Policy"].includes(`'sha256-${mutatorsIndexHash}'`), "mutators JSON-LD is not allowed by CSP");
+  for (const row of MUTATORS) {
+    const hash = crypto.createHash("sha256").update(mutatorPageJsonLd(row.id), "utf8").digest("base64");
+    assert.ok(config.globalHeaders["Content-Security-Policy"].includes(`'sha256-${hash}'`), `${row.id} JSON-LD is not allowed by CSP`);
+  }
   assert.equal(config.navigationFallback, undefined);
   assert.deepEqual(config.responseOverrides, { "404": { rewrite: "/404.html", statusCode: 404 } });
   const missingPage = fs.readFileSync(path.join(prodDir, "404.html"), "utf8");
@@ -385,6 +422,7 @@ async function assertStagingGuide(dir) {
       ["/arenas/", arenasPage()],
       ["/daily/", dailyPage()],
       ["/changelog/", changelogPage()],
+      ["/mutators/", mutatorsIndexPage()],
     ]) {
       const served = await fetch(`${origin}${pathname}`);
       assert.equal(served.status, 200, pathname);

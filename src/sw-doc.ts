@@ -41,8 +41,8 @@ export function serviceWorkerSource(version: string, precache: readonly string[]
   const cache = `frag-v-${version}`;
   return `const CACHE = ${JSON.stringify(cache)};
 const PRECACHE = ${JSON.stringify(precache)};
-const BYPASS_EXACT = ["/robots.txt", "/sitemap.xml", "/llms.txt", "/feed.xml", "/press", "/guide", "/arenas", "/daily", "/changelog"];
-const BYPASS_PREFIXES = ["/press/", "/guide/", "/arenas/", "/daily/", "/changelog/"];
+const BYPASS_EXACT = ["/robots.txt", "/sitemap.xml", "/llms.txt", "/feed.xml", "/press", "/guide", "/arenas", "/daily", "/changelog", "/mutators"];
+const BYPASS_PREFIXES = ["/press/", "/guide/", "/arenas/", "/daily/", "/changelog/", "/mutators/"];
 const CROSS_ORIGIN_HOSTS = ["googletagmanager.com", "google-analytics.com", "analytics.google.com"];
 
 function bypass(url) {

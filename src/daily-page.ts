@@ -15,6 +15,7 @@ const GAME_URL = `${PROD_ORIGIN}/`;
 const GUIDE_URL = `${PROD_ORIGIN}/guide/`;
 const PRESS_URL = `${PROD_ORIGIN}/press/`;
 const ARENAS_URL = `${PROD_ORIGIN}/arenas/`;
+const MUTATORS_URL = `${PROD_ORIGIN}/mutators/`;
 const CHANGELOG_URL = `${PROD_ORIGIN}/changelog/`;
 const KEY_ART = `${PROD_ORIGIN}/og-daily.png`;
 const KEY_ART_ALT = "FRAG Daily Challenge and five Daily Mutators";
@@ -41,7 +42,7 @@ export const DAILY_PLAY_SCRIPT =
   `btn.addEventListener("click",function(){var clip=navigator.clipboard;if(clip&&typeof clip.writeText==="function"){clip.writeText(payload).then(function(){done(true);},function(){done(fallback());});}else{done(fallback());}});` +
   `})();`;
 
-const MUTATOR_EFFECT: Record<(typeof MUTATORS)[number]["id"], string> = {
+export const MUTATOR_EFFECT: Record<(typeof MUTATORS)[number]["id"], string> = {
   "low-grav": "Jump is 1.5x and gravity is 0.6x.",
   glass: "The player takes 1.5x damage. Enemies take 2x damage.",
   rushers: "Wave 1 adds a Cyber-Ganger Rusher. Rushers move at 1.2x speed.",
@@ -93,7 +94,7 @@ export function dailyPage(portal = false): string {
   void portal;
   const mutators = MUTATORS.map(
     (row) =>
-      `<tr><th>${escapeHtml(row.name)}</th><td>${escapeHtml(MUTATOR_EFFECT[row.id])}</td></tr>`,
+      `<tr><th><a href="${PROD_ORIGIN}/mutators/${row.id}/">${escapeHtml(row.name)}</a></th><td>${escapeHtml(MUTATOR_EFFECT[row.id])}</td></tr>`,
   ).join("");
   const medals = (
     [
@@ -175,6 +176,7 @@ export function dailyPage(portal = false): string {
       table { width: 100%; border-collapse: collapse; margin: 0 0 16px; background: #14151c; }
       th, td { text-align: left; padding: 10px 12px; border-top: 1px solid #2a3142; }
       th { color: #f5a623; font-weight: 700; }
+      th a { color: #8ef6ff; }
     </style>
   </head>
   <body>
@@ -184,7 +186,7 @@ export function dailyPage(portal = false): string {
       <p class="by">by Nexus6Studio</p>
       <p>${CONTENT_WARNING}</p>
       <p><a class="play" id="daily-play" href="${GAME_URL}">Play today's Daily</a><button class="copy" id="daily-copy" type="button">${COPY_LABEL}</button></p>
-      <p><a href="${GUIDE_URL}">Guide</a> <a href="${PRESS_URL}">Press</a> <a href="${ARENAS_URL}">Arenas</a> <a href="${CHANGELOG_URL}">Changelog</a></p>
+      <p><a href="${GUIDE_URL}">Guide</a> <a href="${PRESS_URL}">Press</a> <a href="${ARENAS_URL}">Arenas</a> <a href="${MUTATORS_URL}">Mutators</a> <a href="${CHANGELOG_URL}">Changelog</a></p>
       <p>FRAG needs a keyboard and mouse. Touch alone can't play.</p>
       <h2>How the Daily works</h2>
       <p>The Daily is one UTC-seeded run per day. Every browser plays the same level, seed, and mutator that day.</p>

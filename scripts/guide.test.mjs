@@ -87,6 +87,12 @@ test("crawl files name the guide and the footer link is in the title", () => {
     `${PROD_ORIGIN}/press/`,
     GUIDE_URL,
     `${PROD_ORIGIN}/arenas/`,
+    `${PROD_ORIGIN}/mutators/`,
+    `${PROD_ORIGIN}/mutators/low-grav/`,
+    `${PROD_ORIGIN}/mutators/glass/`,
+    `${PROD_ORIGIN}/mutators/rushers/`,
+    `${PROD_ORIGIN}/mutators/overcharge/`,
+    `${PROD_ORIGIN}/mutators/blackout/`,
     `${PROD_ORIGIN}/daily/`,
     `${PROD_ORIGIN}/changelog/`,
   ]);
@@ -100,14 +106,15 @@ test("crawl files name the guide and the footer link is in the title", () => {
   }));
   assert.deepEqual(
     footerLinks.map((link) => link.text),
-    ["Guide", "Arenas", "Daily", "Changelog", "Press"],
+    ["Guide", "Arenas", "Mutators", "Daily", "Changelog", "Press"],
   );
   assert.match(footerLinks[0].attrs, /id="title-guide"/);
   assert.match(footerLinks[0].attrs, /href="\/guide\/"/);
   assert.match(footerLinks[1].attrs, /href="\/arenas\/"/);
-  assert.match(footerLinks[2].attrs, /href="\/daily\/"/);
-  assert.match(footerLinks[3].attrs, /href="\/changelog\/"/);
-  assert.match(footerLinks[4].attrs, /href="\/press\/"/);
+  assert.match(footerLinks[2].attrs, /href="\/mutators\/"/);
+  assert.match(footerLinks[3].attrs, /href="\/daily\/"/);
+  assert.match(footerLinks[4].attrs, /href="\/changelog\/"/);
+  assert.match(footerLinks[5].attrs, /href="\/press\/"/);
   const portal = guidePage(true);
   assert.match(portal, /src="\.\.\/press\/atrium\.webp"/);
   assert.doesNotMatch(portal, /src="\/press\//);
@@ -151,6 +158,12 @@ test("slashless page paths 301 to the trailing-slash canonical", () => {
     ["/arenas", "/arenas/"],
     ["/daily", "/daily/"],
     ["/changelog", "/changelog/"],
+    ["/mutators", "/mutators/"],
+    ["/mutators/low-grav", "/mutators/low-grav/"],
+    ["/mutators/glass", "/mutators/glass/"],
+    ["/mutators/rushers", "/mutators/rushers/"],
+    ["/mutators/overcharge", "/mutators/overcharge/"],
+    ["/mutators/blackout", "/mutators/blackout/"],
   ];
   for (const [from, to] of pairs) {
     const found = config.routes.find((entry) => entry.route === from);

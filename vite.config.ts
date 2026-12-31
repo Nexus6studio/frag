@@ -6,6 +6,8 @@ import { changelogFeed, changelogPage } from "./src/changelog.ts";
 import { llmsTxt, pressPage, robotsTxt, sitemapXml } from "./src/crawl.ts";
 import { dailyPage } from "./src/daily-page.ts";
 import { guidePage } from "./src/guide.ts";
+import { MUTATORS } from "./src/mutator.ts";
+import { mutatorPage, mutatorsIndexPage } from "./src/mutators-page.ts";
 import { PORTAL_LAYOUT_CSS } from "./src/portal-layout.ts";
 import { manifestBody, precacheUrls, serviceWorkerKillSource, serviceWorkerSource } from "./src/sw-doc.ts";
 
@@ -69,7 +71,7 @@ function portalDocument(html: string): string {
   const pressAttr = `href="${PROD_ORIGIN}/press/" target="_blank" rel="noopener"`;
   if (linked.includes('href="/press/"')) linked = linked.replace('href="/press/"', pressAttr);
   else if (!linked.includes(pressAttr)) throw new Error("portal press link missing");
-  for (const path of ["/arenas/", "/daily/", "/changelog/"]) {
+  for (const path of ["/arenas/", "/mutators/", "/daily/", "/changelog/"]) {
     const attr = `href="${PROD_ORIGIN}${path}" target="_blank" rel="noopener"`;
     if (linked.includes(`href="${path}"`)) linked = linked.replace(`href="${path}"`, attr);
     else if (!linked.includes(attr)) throw new Error(`portal ${path} link missing`);
@@ -173,6 +175,14 @@ export default defineConfig(async () => {
           this.emitFile({ type: "asset", fileName: "arenas/index.html", source: withPageAnalytics(arenasPage(portal), src) });
           this.emitFile({ type: "asset", fileName: "daily/index.html", source: withPageAnalytics(dailyPage(portal), src) });
           this.emitFile({ type: "asset", fileName: "changelog/index.html", source: withPageAnalytics(changelogPage(portal), src) });
+          this.emitFile({ type: "asset", fileName: "mutators/index.html", source: withPageAnalytics(mutatorsIndexPage(portal), src) });
+          for (const row of MUTATORS) {
+            this.emitFile({
+              type: "asset",
+              fileName: `mutators/${row.id}/index.html`,
+              source: withPageAnalytics(mutatorPage(row.id, portal), src),
+            });
+          }
         },
       },
       {
