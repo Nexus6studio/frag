@@ -14,6 +14,12 @@ Asset binaries live under `public/` or `src/assets/`. CI job `build` runs `scrip
 | public/og/yard.png | image | In-engine render of the Coolant Yard from the Frag client, FRAG wordmark composited in scripts/og.mjs. No external asset. | MIT | Nexus6Studio | 2026-11-30 |
 | public/og-daily.png | image | In-engine render of the Atrium from the Frag client, FRAG wordmark and Daily Challenge copy composited in scripts/og.mjs. No external asset. | MIT | Nexus6Studio | 2026-12-24 |
 | public/og-arenas.png | image | In-engine renders of the Atrium and the Coolant Yard from the Frag client, FRAG wordmark and arena copy composited in scripts/og.mjs. No external asset. | MIT | Nexus6Studio | 2026-12-24 |
+| public/og/mutators.png | image | In-engine render of the Atrium from the Frag client, FRAG wordmark and mutator names composited in scripts/og.mjs. No external asset. | MIT | Nexus6Studio | 2026-12-31 |
+| public/og/mutator-low-grav.png | image | In-engine render of the Atrium from the Frag client, FRAG wordmark, Low Grav name, and effect line composited in scripts/og.mjs. No external asset. | MIT | Nexus6Studio | 2026-12-31 |
+| public/og/mutator-glass.png | image | In-engine render of the Atrium from the Frag client, FRAG wordmark, Glass Cannon name, and effect line composited in scripts/og.mjs. No external asset. | MIT | Nexus6Studio | 2026-12-31 |
+| public/og/mutator-rushers.png | image | In-engine render of the Coolant Yard from the Frag client, FRAG wordmark, Rusher Rush name, and effect line composited in scripts/og.mjs. No external asset. | MIT | Nexus6Studio | 2026-12-31 |
+| public/og/mutator-overcharge.png | image | In-engine render of the Coolant Yard from the Frag client, FRAG wordmark, Overcharge name, and effect line composited in scripts/og.mjs. No external asset. | MIT | Nexus6Studio | 2026-12-31 |
+| public/og/mutator-blackout.png | image | In-engine render of the Atrium from the Frag client, FRAG wordmark, Blackout name, and effect line composited in scripts/og.mjs. No external asset. | MIT | Nexus6Studio | 2026-12-31 |
 | public/press/atrium.webp | image | In-engine capture of the Atrium from the Frag client. No external asset. | MIT | Nexus6Studio | 2026-12-04 |
 | public/press/atrium-well.webp | image | In-engine capture of the Atrium well from the Frag client. No external asset. | MIT | Nexus6Studio | 2026-12-04 |
 | public/press/yard.webp | image | In-engine capture of the Coolant Yard from the Frag client. No external asset. | MIT | Nexus6Studio | 2026-12-04 |

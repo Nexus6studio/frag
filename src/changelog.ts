@@ -15,6 +15,7 @@ const GUIDE_URL = `${PROD_ORIGIN}/guide/`;
 const PRESS_URL = `${PROD_ORIGIN}/press/`;
 const ARENAS_URL = `${PROD_ORIGIN}/arenas/`;
 const DAILY_URL = `${PROD_ORIGIN}/daily/`;
+const MUTATORS_URL = `${PROD_ORIGIN}/mutators/`;
 const KEY_ART = `${PROD_ORIGIN}/og/atrium.png`;
 const CONTENT_WARNING = "Contains blood and gibs on fictional enemies, plus flashing lights.";
 
@@ -206,7 +207,7 @@ export function changelogPage(portal = false): string {
       <p class="by">by Nexus6Studio</p>
       <p>${CONTENT_WARNING}</p>
       <p><a class="play" href="${GAME_URL}">Play now</a></p>
-      <p><a href="${GUIDE_URL}">Guide</a> <a href="${PRESS_URL}">Press</a> <a href="${ARENAS_URL}">Arenas</a> <a href="${DAILY_URL}">Daily</a></p>
+      <p><a href="${GUIDE_URL}">Guide</a> <a href="${PRESS_URL}">Press</a> <a href="${ARENAS_URL}">Arenas</a> <a href="${MUTATORS_URL}">Mutators</a> <a href="${DAILY_URL}">Daily</a></p>
       <p>FRAG needs a keyboard and mouse. Touch alone can't play.</p>
       ${entries}
     </main>

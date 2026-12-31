@@ -123,6 +123,12 @@ export async function assertGuide(browser, origin, errors) {
     `${PROD_ORIGIN}/press/`,
     `${PROD_ORIGIN}/guide/`,
     `${PROD_ORIGIN}/arenas/`,
+    `${PROD_ORIGIN}/mutators/`,
+    `${PROD_ORIGIN}/mutators/low-grav/`,
+    `${PROD_ORIGIN}/mutators/glass/`,
+    `${PROD_ORIGIN}/mutators/rushers/`,
+    `${PROD_ORIGIN}/mutators/overcharge/`,
+    `${PROD_ORIGIN}/mutators/blackout/`,
     `${PROD_ORIGIN}/daily/`,
     `${PROD_ORIGIN}/changelog/`,
   ];

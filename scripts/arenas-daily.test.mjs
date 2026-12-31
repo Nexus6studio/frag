@@ -152,6 +152,12 @@ test("arenas and daily pages match live mutators, medals, crawl files, and warni
     `${PROD_ORIGIN}/press/`,
     GUIDE_URL,
     ARENAS_URL,
+    `${PROD_ORIGIN}/mutators/`,
+    `${PROD_ORIGIN}/mutators/low-grav/`,
+    `${PROD_ORIGIN}/mutators/glass/`,
+    `${PROD_ORIGIN}/mutators/rushers/`,
+    `${PROD_ORIGIN}/mutators/overcharge/`,
+    `${PROD_ORIGIN}/mutators/blackout/`,
     DAILY_PAGE_URL,
     `${PROD_ORIGIN}/changelog/`,
   ]);
@@ -175,6 +181,7 @@ test("arenas and daily pages match live mutators, medals, crawl files, and warni
     assert.match(html, /href="https:\/\/frag\.n6s\.ai\/press\/"/);
     assert.match(html, /href="https:\/\/frag\.n6s\.ai\/arenas\/"/);
     assert.match(html, /href="https:\/\/frag\.n6s\.ai\/daily\/"/);
+    assert.match(html, /href="https:\/\/frag\.n6s\.ai\/mutators\/"/);
     assert.match(html, /href="https:\/\/frag\.n6s\.ai\/changelog\/"/);
   }
 

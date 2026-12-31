@@ -95,10 +95,12 @@ test("the portal build uses relative assets and omits the GA4 tag", { timeout: 1
   assert.match(bundled, /https:\/\/frag\.n6s\.ai\//);
   assert.match(html, /id="title-guide" href="https:\/\/frag\.n6s\.ai\/guide\/" target="_blank" rel="noopener"/);
   assert.match(html, /href="https:\/\/frag\.n6s\.ai\/arenas\/" target="_blank" rel="noopener">Arenas<\/a>/);
+  assert.match(html, /href="https:\/\/frag\.n6s\.ai\/mutators\/" target="_blank" rel="noopener">Mutators<\/a>/);
   assert.match(html, /href="https:\/\/frag\.n6s\.ai\/daily\/" target="_blank" rel="noopener">Daily<\/a>/);
   assert.match(html, /href="https:\/\/frag\.n6s\.ai\/changelog\/" target="_blank" rel="noopener">Changelog<\/a>/);
   assert.match(html, /href="https:\/\/frag\.n6s\.ai\/press\/" target="_blank" rel="noopener">Press<\/a>/);
   assert.doesNotMatch(html, /href="\/arenas\/"/);
+  assert.doesNotMatch(html, /href="\/mutators\/"/);
   assert.doesNotMatch(html, /href="\/daily\/"/);
   assert.doesNotMatch(html, /href="\/changelog\/"/);
   assert.doesNotMatch(html, /href="\/press\/"/);
@@ -113,6 +115,8 @@ test("the portal build uses relative assets and omits the GA4 tag", { timeout: 1
   assert.match(arenas, /src="\.\.\/press\/atrium\.webp"/);
   assert.doesNotMatch(arenas, /src="\/press\//);
   assert.equal(fs.existsSync(path.join(dist, "daily/index.html")), true);
+  assert.equal(fs.existsSync(path.join(dist, "mutators/index.html")), true);
+  assert.equal(fs.existsSync(path.join(dist, "mutators/glass/index.html")), true);
   assert.match(guide, /This packaged copy does not install/);
   assert.match(bundled, /Play full at frag\.n6s\.ai/);
   assert.match(bundled, /Click to play/);

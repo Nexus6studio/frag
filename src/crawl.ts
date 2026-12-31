@@ -7,6 +7,8 @@ import { PROD_ORIGIN } from "./challenge.ts";
 import { CHANGELOG_URL, FEED_URL } from "./changelog.ts";
 import { DAILY_PAGE_URL } from "./daily-page.ts";
 import { GUIDE_URL } from "./guide.ts";
+import { MUTATORS } from "./mutator.ts";
+import { MUTATORS_URL, mutatorPageUrl } from "./mutators-page.ts";
 
 export const PRESS_PITCH =
   "FRAG is a free first-person shooter that runs in a desktop browser, with nothing to install. You take a flechette carbine into the Atrium or the Coolant Yard and fight until you drop.";
@@ -34,7 +36,16 @@ export function robotsTxt(noindex: boolean): string {
 
 export function sitemapXml(lastmod = new Date().toISOString().slice(0, 10)): string {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(lastmod)) throw new Error(`sitemap lastmod ${lastmod}`);
-  const urls = [GAME_URL, PRESS_URL, GUIDE_URL, ARENAS_URL, DAILY_PAGE_URL, CHANGELOG_URL];
+  const urls = [
+    GAME_URL,
+    PRESS_URL,
+    GUIDE_URL,
+    ARENAS_URL,
+    MUTATORS_URL,
+    ...MUTATORS.map((row) => mutatorPageUrl(row.id)),
+    DAILY_PAGE_URL,
+    CHANGELOG_URL,
+  ];
   const body = urls.map((loc) => `  <url><loc>${loc}</loc><lastmod>${lastmod}</lastmod></url>`).join("\n");
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${body}\n</urlset>\n`;
 }
@@ -65,6 +76,8 @@ export function llmsTxt(): string {
     `Press: ${PRESS_URL}`,
     `Guide: ${GUIDE_URL}`,
     `Arenas: ${ARENAS_URL}`,
+    `Mutators: ${MUTATORS_URL}`,
+    ...MUTATORS.map((row) => `${row.name}: ${mutatorPageUrl(row.id)}`),
     `Daily: ${DAILY_PAGE_URL}`,
     `Changelog: ${CHANGELOG_URL}`,
     `Feed: ${FEED_URL}`,
@@ -199,7 +212,7 @@ export function pressPage(portal = false): string {
       <p class="by">by Nexus6Studio</p>
       <p>${PRESS_PITCH}</p>
       <p><a class="play" href="${GAME_URL}">Play now</a></p>
-      <p><a href="${GUIDE_URL}">Guide</a> <a href="${PROD_ORIGIN}/arenas/">Arenas</a> <a href="${PROD_ORIGIN}/daily/">Daily</a> <a href="${CHANGELOG_URL}">Changelog</a></p>
+      <p><a href="${GUIDE_URL}">Guide</a> <a href="${PROD_ORIGIN}/arenas/">Arenas</a> <a href="${PROD_ORIGIN}/mutators/">Mutators</a> <a href="${PROD_ORIGIN}/daily/">Daily</a> <a href="${CHANGELOG_URL}">Changelog</a></p>
       <p>${CONTENT_WARNING}</p>
       <h2>Fact sheet</h2>
       <dl class="facts">${factRows}</dl>
