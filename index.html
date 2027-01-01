@@ -313,14 +313,19 @@
       }
 
       #daily-title,
-      #daily-countdown,
-      #daily-keep,
+      #daily-sep,
       #daily-mutator {
+        display: inline;
+      }
+
+      #daily-countdown,
+      #daily-keep {
         display: block;
       }
 
       #daily-countdown[hidden],
       #daily-keep[hidden],
+      #daily-sep[hidden],
       #daily-mutator[hidden] {
         display: none;
       }
@@ -388,10 +393,22 @@
         box-sizing: border-box;
         width: 100%;
         min-width: 0;
+        max-width: 100%;
         padding: 4px 6px;
         border: 1px solid #00e5ff;
         text-align: center;
-        white-space: nowrap;
+        letter-spacing: 0;
+        white-space: normal;
+        overflow-wrap: anywhere;
+        word-break: break-word;
+        line-height: 1.2;
+      }
+
+      #title-mutator-choices button .mutator-chip-label {
+        display: inline-block;
+        max-width: 100%;
+        overflow-wrap: anywhere;
+        word-break: break-word;
       }
 
       @media (max-width: 720px) {
@@ -694,7 +711,7 @@
             FRAG is a free browser FPS. Fight in a cyberpunk arena with no install. Two levels come with it: the Atrium and the Coolant Yard.
           </p>
           <p id="challenge-line" class="title-warning" hidden></p>
-          <p id="daily-line" class="title-warning"><span id="daily-title"></span><span id="daily-countdown" hidden></span><span id="daily-keep" hidden></span><span id="daily-mutator" hidden></span></p>
+          <p id="daily-line" class="title-warning"><span id="daily-title"></span><span id="daily-countdown" hidden></span><span id="daily-keep" hidden></span><span id="daily-sep" hidden> · </span><span id="daily-mutator" hidden></span></p>
           <nav class="title-menu" aria-label="FRAG title screen">
             <button id="title-play" type="button" data-title-focus autofocus>Play</button>
             <button id="title-daily" type="button" data-title-focus>Daily</button>

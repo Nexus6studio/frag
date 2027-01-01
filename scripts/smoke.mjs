@@ -6849,6 +6849,7 @@ function readRecapFit() {
     "#play-daily",
     "#copy-score",
     "#save-card",
+    "#recap-title",
     ".recap-hint",
   ]) {
     const el = document.querySelector(selector);
@@ -6970,7 +6971,7 @@ async function assertDailyRun(browser, errors) {
         focusable: button instanceof HTMLElement && button.hasAttribute("data-title-focus"),
       };
     });
-    const expectedLine = `${expectedTitle}${mutatorLabel(roll.mutator)}`;
+    const expectedLine = `${expectedTitle} · ${mutatorLabel(roll.mutator)}`;
     if (title.text !== expectedLine) errors.push(`daily title is ${JSON.stringify(title.text)} expected ${expectedLine}`);
     if (!(title.px >= 14)) errors.push(`daily line is ${title.px}px`);
     if (title.label !== "Daily") errors.push(`daily button is ${JSON.stringify(title.label)}`);

@@ -2,11 +2,16 @@
 // strings, this script applies the approved replacements to that baseline. If
 // main already has the controller copy, the replacements are no-ops. Either way
 // it fails when the working tree (and dist/, when present) differs in any other way.
+// FRAG-064 lets index.html UI markup change for title, chip, recap, and hint
+// polish. Public slices of index.html and dist/index.html still match main
+// byte for byte: title, meta, canonical, JSON-LD, #title-warning, #title-about,
+// and the touch warning block.
 
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
+import { indexPublicDiff } from "./index-public-copy.mjs";
 
 const root = path.resolve(import.meta.dirname, "..");
 const base = process.env.FRAG_COPY_BASE ?? "origin/main";
@@ -264,15 +269,22 @@ for (const file of SOURCE_FILES) {
   if (before !== after) errors.push(`${file} differs from ${base} beyond the FRAG-063B copy`);
 }
 
-const indexBefore = applyAllowed("index.html", show("index.html"));
-const indexAfter = fs.readFileSync(path.join(root, "index.html"), "utf8");
-if (indexBefore !== indexAfter) errors.push(`index.html differs from ${base} beyond the FRAG-063B copy`);
-if (!indexAfter.includes(TOUCH_COPY_NEW)) {
-  errors.push("index.html lost the keyboard and mouse, or a controller touch warning");
+function assertIndexPublic(label, beforeHtml, afterHtml) {
+  if (!afterHtml.includes(TOUCH_COPY_NEW)) {
+    errors.push(`${label} lost the keyboard and mouse, or a controller touch warning`);
+  }
+  if (!afterHtml.includes(`id="touch-warning-title">${TOUCH_TITLE_NEW}<`)) {
+    errors.push(`${label} lost the controller touch warning title`);
+  }
+  const diff = indexPublicDiff(beforeHtml, afterHtml);
+  if (diff) errors.push(`${label} public copy differs from ${base}: ${diff}`);
 }
-if (!indexAfter.includes(`id="touch-warning-title">${TOUCH_TITLE_NEW}<`)) {
-  errors.push("index.html lost the controller touch warning title");
-}
+
+assertIndexPublic(
+  "index.html",
+  applyAllowed("index.html", show("index.html")),
+  fs.readFileSync(path.join(root, "index.html"), "utf8"),
+);
 
 const dist = path.join(root, "dist");
 if (fs.existsSync(dist)) {
@@ -288,9 +300,13 @@ if (fs.existsSync(dist)) {
       errors.push(`main dist/${file} is missing`);
       continue;
     }
+    const after = fs.readFileSync(built, "utf8");
+    if (file === "index.html") {
+      assertIndexPublic("dist/index.html", applyAllowed("index.html", fs.readFileSync(other, "utf8")), after);
+      continue;
+    }
     const before = stableAssets(applyAllowed(file, fs.readFileSync(other, "utf8")));
-    const after = stableAssets(fs.readFileSync(built, "utf8"));
-    if (before !== after) errors.push(`dist/${file} differs from ${base} beyond the FRAG-063B copy`);
+    if (before !== stableAssets(after)) errors.push(`dist/${file} differs from ${base} beyond the FRAG-063B copy`);
   }
 }
 

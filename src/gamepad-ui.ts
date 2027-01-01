@@ -181,6 +181,7 @@ function moveFocus(items: readonly HTMLElement[], dir: { x: number; y: number })
   const next = nextTitleFocus(items, current, direction);
   if (!next) return;
   next.focus();
+  next.scrollIntoView({ block: "nearest", inline: "nearest" });
   paintFocus(items);
 }
 
@@ -210,7 +211,10 @@ function confirmFocused(items: readonly HTMLElement[], phase: string, dead: bool
 }
 
 function backOut(phase: string, dead: boolean): void {
-  if (dead) return;
+  if (dead) {
+    document.querySelector<HTMLButtonElement>("#recap-title")?.click();
+    return;
+  }
   if (phase === "paused") {
     document.querySelector<HTMLButtonElement>("#pause-resume")?.click();
     return;

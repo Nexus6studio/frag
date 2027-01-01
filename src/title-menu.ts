@@ -109,6 +109,7 @@ export function mountTitleMenu(location: LevelLocation = window.location): { ref
   const dailyTitleText = required<HTMLElement>("#daily-title");
   const dailyCountdown = required<HTMLElement>("#daily-countdown");
   const dailyKeep = required<HTMLElement>("#daily-keep");
+  const dailySep = required<HTMLElement>("#daily-sep");
   const dailyMutator = required<HTMLElement>("#daily-mutator");
   const credits = required<HTMLElement>(".title-credits");
   const dailyBook = createDailyBook();
@@ -143,6 +144,7 @@ export function mountTitleMenu(location: LevelLocation = window.location): { ref
         }),
       ),
     );
+    dailySep.hidden = dailyMutator.hidden;
     if (dailyTucked) dailyLine.hidden = true;
     else if (dailyLine.hidden) dailyLine.hidden = false;
   }
@@ -168,7 +170,10 @@ export function mountTitleMenu(location: LevelLocation = window.location): { ref
       chip.id = `title-mutator-${choice.id}`;
       chip.dataset.titleFocus = "";
       chip.dataset.mutator = choice.id;
-      chip.textContent = choice.name;
+      const label = document.createElement("span");
+      label.className = "mutator-chip-label";
+      label.textContent = choice.name;
+      chip.append(label);
       chip.addEventListener("click", (event) => {
         event.preventDefault();
         event.stopPropagation();
@@ -194,6 +199,12 @@ export function mountTitleMenu(location: LevelLocation = window.location): { ref
     if (tuck) dailyLine.hidden = true;
     else refreshDaily();
     if (name === "bests" && opening) paintBests();
+    const card = document.querySelector<HTMLElement>("#title-card");
+    if (card) {
+      if (!opening) card.scrollTop = 0;
+      const focus = document.activeElement;
+      if (focus instanceof HTMLElement) focus.scrollIntoView({ block: "nearest", inline: "nearest" });
+    }
   }
 
   function choose(next: LevelId): void {

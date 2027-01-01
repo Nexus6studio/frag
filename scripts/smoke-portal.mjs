@@ -1056,7 +1056,7 @@ export async function assertPortalFrame(browser, errors, helpers) {
       const fit = await frame.evaluate(() => {
         const root = document.querySelector("#death-recap");
         if (root instanceof HTMLElement) root.scrollTop = 0;
-        const buttons = ["#play-again", "#play-daily", "#copy-score", "#save-card"].map((selector) => {
+        const buttons = ["#play-again", "#play-daily", "#copy-score", "#save-card", "#recap-title"].map((selector) => {
           const el = document.querySelector(selector);
           if (!(el instanceof HTMLElement) || el.hidden || getComputedStyle(el).display === "none") {
             return { selector, hidden: true, inside: true };
