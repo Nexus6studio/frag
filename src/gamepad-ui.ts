@@ -220,6 +220,12 @@ function backOut(phase: string, dead: boolean): void {
     return;
   }
   if (phase !== "title") return;
+  const contracts = document.querySelector<HTMLElement>("#title-contracts-panel");
+  if (contracts && !contracts.hidden) {
+    document.querySelector<HTMLButtonElement>("#title-contracts")?.click();
+    document.querySelector<HTMLButtonElement>("#title-contracts")?.focus();
+    return;
+  }
   const open = document.querySelector<HTMLElement>("#title-settings-panel:not([hidden]), #title-bests-panel:not([hidden]), #title-level-panel:not([hidden])");
   if (!open) return;
   const id = open.id.replace("-panel", "");

@@ -6,6 +6,8 @@ import {
   WEEKLY_CONTRACTS_ON_BUILD,
   applyContractRun,
   contractCompleteLines,
+  contractPanelGroups,
+  contractRowText,
   contractsSummary,
   emptyCounts,
   listedContracts,
@@ -344,6 +346,23 @@ test("a reload mid-run cannot double count, and a second finished run adds again
   assert.equal(first.state.counts.carbine, 1);
   const second = run(storage, { tally: live, run: { wave: 1, frags: 1, time: 8 } });
   assert.equal(second.state.counts.carbine, 2);
+});
+
+test("the panel lists every shown contract with a date or a counter", () => {
+  const state = {
+    done: { "atrium-bronze": DAY },
+    counts: { ...emptyCounts(), carbine: 38 },
+  };
+  assert.equal(contractRowText(state, "atrium-bronze"), `Atrium Bronze · ${DAY}`);
+  assert.equal(contractRowText(state, "carbine-100"), "100 carbine frags · 38 / 100");
+  assert.equal(contractRowText(state, "wave-10"), "Reach wave 10");
+  const groups = contractPanelGroups(state, true);
+  assert.deepEqual(
+    groups.map((group) => group.name),
+    ["Levels", "Mutators", "Daily", "Weekly", "Weapons", "Enemies", "Runs"],
+  );
+  assert.equal(groups.reduce((n, group) => n + group.rows.length, 0), 24);
+  assert.equal(contractPanelGroups(state, false).reduce((n, group) => n + group.rows.length, 0), 22);
 });
 
 test("burst frags count as carbine frags, and recap lines cap at two names", () => {

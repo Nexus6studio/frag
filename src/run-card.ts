@@ -5,6 +5,7 @@
 import { levelName } from "./challenge.ts";
 import type { LevelId } from "./level.ts";
 import { MEDAL_COLOR, medalStamp, type MedalRank } from "./medals.ts";
+import { contractsSummary, loadContracts } from "./contracts.ts";
 import { countsAsRun, formatFrags, type RunScore } from "./scores.ts";
 import { formatClock } from "./waves.ts";
 
@@ -32,6 +33,7 @@ export interface RunCardInput {
   streak?: number;
   challengeBeaten?: boolean;
   weekly?: { week: string; rounds: readonly number[]; total: number } | null;
+  contracts?: boolean;
 }
 
 export interface RunCardFields {
@@ -49,6 +51,7 @@ export interface RunCardFields {
   challenge: "Challenge beaten" | null;
   weekly: string | null;
   weeklyRounds: string | null;
+  contracts: string | null;
   footer: "frag.n6s.ai";
 }
 
@@ -127,6 +130,7 @@ export function formatRunCard(input: RunCardInput): RunCardFields {
     weeklyRounds: input.weekly
       ? `Round 1 · ${formatFrags(input.weekly.rounds[0] ?? 0)} · Round 2 · ${formatFrags(input.weekly.rounds[1] ?? 0)} · Round 3 · ${formatFrags(input.weekly.rounds[2] ?? 0)}`
       : null,
+    contracts: input.contracts ? contractsSummary(loadContracts()).line : null,
     footer: "frag.n6s.ai",
   };
 }
@@ -223,6 +227,11 @@ export function renderRunCard(canvas: HTMLCanvasElement | RunCardCanvas, card: R
   if (card.challenge) {
     setType(ctx, 22, 700, "0.04em", INK);
     ctx.fillText(card.challenge, cx, y);
+    y += 34;
+  }
+  if (card.contracts) {
+    setType(ctx, 22, 700, "0.04em", MUTED);
+    ctx.fillText(card.contracts, cx, top + height - 64);
   }
 
   setType(ctx, 20, 700, "0.06em", CYAN);

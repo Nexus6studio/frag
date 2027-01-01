@@ -31,7 +31,7 @@ import {
   runCardFilename,
   saveCardVisible,
 } from "../run-card.ts";
-import { applyContractRun } from "../contracts.ts";
+import { applyContractRun, lastContractCompleteLines, rememberContractResult } from "../contracts.ts";
 import { snapshotRunTally } from "../run-tally.ts";
 import { awardMedal, createRecordBook } from "../record.ts";
 import { COPY_LABEL, COPIED_LABEL, NO_NEW_BESTS, applyCopyFeedback, copyLabel, countsAsRun, createScoreBook, readClipboard, scoreFromRecap, scoreLine, unrecordedLine, writeScoreLine } from "../scores.ts";
@@ -207,6 +207,18 @@ export function mountHud(
   const weeklyBest = document.createElement("p");
   weeklyBest.id = "recap-weekly-best";
   weeklyBest.hidden = true;
+  const contractLines = [0, 1, 2].map((index) => {
+    const line = document.createElement("p");
+    line.id = `recap-contract-${index}`;
+    line.hidden = true;
+    return line;
+  });
+  const paintContractRecap = (): void => {
+    const complete = lastContractCompleteLines();
+    for (let i = 0; i < contractLines.length; i += 1) {
+      paintOptionalLine(contractLines[i]!, complete[i] ?? null);
+    }
+  };
   const playAgain = document.createElement("button");
   playAgain.type = "button";
   playAgain.id = "play-again";
@@ -258,6 +270,7 @@ export function mountHud(
     dailyKeep,
     weeklyRounds,
     weeklyBest,
+    ...contractLines,
     hint,
     playRow,
     actions,
@@ -334,19 +347,18 @@ export function mountHud(
     onDeath: (recap) => {
       const scored = scoreFromRecap(recap);
       const keep = hooks?.daily?.persist !== false;
-      const fresh = keep ? scores.record(scored).fresh : { ...NO_NEW_BESTS };
-      dailyView = keep && dailyBook && hooks?.daily ? recordIfDaily(dailyBook, hooks.daily, scored) : null;
-      awardMedal(recordBook, {
-        persist: keep,
-        level: hooks?.share?.().level ?? "atrium",
-        run: scored,
-        day: utcDateKey(new Date()),
-      });
-      const n = dailyView ? Math.floor(dailyView.currentStreak) : 0;
-      const streak = Number.isFinite(n) && n > 0 ? n : 0;
-      // Weekly contracts record when the third round ends, not on this recap.
+      // Apply contracts before medals, scores, and the daily streak write.
+      // A first-load migration after those writes would mark this run's medals
+      // done and hide the recap line.
+      let streak = 0;
+      if (keep && dailyBook && hooks?.daily?.record) {
+        const view = dailyBook.view();
+        const current = Math.floor(view.currentStreak);
+        const live = Number.isFinite(current) && current > 0 ? current : 0;
+        streak = view.playedToday ? live : live + 1;
+      }
       if (!hooks?.weekly?.()) {
-        applyContractRun(globalThis as unknown as { localStorage: Storage }, {
+        const applied = applyContractRun(globalThis as unknown as { localStorage: Storage }, {
           day: utcDateKey(new Date()),
           level: hooks?.share?.().level ?? "atrium",
           run: scored,
@@ -360,7 +372,19 @@ export function mountHud(
           wave: scored.wave,
           tally: snapshotRunTally(),
         });
+        rememberContractResult(applied.newly);
       }
+      const fresh = keep ? scores.record(scored).fresh : { ...NO_NEW_BESTS };
+      dailyView = keep && dailyBook && hooks?.daily ? recordIfDaily(dailyBook, hooks.daily, scored) : null;
+      awardMedal(recordBook, {
+        persist: keep,
+        level: hooks?.share?.().level ?? "atrium",
+        run: scored,
+        day: utcDateKey(new Date()),
+      });
+      const n = dailyView ? Math.floor(dailyView.currentStreak) : streak;
+      streak = Number.isFinite(n) && n > 0 ? n : 0;
+      paintContractRecap();
       hooks?.onRunEnd?.({ wave: scored.wave, frags: scored.frags, streak });
       return fresh;
     },
@@ -427,6 +451,7 @@ export function mountHud(
       paintMedal(medalEl, null);
       paintOptionalLine(medalGap, null);
       playDaily.hidden = true;
+      for (const line of contractLines) paintOptionalLine(line, null);
     } else {
       const recap = hooks?.getRecap?.();
       const quiet = unrecordedLine(scoreFromRecap(recap ?? { wave: 1, frags: 0, timeAlive: 0 }));
@@ -470,6 +495,7 @@ export function mountHud(
         completedToday: dailyCompletedToday(),
       });
       save.hidden = weekly ? weekly.total < 1 : !saveCardVisible(scored);
+      paintContractRecap();
     }
   });
 
@@ -585,6 +611,7 @@ export function mountHud(
           weekly: weekly
             ? { week: weekly.week, rounds: weekly.rounds, total: weekly.total }
             : null,
+          contracts: true,
         }),
       );
       void downloadRunCard(canvas, runCardFilename(level, scored.wave, scored.frags)).then((result) => {

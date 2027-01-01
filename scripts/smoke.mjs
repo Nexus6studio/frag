@@ -33,6 +33,7 @@ import { yardWavePlan } from "../src/yard-waves.ts";
 import { GROUND_Y } from "../src/atrium.ts";
 import { challengeLine } from "../src/challenge.ts";
 import { assertArenasDaily } from "./smoke-arenas-daily.mjs";
+import { assertContractsUi } from "./smoke-contracts.mjs";
 import { assertMutators } from "./smoke-mutators.mjs";
 import { assertChangelog } from "./smoke-changelog.mjs";
 import { assertGuide } from "./smoke-guide.mjs";
@@ -8302,6 +8303,7 @@ try {
       { name: "level-menu", run: () => assertLevelMenu(browser, errors) },
       { name: "free-play-mutator", run: () => assertFreePlayMutator(browser, errors) },
       { name: "medal-pace", run: () => assertMedalPaceHud(browser, errors) },
+      { name: "contracts", run: () => assertContractsUi(browser, errors, origin) },
       { name: "beat-zero-preview", run: () => assertBeatZero(browser, errors, origin, false) },
       { name: "consent-prod", run: () => assertConsentProd(browser, errors) },
     ];
