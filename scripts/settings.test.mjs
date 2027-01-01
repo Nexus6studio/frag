@@ -31,7 +31,15 @@ function host(storage) {
 
 test("a round trip saves one versioned record and loads it back", () => {
   const storage = memory();
-  const next = { sensitivity: 0.2, fov: 100, muted: true, invertY: true, speedometer: true };
+  const next = {
+    sensitivity: 0.2,
+    fov: 100,
+    muted: true,
+    invertY: true,
+    speedometer: true,
+    padSensitivity: 180,
+    padInvertY: false,
+  };
   saveSettings(next, host(storage));
   assert.deepEqual(storage.keys(), [SETTINGS_KEY]);
   assert.equal(SETTINGS_KEY, "frag:settings:v1");
@@ -96,6 +104,8 @@ test("out-of-range numbers clamp and bad fields fall back", () => {
     muted: false,
     invertY: false,
     speedometer: true,
+    padSensitivity: 180,
+    padInvertY: false,
   });
 
   storage.setItem(
@@ -108,6 +118,8 @@ test("out-of-range numbers clamp and bad fields fall back", () => {
     muted: false,
     invertY: false,
     speedometer: true,
+    padSensitivity: 180,
+    padInvertY: false,
   });
 
   storage.setItem(SETTINGS_KEY, JSON.stringify({ sensitivity: "0.2", fov: null }));
@@ -129,6 +141,8 @@ test("a missing field keeps that default and does not rewrite storage", () => {
     muted: false,
     invertY: false,
     speedometer: true,
+    padSensitivity: 180,
+    padInvertY: false,
   });
   assert.equal(storage.getItem(SETTINGS_KEY), raw);
 
@@ -170,6 +184,22 @@ test("getItem, setItem, and localStorage access can throw without a console erro
     console.error = original;
   }
   assert.deepEqual(errors, []);
+});
+
+test("old settings records gain pad defaults and load with no throw", () => {
+  const storage = memory();
+  storage.setItem(
+    SETTINGS_KEY,
+    JSON.stringify({ sensitivity: 0.2, fov: 100, muted: true, invertY: true, speedometer: false }),
+  );
+  const loaded = loadSettings(host(storage));
+  assert.equal(loaded.sensitivity, 0.2);
+  assert.equal(loaded.fov, 100);
+  assert.equal(loaded.muted, true);
+  assert.equal(loaded.invertY, true);
+  assert.equal(loaded.speedometer, false);
+  assert.equal(loaded.padSensitivity, DEFAULT_SETTINGS.padSensitivity);
+  assert.equal(loaded.padInvertY, DEFAULT_SETTINGS.padInvertY);
 });
 
 test("changing a setting and changing it back leaves storage empty", () => {

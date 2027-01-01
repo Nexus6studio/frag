@@ -20,6 +20,9 @@ export function mountSettingsControls(
   const mute = control<HTMLInputElement>(root, "mute");
   const invert = control<HTMLInputElement>(root, "invert-y");
   const speedometer = control<HTMLInputElement>(root, "speedometer");
+  const padSensitivity = root.querySelector<HTMLInputElement>('[data-setting="pad-sensitivity"]');
+  const padSensitivityValue = root.querySelector<HTMLElement>('[data-for="pad-sensitivity"]');
+  const padInvert = root.querySelector<HTMLInputElement>('[data-setting="pad-invert-y"]');
 
   function paint(settings: PlayerSettings): void {
     sensitivity.value = settings.sensitivity.toFixed(2);
@@ -29,6 +32,11 @@ export function mountSettingsControls(
     mute.checked = settings.muted;
     invert.checked = settings.invertY;
     speedometer.checked = settings.speedometer;
+    if (padSensitivity && padSensitivityValue) {
+      padSensitivity.value = String(Math.round(settings.padSensitivity));
+      padSensitivityValue.textContent = String(Math.round(settings.padSensitivity));
+    }
+    if (padInvert) padInvert.checked = settings.padInvertY;
   }
 
   function commit(): void {
@@ -38,9 +46,12 @@ export function mountSettingsControls(
       muted: mute.checked,
       invertY: invert.checked,
       speedometer: speedometer.checked,
+      padSensitivity: padSensitivity ? Number(padSensitivity.value) : undefined,
+      padInvertY: padInvert ? padInvert.checked : undefined,
     });
     sensitivityValue.textContent = next.sensitivity.toFixed(2);
     fovValue.textContent = String(Math.round(next.fov));
+    if (padSensitivityValue) padSensitivityValue.textContent = String(Math.round(next.padSensitivity));
     onChange(next);
   }
 
@@ -57,6 +68,8 @@ export function mountSettingsControls(
   mute.addEventListener("change", commit);
   invert.addEventListener("change", commit);
   speedometer.addEventListener("change", commit);
+  padSensitivity?.addEventListener("input", commit);
+  padInvert?.addEventListener("change", commit);
 
   return {
     setMuted(muted: boolean): void {

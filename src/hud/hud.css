@@ -618,6 +618,18 @@ html[data-cursor="none"] canvas {
   max-width: 100%;
 }
 
+#play-again:focus-visible,
+#play-daily:focus-visible,
+#copy-score:focus-visible,
+#save-card:focus-visible,
+#play-again.pad-focus,
+#play-daily.pad-focus,
+#copy-score.pad-focus,
+#save-card.pad-focus {
+  outline: 2px solid #00e5ff;
+  outline-offset: 3px;
+}
+
 #play-again,
 #play-daily,
 #copy-score,

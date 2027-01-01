@@ -150,9 +150,25 @@
         cursor: pointer;
       }
 
-      button:focus-visible {
+      button:focus-visible,
+      button.pad-focus,
+      a.pad-focus,
+      input.pad-focus {
         outline: 2px solid #00e5ff;
         outline-offset: 3px;
+      }
+
+      #title-pad-hint {
+        margin: 4px 0 0;
+        color: #d5d8e2;
+        font-size: 16px;
+        line-height: 1.35;
+        text-transform: none;
+      }
+
+      #title-pad-hint[hidden],
+      [data-pad-setting][hidden] {
+        display: none;
       }
 
       .build-hash {
@@ -673,6 +689,7 @@
         <div id="title-card" class="panel title-card">
           <h1 id="title-wordmark" class="wordmark">FRAG</h1>
           <p id="title-warning" class="title-warning">Contains blood and gibs on fictional enemies, plus flashing lights.</p>
+          <p id="title-pad-hint" class="title-warning" hidden>Controller connected · A to start</p>
           <p id="title-about" class="title-about">
             FRAG is a free browser FPS. Fight in a cyberpunk arena with no install. Two levels come with it: the Atrium and the Coolant Yard.
           </p>
@@ -728,6 +745,15 @@
               <label class="setting-check">
                 <input data-setting="invert-y" type="checkbox" />
                 <span class="setting-label">Invert Y</span>
+              </label>
+              <label class="setting" data-pad-setting hidden>
+                <span class="setting-label">Controller look</span>
+                <span class="setting-value" data-for="pad-sensitivity">180</span>
+                <input data-setting="pad-sensitivity" type="range" min="40" max="360" step="10" value="180" />
+              </label>
+              <label class="setting-check" data-pad-setting hidden>
+                <input data-setting="pad-invert-y" type="checkbox" />
+                <span class="setting-label">Controller invert Y</span>
               </label>
               <label class="setting-check">
                 <input data-setting="speedometer" type="checkbox" checked />
@@ -849,6 +875,15 @@
             <label class="setting-check">
               <input id="setting-invert-y" data-setting="invert-y" type="checkbox" />
               <span class="setting-label">Invert Y</span>
+            </label>
+            <label class="setting" data-pad-setting hidden>
+              <span class="setting-label">Controller look</span>
+              <span class="setting-value" data-for="pad-sensitivity">180</span>
+              <input data-setting="pad-sensitivity" type="range" min="40" max="360" step="10" value="180" />
+            </label>
+            <label class="setting-check" data-pad-setting hidden>
+              <input data-setting="pad-invert-y" type="checkbox" />
+              <span class="setting-label">Controller invert Y</span>
             </label>
             <label class="setting-check">
               <input id="setting-speedometer" data-setting="speedometer" type="checkbox" checked />

@@ -9,6 +9,10 @@ export const SENSITIVITY_MIN = 0.05;
 export const SENSITIVITY_MAX = 0.3;
 export const FOV_MIN = 90;
 export const FOV_MAX = 115;
+/** Gamepad look, degrees per second at full stick after the response curve. */
+export const PAD_SENSITIVITY_MIN = 40;
+export const PAD_SENSITIVITY_MAX = 360;
+export const PAD_SENSITIVITY_DEFAULT = 180;
 
 export interface PlayerSettings {
   sensitivity: number;
@@ -17,6 +21,8 @@ export interface PlayerSettings {
   invertY: boolean;
   /** Bottom-center m/s readout. On until the player turns it off. */
   speedometer: boolean;
+  padSensitivity: number;
+  padInvertY: boolean;
 }
 
 export const DEFAULT_SETTINGS: PlayerSettings = {
@@ -25,6 +31,8 @@ export const DEFAULT_SETTINGS: PlayerSettings = {
   muted: false,
   invertY: false,
   speedometer: true,
+  padSensitivity: PAD_SENSITIVITY_DEFAULT,
+  padInvertY: false,
 };
 
 export interface SettingsStorage {
@@ -57,9 +65,12 @@ export function sanitizeSettings(input: unknown): PlayerSettings {
     muted?: unknown;
     invertY?: unknown;
     speedometer?: unknown;
+    padSensitivity?: unknown;
+    padInvertY?: unknown;
   };
   const sensitivity = finite(record.sensitivity);
   const fov = finite(record.fov);
+  const padSensitivity = finite(record.padSensitivity);
   return {
     sensitivity:
       sensitivity === null ? DEFAULT_SETTINGS.sensitivity : clamp(sensitivity, SENSITIVITY_MIN, SENSITIVITY_MAX),
@@ -67,6 +78,11 @@ export function sanitizeSettings(input: unknown): PlayerSettings {
     muted: typeof record.muted === "boolean" ? record.muted : DEFAULT_SETTINGS.muted,
     invertY: typeof record.invertY === "boolean" ? record.invertY : DEFAULT_SETTINGS.invertY,
     speedometer: typeof record.speedometer === "boolean" ? record.speedometer : DEFAULT_SETTINGS.speedometer,
+    padSensitivity:
+      padSensitivity === null
+        ? DEFAULT_SETTINGS.padSensitivity
+        : clamp(padSensitivity, PAD_SENSITIVITY_MIN, PAD_SENSITIVITY_MAX),
+    padInvertY: typeof record.padInvertY === "boolean" ? record.padInvertY : DEFAULT_SETTINGS.padInvertY,
   };
 }
 
@@ -96,7 +112,9 @@ function matchesDefault(settings: PlayerSettings): boolean {
     settings.fov === DEFAULT_SETTINGS.fov &&
     settings.muted === DEFAULT_SETTINGS.muted &&
     settings.invertY === DEFAULT_SETTINGS.invertY &&
-    settings.speedometer === DEFAULT_SETTINGS.speedometer
+    settings.speedometer === DEFAULT_SETTINGS.speedometer &&
+    settings.padSensitivity === DEFAULT_SETTINGS.padSensitivity &&
+    settings.padInvertY === DEFAULT_SETTINGS.padInvertY
   );
 }
 
@@ -117,6 +135,8 @@ export function saveSettings(settings: PlayerSettings, store: SettingsHost = win
         muted: clean.muted,
         invertY: clean.invertY,
         speedometer: clean.speedometer,
+        padSensitivity: clean.padSensitivity,
+        padInvertY: clean.padInvertY,
       }),
     );
   } catch {

@@ -93,6 +93,8 @@ export interface LookOptions {
 
 export interface LookRig {
   apply(movementX: number, movementY: number): void;
+  /** Gamepad look. `stickX` / `stickY` are curved deflections in -1..1. */
+  applyPad(stickX: number, stickY: number, dt: number, sensitivity: number, invertY: boolean): void;
   nudgeSensitivity(direction: -1 | 1): void;
   setSensitivity(next: number): void;
   setInvertY(invert: boolean): void;
@@ -141,6 +143,14 @@ export function createLook(camera: PerspectiveCamera, options?: LookOptions): Lo
     apply(movementX: number, movementY: number): void {
       if (movementX === 0 && movementY === 0) return;
       const next = applyMouseLook(yaw, pitch, movementX, movementY, sensitivity, invertY);
+      yaw = next.yaw;
+      pitch = next.pitch;
+      write();
+    },
+    applyPad(stickX: number, stickY: number, dt: number, padSensitivity: number, padInvertY: boolean): void {
+      if (!(dt > 0) || (stickX === 0 && stickY === 0)) return;
+      if (!Number.isFinite(padSensitivity) || padSensitivity <= 0) return;
+      const next = applyMouseLook(yaw, pitch, stickX * padSensitivity * dt, stickY * padSensitivity * dt, 1, padInvertY);
       yaw = next.yaw;
       pitch = next.pitch;
       write();
