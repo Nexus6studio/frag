@@ -49,7 +49,9 @@ Looking and buttons are read from one input state each frame. `down` is held. `p
 | M | `mute` | Toggle procedural audio. The HUD shows MUTE while silenced. The pause card's mute box is the same switch, and it is saved with the other pause settings. Works while paused, and it does not start play. |
 | `[` `]` | `sensDown` `sensUp` | Temporary mouse sensitivity. Not saved. |
 
-There is no gamepad or touch input.
+Controller: left stick moves, right stick looks, A jumps, RT fires, LT charges the burst, LB and RB swap weapons, Start pauses. Standard layout, such as Xbox or PlayStation controllers.
+
+There is no touch input.
 
 Default look sensitivity is 0.12° per pointer-lock pixel (`movementX` / `movementY`). The pause card can set 0.05°–0.30°. The Pointer Lock specification reports those deltas in CSS pixels. Frag does not scale them by `devicePixelRatio`, so one CSS pixel of mouse travel is the same angle at every display scale. Pointer acceleration applied by the operating system is left as the browser reports it. `[` and `]` step the live sensitivity by 0.02° while playing and are not saved. The debug readout shows FPS, camera position, yaw, pitch, sensitivity, planar speed, and whether the body is grounded. Sensitivity, field of view, mute, and invert Y are saved under `frag:settings:v1` when they change.
 

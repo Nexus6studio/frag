@@ -9,7 +9,7 @@ import { MUTATORS } from "./mutator.ts";
 export const DAILY_PAGE_URL = `${PROD_ORIGIN}/daily/`;
 export const DAILY_PAGE_TITLE = "FRAG — daily challenge and mutators";
 export const DAILY_PAGE_DESCRIPTION =
-  "FRAG daily challenge. One UTC-seeded run per day. Daily mutators, medals, and a local streak. Keyboard and mouse.";
+  "FRAG daily challenge. One UTC-seeded run per day. Daily mutators, medals, and a local streak. Keyboard and mouse, or a controller.";
 
 const GAME_URL = `${PROD_ORIGIN}/`;
 const GUIDE_URL = `${PROD_ORIGIN}/guide/`;
@@ -187,7 +187,7 @@ export function dailyPage(portal = false): string {
       <p>${CONTENT_WARNING}</p>
       <p><a class="play" id="daily-play" href="${GAME_URL}">Play today's Daily</a><button class="copy" id="daily-copy" type="button">${COPY_LABEL}</button></p>
       <p><a href="${GUIDE_URL}">Guide</a> <a href="${PRESS_URL}">Press</a> <a href="${ARENAS_URL}">Arenas</a> <a href="${MUTATORS_URL}">Mutators</a> <a href="${CHANGELOG_URL}">Changelog</a></p>
-      <p>FRAG needs a keyboard and mouse. Touch alone can't play.</p>
+      <p>FRAG needs a keyboard and mouse, or a controller. Touch alone can't play.</p>
       <h2>How the Daily works</h2>
       <p>The Daily is one UTC-seeded run per day. Every browser plays the same level, seed, and mutator that day.</p>
       <p>The daily best and the streak stay on this device. There are no ads, no accounts, and scores stay on this device.</p>

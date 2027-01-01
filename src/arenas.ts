@@ -7,7 +7,7 @@ import { MEDAL_TABLE } from "./medals.ts";
 export const ARENAS_URL = `${PROD_ORIGIN}/arenas/`;
 export const ARENAS_TITLE = "FRAG — arenas and enemies";
 export const ARENAS_DESCRIPTION =
-  "FRAG levels, enemies, and medal thresholds. The Atrium and the Coolant Yard. Keyboard and mouse.";
+  "FRAG levels, enemies, and medal thresholds. The Atrium and the Coolant Yard. Keyboard and mouse, or a controller.";
 
 const GAME_URL = `${PROD_ORIGIN}/`;
 const GUIDE_URL = `${PROD_ORIGIN}/guide/`;
@@ -148,7 +148,7 @@ export function arenasPage(portal = false): string {
       <p>${CONTENT_WARNING}</p>
       <p><a class="play" href="${GAME_URL}">Play now</a></p>
       <p><a href="${GUIDE_URL}">Guide</a> <a href="${PRESS_URL}">Press</a> <a href="${MUTATORS_URL}">Mutators</a> <a href="${DAILY_URL}">Daily</a> <a href="${CHANGELOG_URL}">Changelog</a></p>
-      <p>FRAG needs a keyboard and mouse. Touch alone can't play.</p>
+      <p>FRAG needs a keyboard and mouse, or a controller. Touch alone can't play.</p>
       <h2>Levels</h2>
       <p>The Atrium. An enclosed arena with a central well, a concourse, catwalks, ramps, and stairs. Falling through the floor respawns you on the south concourse. <a href="${GAME_URL}?level=atrium">Play the Atrium</a>.</p>
       <p>The Coolant Yard. An open rooftop with coolant trenches, tanks, a raised control booth, and one jump pad. <a href="${GAME_URL}?level=yard">Play the Coolant Yard</a>.</p>

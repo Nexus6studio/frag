@@ -215,7 +215,7 @@ ${head(mutatorPageTitle(id), mutatorPageDescription(id), mutatorPageUrl(id), ima
       <p><a class="play" href="${mutatorPlayUrl(id)}">Play now</a></p>
       <p>${others}</p>
       <p><a href="${MUTATORS_URL}">Mutators</a> <a href="${DAILY_URL}">Daily</a> <a href="${ARENAS_URL}">Arenas</a></p>
-      <p>FRAG needs a keyboard and mouse. Touch alone can't play.</p>
+      <p>FRAG needs a keyboard and mouse, or a controller. Touch alone can't play.</p>
     </main>
   </body>
 </html>

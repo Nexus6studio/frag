@@ -210,6 +210,10 @@ test("the built site serves crawl files, a press page, and a guide", { timeout: 
   assert.match(llms, /Atrium/);
   assert.match(llms, /Coolant Yard/);
   assert.match(llms, /Controls:/);
+  assert.match(
+    llms,
+    /Controller: left stick moves, right stick looks, A jumps, RT fires, LT charges the burst, LB and RB swap weapons, Start pauses\. Standard layout, such as Xbox or PlayStation controllers\./,
+  );
   assert.match(llms, /\?level=&seed=&beat=&wave=/);
   assert.match(llms, /&daily=YYYY-MM-DD/);
   assert.match(llms, /&mutator=<id>/);

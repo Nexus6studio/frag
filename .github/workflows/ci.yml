@@ -34,7 +34,7 @@ jobs:
       - name: Fetch main for the public copy check
         run: git fetch --no-tags origin main
 
-      - name: Public copy byte-identical to main
+      - name: Public copy matches main plus controller strings
         run: node scripts/diff-public-copy.mjs
 
       - name: Install Playwright Chromium
@@ -46,8 +46,11 @@ jobs:
       - name: Headless smoke test
         run: npm run smoke
 
-      - name: Built public copy byte-identical to main
+      - name: Built public copy matches main plus controller strings
         run: node scripts/diff-public-copy.mjs
+
+      - name: Grep built public copy for controller strings
+        run: node scripts/grep-public-copy.mjs dist
 
       - name: Gamepad headless
         run: node --experimental-strip-types scripts/gamepad-headless.mjs

@@ -64,7 +64,9 @@ test("arenas and daily pages match live mutators, medals, crawl files, and warni
   for (const html of [arenas, daily]) {
     assert.equal(html.split(CONTENT_WARNING).length - 1, 1);
     assert.ok(html.indexOf(CONTENT_WARNING) < firstPlayIndex(html), "warning must precede the play link");
-    assert.match(html, /keyboard and mouse/);
+    assert.match(html, /keyboard and mouse, or a controller/);
+    assert.match(html, /FRAG needs a keyboard and mouse, or a controller\. Touch alone can't play\./);
+    assert.doesNotMatch(html, /FRAG needs a keyboard and mouse\. Touch alone can't play\./);
     assert.match(html, /Nexus6Studio/);
     const visible = html
       .replace(/<!DOCTYPE html>/i, "")

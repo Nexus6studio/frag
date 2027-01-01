@@ -7466,8 +7466,8 @@ function readTouchWarning() {
 function assertTouchWarningShown(state, errors, label) {
   if (!state?.present || !state.shown) errors.push(`${label}: touch warning hidden`);
   if (state?.role !== "alertdialog") errors.push(`${label}: role is ${JSON.stringify(state?.role)}`);
-  if (state?.heading !== "Keyboard and mouse") errors.push(`${label}: heading is ${JSON.stringify(state?.heading)}`);
-  if (state?.body !== "FRAG needs a keyboard and mouse. Touch alone can't play.") {
+  if (state?.heading !== "Keyboard and mouse, or a controller") errors.push(`${label}: heading is ${JSON.stringify(state?.heading)}`);
+  if (state?.body !== "FRAG needs a keyboard and mouse, or a controller. Touch alone can't play.") {
     errors.push(`${label}: body is ${JSON.stringify(state?.body)}`);
   }
   if (state?.button !== "Play anyway") errors.push(`${label}: button is ${JSON.stringify(state?.button)}`);

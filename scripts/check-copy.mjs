@@ -16,7 +16,7 @@ const PRESS_DESCRIPTION =
   "FRAG is a free first-person shooter that runs in a desktop browser, with nothing to install.";
 const PRESS_PITCH =
   `${PRESS_DESCRIPTION} You take a flechette carbine into the Atrium or the Coolant Yard and fight until you drop.`;
-const FAQ_ANSWER = "No. FRAG needs a keyboard and mouse. Touch alone can't play.";
+const FAQ_ANSWER = "No. FRAG needs a keyboard and mouse, or a controller. Touch alone can't play.";
 const SOURCE_URL = "https://github.com/Nexus6studio/frag";
 
 const failures = [];
