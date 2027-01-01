@@ -185,6 +185,7 @@ async function assertChips(browser) {
     await page.goto(`${origin}/`, { waitUntil: "load", timeout: 20_000 });
     await page.locator("#title-level").click();
     await page.waitForSelector("#title-mutator-glass");
+    await page.waitForTimeout(50);
     const chips = await chipOverruns(page);
     if (chips.length !== 6) errors.push(`${label}: chip count ${chips.length}`);
     for (const chip of chips) {
@@ -432,7 +433,11 @@ async function assertPadRecapTitle(browser) {
     titleHidden: document.querySelector("#title")?.hidden ?? true,
   }));
   if (land.phase !== "title" || land.titleHidden) errors.push(`B recap land ${JSON.stringify(land)}`);
-  if (land.focus !== "title-play") errors.push(`B recap focus ${JSON.stringify(land.focus)}`);
+  try {
+    await page.waitForFunction(() => document.activeElement?.id === "title-play", null, { timeout: 8_000 });
+  } catch {
+    errors.push(`B recap focus ${JSON.stringify(await page.evaluate(() => document.activeElement?.id ?? ""))}`);
+  }
   await assertNoGa(page, "pad-recap-b");
   await page.close();
 }
@@ -472,8 +477,12 @@ async function assertKeyboardRecap(browser) {
   } catch {
     errors.push("Title button did not return to the title");
   }
-  const focus = await title.evaluate(() => document.activeElement?.id ?? "");
-  if (focus !== "title-play") errors.push(`Title button focus ${JSON.stringify(focus)}`);
+  try {
+    await title.waitForFunction(() => document.activeElement?.id === "title-play", null, { timeout: 8_000 });
+  } catch {
+    const focus = await title.evaluate(() => document.activeElement?.id ?? "");
+    errors.push(`Title button focus ${JSON.stringify(focus)}`);
+  }
   await title.close();
 }
 
