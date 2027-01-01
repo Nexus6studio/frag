@@ -6,6 +6,9 @@
 // polish. Public slices of index.html and dist/index.html still match main
 // byte for byte: title, meta, canonical, JSON-LD, #title-warning, #title-about,
 // and the touch warning block.
+// Weekly lines are stripped from the working tree only while the base still
+// lacks them. After the Weekly merge, origin/main already has those lines, so
+// the check compares the tree as-is and stays idempotent on main.
 
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -251,7 +254,6 @@ function stripWeekly(file, text) {
     next = next.replace(",\n      #weekly-line {", " {");
     next = next.replace("\n      #weekly-line[hidden],", "");
     next = next.replace("\n      .title-card:has(#title-level-panel:not([hidden])) #weekly-line,", "");
-    next = next.replace("        padding: 3px 12px;", "        padding: 4px 12px;");
   }
   if (file === "src/crawl.ts") {
     next = next.replace(`\n    "",\n    "${WEEKLY_LLMS}",`, "");
@@ -267,6 +269,14 @@ function stripWeekly(file, text) {
     next = next.replace(/\n    <script>\(function\(\)\{function isoWeekId[\s\S]*?<\/script>/, "");
   }
   return next;
+}
+
+/** Keep Weekly copy when the base already has it. Strip it only on a pre-Weekly base. */
+function comparable(file, baseline, text) {
+  if (baseline.includes("?weekly=") || baseline.includes("Weekly Gauntlet") || baseline.includes('id="title-weekly"')) {
+    return text;
+  }
+  return stripWeekly(file, text);
 }
 
 ensureBase();
@@ -293,7 +303,7 @@ function ensureMainDist() {
 
 for (const file of SOURCE_FILES) {
   const before = applyAllowed(file, show(file));
-  const after = stripWeekly(file, fs.readFileSync(path.join(root, file), "utf8"));
+  const after = comparable(file, before, fs.readFileSync(path.join(root, file), "utf8"));
   if (before !== after) errors.push(`${file} differs from ${base} beyond the FRAG-063B copy`);
 }
 
@@ -334,7 +344,7 @@ if (fs.existsSync(dist)) {
       continue;
     }
     const before = stableAssets(applyAllowed(file, fs.readFileSync(other, "utf8")));
-    if (before !== stableAssets(stripWeekly(file, after))) {
+    if (before !== stableAssets(comparable(file, before, after))) {
       errors.push(`dist/${file} differs from ${base} beyond the FRAG-063B copy`);
     }
   }
