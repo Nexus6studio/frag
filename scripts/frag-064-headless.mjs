@@ -273,11 +273,22 @@ async function assertSettingsHint(browser) {
   await page.close();
 }
 
+async function waitTitleReady(page) {
+  await page.waitForSelector("canvas", { timeout: 20_000 });
+  await page.waitForFunction(
+    () => document.querySelector("#app-shell")?.getAttribute("data-phase") === "title",
+    null,
+    { timeout: 20_000 },
+  );
+}
+
 async function waitDead(page, label) {
   try {
-    await page.waitForFunction(() => document.querySelector("#hud")?.getAttribute("data-mode") === "dead", null, {
-      timeout: 25_000,
-    });
+    await page.waitForFunction(() => {
+      const hud = document.querySelector("#hud");
+      const death = document.querySelector("#death-recap");
+      return hud?.getAttribute("data-mode") === "dead" && death instanceof HTMLElement && death.hidden === false;
+    }, null, { timeout: 25_000 });
   } catch {
     errors.push(`${label}: recap did not appear`);
   }
@@ -338,6 +349,7 @@ async function assertRecapMutators(browser) {
         window.__fragBenchFrags = 1;
       });
       await page.goto(`${origin}${run.url}`, { waitUntil: "load", timeout: 20_000 });
+      await waitTitleReady(page);
       await page.locator("#title-play").click();
       await waitDead(page, label);
       const report = await mutatorLabels(page);
@@ -411,8 +423,7 @@ async function assertPadRecapTitle(browser) {
     window.__fragBenchHp = 1;
   });
   await page.goto(`${origin}/`, { waitUntil: "load", timeout: 20_000 });
-  await page.waitForSelector("canvas", { timeout: 20_000 });
-  await page.waitForTimeout(200);
+  await waitTitleReady(page);
   await pulse(page, 0);
   await waitDead(page, "pad-recap-b");
   await page.waitForTimeout(1100);
@@ -450,6 +461,7 @@ async function assertKeyboardRecap(browser) {
     window.__fragBenchHp = 1;
   });
   await restart.goto(`${origin}/`, { waitUntil: "load", timeout: 20_000 });
+  await waitTitleReady(restart);
   await restart.locator("#title-play").click();
   await waitDead(restart, "keyboard-recap");
   await restart.waitForTimeout(1100);
@@ -467,6 +479,7 @@ async function assertKeyboardRecap(browser) {
     window.__fragBenchHp = 1;
   });
   await title.goto(`${origin}/`, { waitUntil: "load", timeout: 20_000 });
+  await waitTitleReady(title);
   await title.locator("#title-play").click();
   await waitDead(title, "mouse-title");
   await title.waitForTimeout(1100);
