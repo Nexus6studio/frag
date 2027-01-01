@@ -28,6 +28,7 @@ import { HIT_FLASH_SECONDS } from "./feel.ts";
 import { createBloodGore, type GoreDecal, type GorePart } from "./gore.ts";
 import type { HitboxHandle, HitboxWorld } from "./hitbox.ts";
 import { playerHitboxes } from "./hitbox.ts";
+import { noteKill, setFragSource } from "./run-tally.ts";
 import {
   CAPSULE_HEIGHT,
   CAPSULE_RADIUS,
@@ -258,6 +259,7 @@ export function createRusherSim(options: RusherOptions): RusherSim {
     options.onEvent?.({ type: "enemy-kill" });
     gore.burst(unit.position, hull);
     director?.noteFrag();
+    noteKill("rusher");
     if (aliveCount() === 0) options.onCleared?.();
   }
 
@@ -563,6 +565,7 @@ export function createRusherSim(options: RusherOptions): RusherSim {
       }
     },
     killAlive(): void {
+      setFragSource("other");
       for (let i = 0; i < units.length; i += 1) {
         const unit = units[i]!;
         if (!unit.alive) continue;

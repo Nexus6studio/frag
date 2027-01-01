@@ -2541,6 +2541,7 @@ async function assertShellFlow(page, errors) {
     if (!deathRecorded) return true;
     if (key === "frag:scores:v1") return false;
     if (key === "frag:record:v1" && !unrecorded) return false;
+    if (key === "frag:contracts:v1" && !unrecorded) return false;
     return true;
   });
   if (unexpected.length > 0) errors.push(`localStorage was written: ${unexpected.join(", ")}`);
@@ -2549,6 +2550,9 @@ async function assertShellFlow(page, errors) {
   }
   if (deathRecorded && !unrecorded && !keys.includes("frag:record:v1")) {
     errors.push("death did not store the service record");
+  }
+  if (deathRecorded && !unrecorded && !keys.includes("frag:contracts:v1")) {
+    errors.push("death did not store contracts");
   }
 
   await page.reload({ waitUntil: "load", timeout: 15_000 });
@@ -3535,7 +3539,7 @@ async function runDevSmoke(browser, errors) {
       errors.push(`dev restart counters frags ${restarted.frags} waves ${restarted.wavesCleared}`);
     }
     const storedKeys = restarted.stored.slice().sort();
-    if (storedKeys.join(",") !== "frag:record:v1,frag:scores:v1") {
+    if (storedKeys.join(",") !== "frag:contracts:v1,frag:record:v1,frag:scores:v1") {
       errors.push(`dev local scores missing: ${restarted.stored.join(", ")}`);
     }
     if (!(Math.abs(restarted.yaw ?? 99) < 1) || !(Math.abs(restarted.pitch ?? 99) < 1)) {
@@ -7083,9 +7087,9 @@ async function assertDailyRun(browser, errors) {
     if (!hooked.keepHidden || hooked.keep !== "") {
       errors.push(`streak 1 showed a keep line ${JSON.stringify(hooked.keep)}`);
     }
-    const dailyKeys = new Set(["frag:daily:v1", "frag:record:v1", "frag:scores:v1"]);
+    const dailyKeys = new Set(["frag:contracts:v1", "frag:daily:v1", "frag:record:v1", "frag:scores:v1"]);
     const extraKeys = hooked.keys.filter((key) => !dailyKeys.has(key));
-    const missingDaily = ["frag:daily:v1", "frag:record:v1", "frag:scores:v1"].filter((key) => !hooked.keys.includes(key));
+    const missingDaily = ["frag:contracts:v1", "frag:daily:v1", "frag:record:v1", "frag:scores:v1"].filter((key) => !hooked.keys.includes(key));
     if (extraKeys.length > 0 || missingDaily.length > 0) {
       errors.push(`daily storage keys ${hooked.keys.join(", ")}`);
     }

@@ -29,6 +29,7 @@ import { ATRIUM_BOUNDS, type ArenaBounds } from "./bounds.ts";
 import type { CueListener } from "./cues.ts";
 import { playerHitboxes, type HitboxSweep, type HitboxWorld } from "./hitbox.ts";
 import { chargeScale } from "./mutator.ts";
+import { setFragSource } from "./run-tally.ts";
 import type { Hull, Vec3 } from "./move.ts";
 import type { PlayerStore } from "./player/state.ts";
 import { traceSegment, type TraceHit } from "./trace.ts";
@@ -770,6 +771,7 @@ function stepSlot(slot: FlechetteSlot, dt: number): void {
     remain -= used;
 
     if (hit) {
+      setFragSource(slot.damage === QUILL_BURST_DAMAGE ? "burst" : "carbine");
       hit(slot.damage);
       if (slot.pierce > 0) {
         slot.pierce -= 1;

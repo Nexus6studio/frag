@@ -22,8 +22,8 @@ export interface Fight {
   update(dt: number, feet: Vec3): void;
   /** Age enemy hit flashes without stepping the fight. */
   tickFlash(dt: number): void;
-  /** Shove the living enemy nearest `point` along `dir`. */
-  shoveNear(point: Vec3, dir: Vec3, meters: number): void;
+  /** Shove the living enemy nearest `point` along `dir`. True when a living enemy was shoved. */
+  shoveNear(point: Vec3, dir: Vec3, meters: number): boolean;
   killAll(): void;
   /** Drop blood on one living rusher, or an enforcer if no rusher is up. The roster stays. */
   spillGore(): boolean;
@@ -219,10 +219,10 @@ export function createFight(options: {
       enforcers.tickFlash(dt);
       rushers.tickFlash(dt);
     },
-    shoveNear(point: Vec3, dir: Vec3, meters: number): void {
-      if (!(meters > 0) || !Number.isFinite(meters)) return;
+    shoveNear(point: Vec3, dir: Vec3, meters: number): boolean {
+      if (!(meters > 0) || !Number.isFinite(meters)) return false;
       const len = Math.hypot(dir.x, dir.z);
-      if (!(len > 1e-6)) return;
+      if (!(len > 1e-6)) return false;
       const dx = (dir.x / len) * meters;
       const dz = (dir.z / len) * meters;
       let best = 1.4;
@@ -264,6 +264,8 @@ export function createFight(options: {
       if (kind === "wisp") wisps.shove(index, dx, dz);
       else if (kind === "enforcer") enforcers.shove(index, dx, dz);
       else if (kind === "rusher") rushers.shove(index, dx, dz);
+      else return false;
+      return true;
     },
     killAll(): void {
       enforcers.killAlive();

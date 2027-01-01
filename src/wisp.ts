@@ -22,6 +22,7 @@ import type { CueListener } from "./cues.ts";
 import { HIT_FLASH_SECONDS } from "./feel.ts";
 import type { HitboxHandle, HitboxWorld } from "./hitbox.ts";
 import { playerHitboxes } from "./hitbox.ts";
+import { noteKill, setFragSource } from "./run-tally.ts";
 import { CAPSULE_HEIGHT, CAPSULE_RADIUS, EYE_HEIGHT, type BoxSolid, type Hull, type RampSolid, type Vec3 } from "./move.ts";
 import { brightenHex, scaledDamage } from "./mutator.ts";
 import { damagePlayer } from "./player/hurt.ts";
@@ -786,6 +787,7 @@ export function createWispSim(options: WispOptions): WispSim {
       }
     },
     killAlive(): void {
+      setFragSource("other");
       for (let i = 0; i < drones.length; i += 1) {
         const drone = drones[i]!;
         if (!drone.alive) continue;
@@ -925,6 +927,7 @@ export function createWispSim(options: WispOptions): WispSim {
     emitDeath(drone.position);
     options.onEvent?.({ type: "enemy-kill" });
     director.noteFrag();
+    noteKill("wisp");
     if (countAlive() === 0) battlefieldClear();
   }
 

@@ -21,7 +21,7 @@ import {
   type DailyView,
 } from "../daily.ts";
 import { MEDAL_COLOR, medalFor, medalGapLine, medalPaceLine, medalPaceRank, medalStamp, type MedalRank } from "../medals.ts";
-import { mutatorName, runMutatorLine } from "../mutator.ts";
+import { mutatorName, parseMutatorId, runMutatorLine } from "../mutator.ts";
 import {
   SAVE_CARD_LABEL,
   SAVED_LABEL,
@@ -31,6 +31,8 @@ import {
   runCardFilename,
   saveCardVisible,
 } from "../run-card.ts";
+import { applyContractRun } from "../contracts.ts";
+import { snapshotRunTally } from "../run-tally.ts";
 import { awardMedal, createRecordBook } from "../record.ts";
 import { COPY_LABEL, COPIED_LABEL, NO_NEW_BESTS, applyCopyFeedback, copyLabel, countsAsRun, createScoreBook, readClipboard, scoreFromRecap, scoreLine, unrecordedLine, writeScoreLine } from "../scores.ts";
 import { isPauseResume } from "../shell";
@@ -44,6 +46,9 @@ export function mountHud(
     challenge?: ChallengeTarget | null;
     /** Today's daily records a streak. A past day is a normal challenge. */
     daily?: DailySession | null;
+    /** Weekly gauntlet records contracts when the third round ends, not on a mid-round death. */
+    weekly?: boolean;
+    standardFreePlay?: boolean;
     /** One window mousedown already exists for fire. Death tracking uses that. */
     trackPointer?: (down: () => void, up: () => void) => void;
     /** Once per death. Streak is the daily streak after this run, otherwise 0. */
@@ -325,6 +330,22 @@ export function mountHud(
       });
       const n = dailyView ? Math.floor(dailyView.currentStreak) : 0;
       const streak = Number.isFinite(n) && n > 0 ? n : 0;
+      if (hooks?.weekly !== true) {
+        applyContractRun(globalThis as unknown as { localStorage: Storage }, {
+          day: utcDateKey(new Date()),
+          level: hooks?.share?.().level ?? "atrium",
+          run: scored,
+          mutator: parseMutatorId(hooks?.share?.().mutator ?? null),
+          standardFreePlay: hooks?.standardFreePlay === true,
+          daily: hooks?.daily?.day != null,
+          streak,
+          weeklyFinished: false,
+          weeklyTotal: 0,
+          weeklyRounds: [],
+          wave: scored.wave,
+          tally: snapshotRunTally(),
+        });
+      }
       hooks?.onRunEnd?.({ wave: scored.wave, frags: scored.frags, streak });
       return fresh;
     },
