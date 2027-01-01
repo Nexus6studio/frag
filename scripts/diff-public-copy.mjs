@@ -1,6 +1,7 @@
-// Public copy check for FRAG-063B. origin/main still has the keyboard-and-mouse
-// strings. This script applies the approved replacements to that baseline and
-// fails when the working tree (and dist/, when present) differs in any other way.
+// Public copy check for FRAG-063B. If origin/main still has the keyboard-and-mouse
+// strings, this script applies the approved replacements to that baseline. If
+// main already has the controller copy, the replacements are no-ops. Either way
+// it fails when the working tree (and dist/, when present) differs in any other way.
 
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -137,6 +138,7 @@ function applyChangelogJsonLd(text) {
 
 function bumpChangelogPositions(text) {
   if (!text.includes("2027-01-01 Controller support")) return text;
+  if (!text.includes('"position":1,"name":"2026-12-25 ')) return text;
   return text.replace(
     /"position":(\d+),"name":"(2026-12-\d{2} )/g,
     (_, position, rest) => `"position":${Number(position) + 1},"name":"${rest}`,
@@ -166,7 +168,7 @@ function applyAllowed(file, text) {
   next = replaceAll(next, GUIDE_DESC_OLD, GUIDE_DESC_NEW);
   next = replaceAll(next, ARENAS_DESC_OLD, ARENAS_DESC_NEW);
   next = replaceAll(next, DAILY_DESC_OLD, DAILY_DESC_NEW);
-  next = replaceAll(next, PRESS_CONTROLS_OLD, PRESS_CONTROLS_NEW);
+  if (!next.includes(PRESS_CONTROLS_NEW)) next = replaceAll(next, PRESS_CONTROLS_OLD, PRESS_CONTROLS_NEW);
   if (file === "index.html" || file.endsWith("index.html") && file === "index.html") {
     next = replaceAll(next, `id="touch-warning-title">${TOUCH_TITLE_OLD}<`, `id="touch-warning-title">${TOUCH_TITLE_NEW}<`);
   }
@@ -182,21 +184,25 @@ function applyAllowed(file, text) {
     );
   }
   if (file === "src/guide.ts") {
-    next = replaceAll(
-      next,
-      `["Does it work on a phone or tablet?", "${FAQ_NEW}"],`,
-      `["Does it work on a phone or tablet?", "${FAQ_NEW}"],\n  [\n    "Can I use a controller?",\n    "Yes. Connect an Xbox, PlayStation, or other standard controller before or during play. Look sensitivity and invert Y are in Settings once a controller is connected. Keyboard and mouse work the same as before.",\n  ],`,
-    );
+    if (!next.includes('"Can I use a controller?"')) {
+      next = replaceAll(
+        next,
+        `["Does it work on a phone or tablet?", "${FAQ_NEW}"],`,
+        `["Does it work on a phone or tablet?", "${FAQ_NEW}"],\n  [\n    "Can I use a controller?",\n    "Yes. Connect an Xbox, PlayStation, or other standard controller before or during play. Look sensitivity and invert Y are in Settings once a controller is connected. Keyboard and mouse work the same as before.",\n  ],`,
+      );
+    }
     if (!next.includes("CONTROLLER_LINE")) {
       next = next.replace(
         "export const GUIDE_DESCRIPTION =\n  \"" + GUIDE_DESC_NEW + "\";\n",
         "export const GUIDE_DESCRIPTION =\n  \"" + GUIDE_DESC_NEW + "\";\n\nconst CONTROLLER_LINE =\n  \"" + CONTROLLER_LINE + "\";\n",
       );
     }
-    next = next.replace(
-      '<ul id="controls">${controls}</ul>',
-      '<ul id="controls">${controls}</ul>\n      <p>${CONTROLLER_LINE}</p>',
-    );
+    if (!next.includes("<p>${CONTROLLER_LINE}</p>")) {
+      next = next.replace(
+        '<ul id="controls">${controls}</ul>',
+        '<ul id="controls">${controls}</ul>\n      <p>${CONTROLLER_LINE}</p>',
+      );
+    }
   }
   if (file === "guide/index.html" || file === "dist/guide/index.html") {
     next = applyGuideFaqJson(next);
@@ -210,10 +216,10 @@ function applyAllowed(file, text) {
       next = next.replace("</ul>\n      <h2>Weapons</h2>", `</ul>\n      <p>${CONTROLLER_LINE}</p>\n      <h2>Weapons</h2>`);
     }
   }
-  if (file === "src/crawl.ts") {
+  if (file === "src/crawl.ts" && !next.includes(`    "${CONTROLLER_LINE}",`)) {
     next = insertAfter(next, `    "${LLMS_CONTROLS}",\n    "",\n`, `    "${CONTROLLER_LINE}",\n    "",\n`);
   }
-  if (file === "llms.txt") {
+  if (file === "llms.txt" && !next.includes(`${CONTROLLER_LINE}\n`)) {
     next = insertAfter(next, `${LLMS_CONTROLS}\n\n`, `${CONTROLLER_LINE}\n\n`);
   }
   if (file === "src/changelog.ts") next = applyChangelogSource(next);
