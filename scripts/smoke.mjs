@@ -8272,6 +8272,9 @@ try {
     await assertArenasDaily(browser, origin, errors);
     await assertMutators(browser, origin, errors);
     await assertChangelog(browser, origin, errors);
+    for (const context of browser.contexts()) {
+      for (const open of context.pages()) await open.close().catch(() => {});
+    }
     await timeCase("weekly", () => assertWeekly(browser, origin, errors));
 
     if (errors.length > 0) {

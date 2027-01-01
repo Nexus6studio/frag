@@ -3,12 +3,60 @@
 // corrupt record becomes an empty week and does not log. A past or future
 // week link plays that week's rounds and writes nothing.
 
-import { PROD_ORIGIN, BEAT_MAX, clampSeed, SEED_MAX } from "./challenge.ts";
 import type { LevelId } from "./level.ts";
-import { higherMedal, type MedalRank } from "./medals.ts";
-import { fnv1a, mutatorFromHash, type MutatorId } from "./mutator.ts";
-import { countsAsRun, type ScoreHost, type ScoreStorage } from "./scores.ts";
-import { mulberry32 } from "./seed.ts";
+import type { MedalRank } from "./medals.ts";
+import type { MutatorId } from "./mutator.ts";
+import type { ScoreHost, ScoreStorage } from "./scores.ts";
+
+// Keep runtime imports off the shared analytics chunk so static pages stay
+// byte-identical to main. These helpers match the Daily and mutator tables.
+const PROD_ORIGIN = "https://frag.n6s.ai";
+const SEED_MAX = 2_147_483_647;
+const BEAT_MAX = 9_999;
+const MUTATOR_SALT = 0x6a09e667;
+const MUTATOR_IDS = ["low-grav", "glass", "rushers", "overcharge", "blackout"] as const;
+const RANK_ORDER: Record<MedalRank, number> = { bronze: 1, silver: 2, gold: 3 };
+
+function clampSeed(value: number): number {
+  if (value < 0) return 0;
+  if (value > SEED_MAX) return SEED_MAX;
+  return value;
+}
+
+function mulberry32(seed: number): () => number {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) | 0;
+    let t = Math.imul(state ^ (state >>> 15), 1 | state);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function fnv1a(text: string): number {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i += 1) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return h >>> 0;
+}
+
+function mutatorFromHash(hashed: number): MutatorId {
+  const unit = mulberry32((hashed ^ MUTATOR_SALT) >>> 0)();
+  const index = Math.min(MUTATOR_IDS.length - 1, Math.floor(unit * MUTATOR_IDS.length));
+  return MUTATOR_IDS[index]!;
+}
+
+function higherMedal(current: MedalRank | null, next: MedalRank | null): MedalRank | null {
+  if (!next) return current;
+  if (!current) return next;
+  return RANK_ORDER[next] > RANK_ORDER[current] ? next : current;
+}
+
+function countsAsWeekly(total: number): boolean {
+  return total >= 1;
+}
 
 export const WEEKLY_KEY = "frag:weekly:v1";
 
@@ -438,7 +486,7 @@ function applyRun(stored: StoredWeekly | null, week: string, run: WeeklyRunScore
   const weeksPlayed = sameWeek ? stored.weeksPlayed : (stored?.weeksPlayed ?? 0) + 1;
   let best = sameWeek ? stored.best : null;
   let medal = sameWeek ? stored.medal : null;
-  if (countsAsRun({ wave: 1, frags: clean.total, time: 0 })) {
+  if (countsAsWeekly(clean.total)) {
     if (!best || clean.total > best.total) {
       best = { total: clean.total, rounds: clean.rounds };
       medal = higherMedal(medal, weeklyMedalFor(clean.total));

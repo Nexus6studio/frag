@@ -23,21 +23,7 @@ import { mountPortal, portalBuild } from "./portal.ts";
 import { bootPwa } from "./pwa.ts";
 import { activeChallenge, applyShareMeta, harnessSeed, playMode, randomSeed } from "./challenge.ts";
 import { dailySession, startDailyClock } from "./daily.ts";
-import { lightScale, runMutatorLine, setActiveMutator, type MutatorId } from "./mutator.ts";
-import {
-  ROUND_SECONDS,
-  createWeeklyBook,
-  createWeeklyRun,
-  recordIfWeekly,
-  roundBannerText,
-  tickWeeklyRun,
-  weeklySession,
-  weeklyTotal,
-  type WeeklyRunState,
-} from "./weekly.ts";
-import type { LevelId } from "./level.ts";
-import type { Fight } from "./fight.ts";
-import type { PickupSim } from "./pickups.ts";
+import { lightScale, runMutatorLine, setActiveMutator } from "./mutator.ts";
 import { rollWavePlan } from "./seed.ts";
 import { waveSpawnCounts } from "./waves.ts";
 import { createYardNav } from "./yard-nav.ts";
@@ -103,6 +89,21 @@ import { exposeRunDebug } from "./wisp.ts";
 import { mountWispView } from "./wisp-view.ts";
 import { mountEnforcerView } from "./enforcer-view.ts";
 import { mountRusherView } from "./rusher-view.ts";
+import {
+  ROUND_SECONDS,
+  createWeeklyBook,
+  createWeeklyRun,
+  recordIfWeekly,
+  roundBannerText,
+  tickWeeklyRun,
+  weeklySession,
+  weeklyTotal,
+  type WeeklyRunState,
+} from "./weekly.ts";
+import type { LevelId } from "./level.ts";
+import type { Fight } from "./fight.ts";
+import type { PickupSim } from "./pickups.ts";
+import type { MutatorId } from "./mutator.ts";
 
 /** One-shot smoke placement. The next grounded step on the east pad launches. */
 function consumePadProbe(): Vec3 | null {
@@ -321,7 +322,6 @@ const quillView = mountQuillView(
   },
   debugTarget,
 );
-let runSeed = run.seed;
 function makeFight(level: LevelId, seed: number, nextHull: Hull): Fight {
   const yard = level === "yard";
   return createFight({
@@ -348,7 +348,29 @@ function makeFight(level: LevelId, seed: number, nextHull: Hull): Fight {
       : {}),
   });
 }
-let fight = makeFight(currentLevel, runSeed, hull);
+let fight = createFight({
+  hull,
+  player,
+  hitboxes: playerHitboxes,
+  origin: spawn,
+  onEvent: hear,
+  seed: run.seed,
+  compose: (wave) => rollWavePlan(yardMode ? yardWavePlan(wave) : waveSpawnCounts(wave), run.seed, wave),
+  ...(yardMode
+    ? {
+        bounds: YARD_BOUNDS,
+        nav: createYardNav(hull),
+        spawns: YARD_SPAWNS,
+        blocked: () => false,
+        forbidCenter: false,
+        canisterPlacements: [],
+        parapetY: YARD_PARAPET_TOP,
+        openingGrace: YARD_OPENING_GRACE,
+        wispSeeds: YARD_WISP_SEEDS,
+        wispCovers: YARD_PROPS.map((prop) => ({ x: prop.x, z: prop.z })),
+      }
+    : {}),
+});
 // A headless probe can seed frags before the first frame. A normal load leaves it unset.
 const benchFrags = (window as Window & { __fragBenchFrags?: unknown }).__fragBenchFrags;
 if (typeof benchFrags === "number" && Number.isInteger(benchFrags) && benchFrags > 0) {
@@ -430,7 +452,6 @@ function loadLevel(level: LevelId, seed: number, mutator: MutatorId | null): voi
   yardMode = level === "yard";
   spawn = yardMode ? YARD_SPAWN : ATRIUM_SPAWN;
   hull = yardMode ? createYardHull() : createAtriumHull();
-  runSeed = seed;
   run = { ...run, level, seed };
   setActiveMutator(mutator);
   applyMutatorLights();

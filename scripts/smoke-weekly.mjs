@@ -1,5 +1,7 @@
 // Headless Weekly Gauntlet checks. Serves the same preview as smoke.
 
+import { ATRIUM_SPAWN } from "../src/atrium.ts";
+import { YARD_SPAWN } from "../src/yard.ts";
 import { isoWeekId, weeklyPlan } from "../src/weekly.ts";
 
 function sleep(ms) {
@@ -13,16 +15,34 @@ async function readWeekly(page) {
   });
 }
 
+async function faceSpawn(page, level) {
+  const spawn = level === "yard" ? YARD_SPAWN : ATRIUM_SPAWN;
+  await page.evaluate((pose) => {
+    window.__fragViewProbe = pose;
+  }, { ...spawn, yaw: 0 });
+  await page.evaluate(
+    () =>
+      new Promise((resolve) => {
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve(undefined)));
+      }),
+  );
+}
+
 async function readStats(page) {
-  await page.waitForFunction(() => {
-    const canvas = document.querySelector("canvas");
-    return canvas && canvas.fragStats && canvas.fragStats.calls >= 20;
-  }, null, { timeout: 8_000 });
-  await sleep(200);
-  return page.evaluate(() => {
-    const canvas = document.querySelector("canvas");
-    return canvas && canvas.fragStats ? canvas.fragStats : null;
-  });
+  const start = Date.now();
+  let previous = null;
+  while (Date.now() - start < 8_000) {
+    const stats = await page.evaluate(() => {
+      const canvas = document.querySelector("canvas");
+      return canvas && canvas.fragStats ? canvas.fragStats : null;
+    });
+    if (stats && stats.calls >= 30 && previous && previous.calls === stats.calls && previous.triangles === stats.triangles) {
+      return stats;
+    }
+    previous = stats;
+    await sleep(150);
+  }
+  return previous;
 }
 
 async function readStorage(page) {
@@ -70,7 +90,24 @@ export async function assertWeekly(browser, origin, errors) {
   });
 
   try {
+    const fresh = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+    await fresh.addInitScript(() => {
+      localStorage.removeItem("frag:settings:v1");
+    });
+    const levelQuery = plan.rounds[2].level === "yard" ? "?level=yard" : "";
+    await fresh.goto(`${origin}/${levelQuery}`, { waitUntil: "domcontentloaded", timeout: 30_000 });
+    await fresh.bringToFront();
+    await fresh.waitForSelector("#title-play", { timeout: 15_000 });
+    await play(fresh);
+    await faceSpawn(fresh, plan.rounds[2].level);
+    const freshDraw = await readStats(fresh);
+    await fresh.close();
+
+    await page.addInitScript(() => {
+      localStorage.removeItem("frag:settings:v1");
+    });
     await page.goto(`${origin}/?weekly=${week}`, { waitUntil: "domcontentloaded", timeout: 30_000 });
+    await page.bringToFront();
     await page.waitForSelector("#title-play", { timeout: 15_000 });
     const seeded = await readStorage(page);
     await play(page);
@@ -104,17 +141,8 @@ export async function assertWeekly(browser, origin, errors) {
     if (!state || state.round !== 3 || state.level !== plan.rounds[2].level) {
       errors.push(`weekly round 3 is ${JSON.stringify(state)}, expected ${plan.rounds[2].level}`);
     }
-    await sleep(250);
+    await faceSpawn(page, plan.rounds[2].level);
     const weeklyDraw = await readStats(page);
-
-    const fresh = await browser.newPage({ viewport: { width: 1280, height: 720 } });
-    const levelQuery = plan.rounds[2].level === "yard" ? "?level=yard" : "";
-    await fresh.goto(`${origin}/${levelQuery}`, { waitUntil: "domcontentloaded", timeout: 30_000 });
-    await fresh.waitForSelector("#title-play", { timeout: 15_000 });
-    await play(fresh);
-    await sleep(400);
-    const freshDraw = await readStats(fresh);
-    await fresh.close();
     if (!weeklyDraw || !freshDraw) {
       errors.push("weekly draw sample missing");
     } else {
@@ -132,7 +160,10 @@ export async function assertWeekly(browser, origin, errors) {
     await page.evaluate(() => {
       window.__fragWeeklyDt = 90;
     });
-    await sleep(400);
+    await page.waitForFunction(() => {
+      const canvas = document.querySelector("canvas");
+      return canvas && canvas.fragWeekly && canvas.fragWeekly.ended === true;
+    }, null, { timeout: 8_000 }).catch(() => {});
     state = await readWeekly(page);
     if (!state?.ended) errors.push(`weekly run did not end after round 3: ${JSON.stringify(state)}`);
     const stored = await readStorage(page);
