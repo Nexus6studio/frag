@@ -90,6 +90,11 @@ function show(file) {
   return git(["show", `${base}:${file}`]);
 }
 
+function stableAssets(text) {
+  // Game bundles change hash when play code changes. Public copy does not.
+  return text.replace(/\/assets\/[A-Za-z0-9_-]+\.(js|css)/g, "/assets/asset.$1");
+}
+
 function replaceAll(text, from, to) {
   return text.split(from).join(to);
 }
@@ -283,8 +288,8 @@ if (fs.existsSync(dist)) {
       errors.push(`main dist/${file} is missing`);
       continue;
     }
-    const before = applyAllowed(file, fs.readFileSync(other, "utf8"));
-    const after = fs.readFileSync(built, "utf8");
+    const before = stableAssets(applyAllowed(file, fs.readFileSync(other, "utf8")));
+    const after = stableAssets(fs.readFileSync(built, "utf8"));
     if (before !== after) errors.push(`dist/${file} differs from ${base} beyond the FRAG-063B copy`);
   }
 }

@@ -126,7 +126,7 @@ export function activeChallenge(parsed: { beat: number | null; wave: number | nu
   return { beat: parsed.beat, wave: parsed.wave };
 }
 
-export type PlayMode = "free" | "daily" | "challenge";
+export type PlayMode = "free" | "daily" | "challenge" | "weekly";
 
 /** A recording daily wins. A valid `seed` is a challenge. Otherwise the run is free. */
 export function playMode(search: string, daily: boolean): PlayMode {

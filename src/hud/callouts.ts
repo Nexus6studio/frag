@@ -2,6 +2,7 @@
 // Restart drops the kill window so a new run cannot inherit the last one.
 
 export const BANNER_SECONDS = 1.5;
+export const ROUND_BANNER_SECONDS = 2;
 export const CALLOUT_SECONDS = 1.2;
 export const DOUBLE_FRAG_WINDOW = 3;
 export const TRIPLE_FRAG_WINDOW = 4;
@@ -57,6 +58,7 @@ type TimedLine = {
 
 export function createCallouts(opening?: string | null): {
   startWave(wave: number): void;
+  showRound(text: string): void;
   noteFrag(): Streak | null;
   noteWaveClear(): void;
   step(dt: number): void;
@@ -84,6 +86,9 @@ export function createCallouts(opening?: string | null): {
         mutatorUntil = time + BANNER_SECONDS;
         mutatorArmed = false;
       }
+    },
+    showRound(text: string): void {
+      banner = { text, until: time + ROUND_BANNER_SECONDS };
     },
     noteFrag(): Streak | null {
       kills.push(time);
