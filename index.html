@@ -393,24 +393,27 @@
         box-sizing: border-box;
         width: 100%;
         min-width: 0;
+        max-width: 100%;
         padding: 4px 6px;
         border: 1px solid #00e5ff;
         text-align: center;
         letter-spacing: 0;
         white-space: normal;
+        overflow-wrap: anywhere;
+        word-break: break-word;
         line-height: 1.2;
+      }
+
+      #title-mutator-choices button .mutator-chip-label {
+        display: inline-block;
+        max-width: 100%;
+        overflow-wrap: anywhere;
+        word-break: break-word;
       }
 
       @media (max-width: 720px) {
         #title-mutator-choices {
           grid-template-columns: repeat(2, minmax(0, 1fr));
-        }
-      }
-
-      @media (max-width: 400px) {
-        #title-mutator-choices button {
-          padding-left: 2px;
-          padding-right: 2px;
         }
       }
 

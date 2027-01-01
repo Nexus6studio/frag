@@ -170,7 +170,10 @@ export function mountTitleMenu(location: LevelLocation = window.location): { ref
       chip.id = `title-mutator-${choice.id}`;
       chip.dataset.titleFocus = "";
       chip.dataset.mutator = choice.id;
-      chip.textContent = choice.name;
+      const label = document.createElement("span");
+      label.className = "mutator-chip-label";
+      label.textContent = choice.name;
+      chip.append(label);
       chip.addEventListener("click", (event) => {
         event.preventDefault();
         event.stopPropagation();

@@ -161,9 +161,10 @@ async function chipOverruns(page) {
   return page.evaluate(() => {
     return [...document.querySelectorAll("#title-mutator-choices button")].map((chip) => {
       const box = chip.getBoundingClientRect();
+      const label = chip.querySelector(".mutator-chip-label") ?? chip;
       const range = document.createRange();
-      range.selectNodeContents(chip);
-      const rects = [...range.getClientRects()];
+      range.selectNodeContents(label);
+      const rects = [...range.getClientRects(), label.getBoundingClientRect()];
       let overrun = 0;
       for (const rect of rects) {
         overrun = Math.max(overrun, box.left - rect.left, rect.right - box.right, box.top - rect.top, rect.bottom - box.bottom);
