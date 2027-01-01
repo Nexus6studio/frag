@@ -62,6 +62,8 @@ export function llmsTxt(): string {
     "",
     "Controls: WASD to move, mouse to look, Space to jump, left mouse to fire, right mouse for a charged burst, 1 / 2 / Q / Scroll to swap weapons, R to reload, Esc to pause, M to mute.",
     "",
+    "Controller: left stick moves, right stick looks, A jumps, RT fires, LT charges the burst, LB and RB swap weapons, Start pauses. Standard layout, such as Xbox or PlayStation controllers.",
+    "",
     "Challenge links use ?level=&seed=&beat=&wave= and can add &daily=YYYY-MM-DD and &mutator=<id>.",
     "",
     "Daily mutators: Low Grav, Glass Cannon (player takes 1.5x, enemies take 2x), Rusher Rush, Overcharge, Blackout.",
@@ -117,7 +119,7 @@ export function pressPage(portal = false): string {
     ["Levels", "the Atrium and the Coolant Yard"],
     [
       "Controls",
-      "WASD moves. The mouse looks. Space jumps. Left mouse fires, right mouse charges a burst, and R reloads. Esc pauses. M mutes.",
+      "WASD moves. The mouse looks. Space jumps. Left mouse fires, right mouse charges a burst, and R reloads. Esc pauses. M mutes. Controller: left stick moves, right stick looks, A jumps, RT fires, LT charges the burst, LB and RB swap weapons, Start pauses. Standard layout, such as Xbox or PlayStation controllers.",
     ],
     ["Developer", "Nexus6Studio"],
     ["License", '<a href="https://github.com/Nexus6studio/frag">MIT</a>'],

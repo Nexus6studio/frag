@@ -28,6 +28,12 @@ export interface ChangelogEntry {
 /** Reverse-chronological shipped releases. The page and the Atom feed share this list. */
 export const CHANGELOG_ENTRIES: ReadonlyArray<ChangelogEntry> = [
   {
+    date: "2027-01-01",
+    title: "Controller support",
+    summary:
+      "Controller support: play with a standard controller, with look sensitivity and invert Y in Settings.",
+  },
+  {
     date: "2026-12-25",
     title: "Free-Play Mutator Picker, mutator challenge links, and ARC-4 Scattergun",
     summary:
@@ -208,7 +214,7 @@ export function changelogPage(portal = false): string {
       <p>${CONTENT_WARNING}</p>
       <p><a class="play" href="${GAME_URL}">Play now</a></p>
       <p><a href="${GUIDE_URL}">Guide</a> <a href="${PRESS_URL}">Press</a> <a href="${ARENAS_URL}">Arenas</a> <a href="${MUTATORS_URL}">Mutators</a> <a href="${DAILY_URL}">Daily</a></p>
-      <p>FRAG needs a keyboard and mouse. Touch alone can't play.</p>
+      <p>FRAG needs a keyboard and mouse, or a controller. Touch alone can't play.</p>
       ${entries}
     </main>
   </body>

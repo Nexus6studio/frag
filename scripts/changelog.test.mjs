@@ -20,7 +20,7 @@ import { guidePage } from "../src/guide.ts";
 
 const root = path.resolve(import.meta.dirname, "..");
 const CONTENT_WARNING = "Contains blood and gibs on fictional enemies, plus flashing lights.";
-const DATES = ["2026-12-25", "2026-12-24", "2026-12-21", "2026-12-17", "2026-12-14", "2026-12-07"];
+const DATES = ["2027-01-01", "2026-12-25", "2026-12-24", "2026-12-21", "2026-12-17", "2026-12-14", "2026-12-07"];
 
 function jsonLd(html) {
   const match = html.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/);
@@ -79,7 +79,9 @@ test("changelog page, Atom feed, sitemap, and llms.txt stay in sync", () => {
   assert.equal(html.split(CONTENT_WARNING).length - 1, 1);
   assert.ok(html.indexOf(CONTENT_WARNING) < firstPlayIndex(html), "warning must precede the play link");
   assert.match(html, /Nexus6Studio/);
-  assert.match(html, /keyboard and mouse/);
+  assert.match(html, /keyboard and mouse, or a controller/);
+  assert.match(html, /FRAG needs a keyboard and mouse, or a controller\. Touch alone can't play\./);
+  assert.match(html, /Controller support: play with a standard controller, with look sensitivity and invert Y in Settings\./);
   const visible = html
     .replace(/<!DOCTYPE html>/i, "")
     .replace(/<script[\s\S]*?<\/script>/g, "")
@@ -138,7 +140,7 @@ test("changelog page, Atom feed, sitemap, and llms.txt stay in sync", () => {
   assert.equal(JSON.stringify(card).includes(`${PROD_ORIGIN}/`), true);
   assert.equal(html.includes(changelogJsonLd()), true);
   const items = card["@graph"].find((node) => node["@type"] === "ItemList").itemListElement;
-  assert.equal(items.length, 6);
+  assert.equal(items.length, 7);
   for (const [index, date] of DATES.entries()) {
     assert.equal(items[index].url, `${CHANGELOG_URL}#${date}`);
   }
@@ -148,7 +150,7 @@ test("changelog page, Atom feed, sitemap, and llms.txt stay in sync", () => {
   assert.match(feed, /<feed xmlns="http:\/\/www.w3.org\/2005\/Atom">/);
   assert.match(feed, /<title>FRAG changelog<\/title>/);
   assert.match(feed, new RegExp(`<id>${CHANGELOG_URL.replace(/[.]/g, "\\.")}<\\/id>`));
-  assert.match(feed, /<updated>2026-12-25T00:00:00Z<\/updated>/);
+  assert.match(feed, /<updated>2027-01-01T00:00:00Z<\/updated>/);
   const feedDates = [...feed.matchAll(/changelog\/#(\d{4}-\d{2}-\d{2})/g)].map((match) => match[1]);
   assert.deepEqual([...new Set(feedDates)], DATES);
   for (const date of DATES) {
@@ -156,7 +158,8 @@ test("changelog page, Atom feed, sitemap, and llms.txt stay in sync", () => {
     assert.match(feed, new RegExp(`<updated>${date}T00:00:00Z</updated>`));
     assert.match(html, new RegExp(`id="${date}"`));
   }
-  assert.equal((feed.match(/<entry>/g) ?? []).length, 6);
+  assert.equal((feed.match(/<entry>/g) ?? []).length, 7);
+  assert.match(feed, /Controller support: play with a standard controller, with look sensitivity and invert Y in Settings\./);
   assert.doesNotMatch(feed, /Server Spire/);
   assert.doesNotMatch(feed, /!/);
 

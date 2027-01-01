@@ -1,5 +1,5 @@
 // Touch-only load warning. A phone with no fine pointer and no hover gets
-// one note that Frag needs a keyboard and mouse. Esc or the button dismisses
+// one note that Frag needs a keyboard and mouse, or a controller. Esc or the button dismisses
 // it. The dismissal is not stored, and this module does not read or write
 // localStorage or sessionStorage. Play stays available after it closes.
 

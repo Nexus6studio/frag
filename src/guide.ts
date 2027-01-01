@@ -17,12 +17,19 @@ const KEY_ART = `${PROD_ORIGIN}/og/atrium.png`;
 
 export const GUIDE_TITLE = "FRAG — free cyberpunk browser FPS guide, controls, and weapons";
 export const GUIDE_DESCRIPTION =
-  "Play FRAG, a free cyberpunk browser FPS with two levels, two weapons, and daily mutators. Nothing to install, no account, keyboard and mouse.";
+  "Play FRAG, a free cyberpunk browser FPS with two levels, two weapons, and daily mutators. Nothing to install, no account. Keyboard and mouse, or a controller.";
+
+const CONTROLLER_LINE =
+  "Controller: left stick moves, right stick looks, A jumps, RT fires, LT charges the burst, LB and RB swap weapons, Start pauses. Standard layout, such as Xbox or PlayStation controllers.";
 
 /** Visible Q&A. The JSON-LD is built from this same list. */
 export const GUIDE_FAQ: ReadonlyArray<readonly [string, string]> = [
   ["Is FRAG free?", "Yes, it's free in the browser with no download or account."],
-  ["Does it work on a phone or tablet?", "No. FRAG needs a keyboard and mouse. Touch alone can't play."],
+  ["Does it work on a phone or tablet?", "No. FRAG needs a keyboard and mouse, or a controller. Touch alone can't play."],
+  [
+    "Can I use a controller?",
+    "Yes. Connect an Xbox, PlayStation, or other standard controller before or during play. Look sensitivity and invert Y are in Settings once a controller is connected. Keyboard and mouse work the same as before.",
+  ],
   [
     "Is it Quake?",
     "No. It's an original game inspired by classic arena shooters, with no id code or assets.",
@@ -147,6 +154,7 @@ export function guidePage(portal = false): string {
       <p>When you die, the recap shows the wave, the frags, and the time. Click the recap to restart.</p>
       <h2>Controls</h2>
       <ul id="controls">${controls}</ul>
+      <p>${CONTROLLER_LINE}</p>
       <h2>Weapons</h2>
       <p>flechette carbine with a charged pierce burst. Left mouse fires. Right mouse charges the burst. Key 1 selects it.</p>
       <p>ARC-4 Scattergun. Left mouse fires a close blast. Right mouse does nothing on this weapon. Key 2 selects it. Q and the mouse wheel swap weapons.</p>

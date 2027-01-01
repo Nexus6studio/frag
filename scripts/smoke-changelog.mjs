@@ -3,7 +3,7 @@
 import { PROD_ORIGIN } from "../src/challenge.ts";
 
 const CONTENT_WARNING = "Contains blood and gibs on fictional enemies, plus flashing lights.";
-const DATES = ["2026-12-25", "2026-12-24", "2026-12-21", "2026-12-17", "2026-12-14", "2026-12-07"];
+const DATES = ["2027-01-01", "2026-12-25", "2026-12-24", "2026-12-21", "2026-12-17", "2026-12-14", "2026-12-07"];
 
 async function assertChangelogPage(browser, origin, errors, viewport) {
   const label = `changelog ${viewport.width}x${viewport.height}`;

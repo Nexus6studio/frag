@@ -1,5 +1,6 @@
-// Byte-identical check for public copy that PR A must not change.
-// Compares the working tree (and dist/, when present) against origin/main.
+// Public copy check for FRAG-063B. origin/main still has the keyboard-and-mouse
+// strings. This script applies the approved replacements to that baseline and
+// fails when the working tree (and dist/, when present) differs in any other way.
 
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -8,6 +9,40 @@ import process from "node:process";
 
 const root = path.resolve(import.meta.dirname, "..");
 const base = process.env.FRAG_COPY_BASE ?? "origin/main";
+
+const TOUCH_TITLE_OLD = "Keyboard and mouse";
+const TOUCH_TITLE_NEW = "Keyboard and mouse, or a controller";
+const TOUCH_COPY_OLD = "FRAG needs a keyboard and mouse. Touch alone can't play.";
+const TOUCH_COPY_NEW = "FRAG needs a keyboard and mouse, or a controller. Touch alone can't play.";
+const GUIDE_DESC_OLD =
+  "Play FRAG, a free cyberpunk browser FPS with two levels, two weapons, and daily mutators. Nothing to install, no account, keyboard and mouse.";
+const GUIDE_DESC_NEW =
+  "Play FRAG, a free cyberpunk browser FPS with two levels, two weapons, and daily mutators. Nothing to install, no account. Keyboard and mouse, or a controller.";
+const ARENAS_DESC_OLD =
+  "FRAG levels, enemies, and medal thresholds. The Atrium and the Coolant Yard. Keyboard and mouse.";
+const ARENAS_DESC_NEW =
+  "FRAG levels, enemies, and medal thresholds. The Atrium and the Coolant Yard. Keyboard and mouse, or a controller.";
+const DAILY_DESC_OLD =
+  "FRAG daily challenge. One UTC-seeded run per day. Daily mutators, medals, and a local streak. Keyboard and mouse.";
+const DAILY_DESC_NEW =
+  "FRAG daily challenge. One UTC-seeded run per day. Daily mutators, medals, and a local streak. Keyboard and mouse, or a controller.";
+const FAQ_OLD = "No. FRAG needs a keyboard and mouse. Touch alone can't play.";
+const FAQ_NEW = "No. FRAG needs a keyboard and mouse, or a controller. Touch alone can't play.";
+const FAQ_PAD =
+  '["Can I use a controller?", "Yes. Connect an Xbox, PlayStation, or other standard controller before or during play. Look sensitivity and invert Y are in Settings once a controller is connected. Keyboard and mouse work the same as before."]';
+const FAQ_PAD_HTML =
+  "<h3>Can I use a controller?</h3><p>Yes. Connect an Xbox, PlayStation, or other standard controller before or during play. Look sensitivity and invert Y are in Settings once a controller is connected. Keyboard and mouse work the same as before.</p>";
+const CONTROLLER_LINE =
+  "Controller: left stick moves, right stick looks, A jumps, RT fires, LT charges the burst, LB and RB swap weapons, Start pauses. Standard layout, such as Xbox or PlayStation controllers.";
+const PRESS_CONTROLS_OLD =
+  "WASD moves. The mouse looks. Space jumps. Left mouse fires, right mouse charges a burst, and R reloads. Esc pauses. M mutes.";
+const PRESS_CONTROLS_NEW = `${PRESS_CONTROLS_OLD} ${CONTROLLER_LINE}`;
+const LLMS_CONTROLS =
+  "Controls: WASD to move, mouse to look, Space to jump, left mouse to fire, right mouse for a charged burst, 1 / 2 / Q / Scroll to swap weapons, R to reload, Esc to pause, M to mute.";
+const CHANGELOG_SUMMARY =
+  "Controller support: play with a standard controller, with look sensitivity and invert Y in Settings.";
+const README_OLD = "There is no gamepad or touch input.";
+const README_NEW = `${CONTROLLER_LINE}\n\nThere is no touch input.`;
 
 const SOURCE_FILES = [
   "README.md",
@@ -19,21 +54,23 @@ const SOURCE_FILES = [
   "src/mutators-page.ts",
   "src/touch-warning.ts",
   "vite.config.ts",
-  "scripts/guide.test.mjs",
-  "scripts/arenas-daily.test.mjs",
-  "scripts/changelog.test.mjs",
-  "scripts/smoke-guide.mjs",
-  "scripts/check-copy.mjs",
 ];
 
 const DIST_FILES = [
+  "index.html",
   "llms.txt",
+  "feed.xml",
   "guide/index.html",
   "press/index.html",
   "arenas/index.html",
   "daily/index.html",
   "changelog/index.html",
   "mutators/index.html",
+  "mutators/low-grav/index.html",
+  "mutators/glass/index.html",
+  "mutators/rushers/index.html",
+  "mutators/overcharge/index.html",
+  "mutators/blackout/index.html",
 ];
 
 function git(args) {
@@ -52,9 +89,140 @@ function show(file) {
   return git(["show", `${base}:${file}`]);
 }
 
-function jsonLd(html) {
-  const match = html.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/);
-  return match ? match[1] : null;
+function replaceAll(text, from, to) {
+  return text.split(from).join(to);
+}
+
+function insertAfter(text, marker, addition) {
+  const at = text.indexOf(marker);
+  if (at < 0) return text;
+  return `${text.slice(0, at + marker.length)}${addition}${text.slice(at + marker.length)}`;
+}
+
+function applyGuideFaqJson(text) {
+  const needle = `"text":"${FAQ_NEW}"}`;
+  const addition = `}},{"@type":"Question","name":"Can I use a controller?","acceptedAnswer":{"@type":"Answer","text":"Yes. Connect an Xbox, PlayStation, or other standard controller before or during play. Look sensitivity and invert Y are in Settings once a controller is connected. Keyboard and mouse work the same as before."}`;
+  if (!text.includes(needle) || text.includes("Can I use a controller?")) return text;
+  return text.replace(needle, `${needle.slice(0, -1)}${addition}`);
+}
+
+function applyChangelogSource(text) {
+  if (text.includes('date: "2027-01-01"')) return text;
+  return text.replace(
+    'export const CHANGELOG_ENTRIES: ReadonlyArray<ChangelogEntry> = [\n  {\n    date: "2026-12-25",',
+    `export const CHANGELOG_ENTRIES: ReadonlyArray<ChangelogEntry> = [\n  {\n    date: "2027-01-01",\n    title: "Controller support",\n    summary:\n      "${CHANGELOG_SUMMARY}",\n  },\n  {\n    date: "2026-12-25",`,
+  );
+}
+
+function applyChangelogHtml(text) {
+  if (text.includes('id="2027-01-01"')) return text;
+  return text.replace(
+    `<p>${TOUCH_COPY_NEW}</p>\n      <article id="2026-12-25">`,
+    `<p>${TOUCH_COPY_NEW}</p>\n      <article id="2027-01-01"><h2>2027-01-01</h2><p>${CHANGELOG_SUMMARY}</p></article><article id="2026-12-25">`,
+  );
+}
+
+function applyChangelogJsonLd(text) {
+  if (text.includes("2027-01-01 Controller support")) return text;
+  return text.replace(
+    '{"@type":"ListItem","position":1,"name":"2026-12-25 Free-Play Mutator Picker, mutator challenge links, and ARC-4 Scattergun","url":"https://frag.n6s.ai/changelog/#2026-12-25"}',
+    '{"@type":"ListItem","position":1,"name":"2027-01-01 Controller support","url":"https://frag.n6s.ai/changelog/#2027-01-01"},{"@type":"ListItem","position":1,"name":"2026-12-25 Free-Play Mutator Picker, mutator challenge links, and ARC-4 Scattergun","url":"https://frag.n6s.ai/changelog/#2026-12-25"}',
+  ).replace(/"position":(\d+)/g, (match, value, offset, whole) => {
+    void match;
+    void whole;
+    void offset;
+    return `"position":${value}`;
+  });
+}
+
+function bumpChangelogPositions(text) {
+  if (!text.includes("2027-01-01 Controller support")) return text;
+  return text.replace(
+    /"position":(\d+),"name":"(2026-12-\d{2} )/g,
+    (_, position, rest) => `"position":${Number(position) + 1},"name":"${rest}`,
+  );
+}
+
+function applyFeed(text) {
+  if (text.includes("changelog/#2027-01-01")) return text;
+  const entry = [
+    "  <entry>",
+    "    <title>Controller support</title>",
+    '    <link href="https://frag.n6s.ai/changelog/#2027-01-01" rel="alternate" type="text/html" />',
+    "    <id>https://frag.n6s.ai/changelog/#2027-01-01</id>",
+    "    <updated>2027-01-01T00:00:00Z</updated>",
+    `    <summary>${CHANGELOG_SUMMARY}</summary>`,
+    "  </entry>",
+  ].join("\n");
+  return text
+    .replace("<updated>2026-12-25T00:00:00Z</updated>", "<updated>2027-01-01T00:00:00Z</updated>")
+    .replace("  <entry>\n    <title>Free-Play Mutator Picker, mutator challenge links, and ARC-4 Scattergun</title>", `${entry}\n  <entry>\n    <title>Free-Play Mutator Picker, mutator challenge links, and ARC-4 Scattergun</title>`);
+}
+
+function applyAllowed(file, text) {
+  let next = text;
+  next = replaceAll(next, TOUCH_COPY_OLD, TOUCH_COPY_NEW);
+  next = replaceAll(next, FAQ_OLD, FAQ_NEW);
+  next = replaceAll(next, GUIDE_DESC_OLD, GUIDE_DESC_NEW);
+  next = replaceAll(next, ARENAS_DESC_OLD, ARENAS_DESC_NEW);
+  next = replaceAll(next, DAILY_DESC_OLD, DAILY_DESC_NEW);
+  next = replaceAll(next, PRESS_CONTROLS_OLD, PRESS_CONTROLS_NEW);
+  if (file === "index.html" || file.endsWith("index.html") && file === "index.html") {
+    next = replaceAll(next, `id="touch-warning-title">${TOUCH_TITLE_OLD}<`, `id="touch-warning-title">${TOUCH_TITLE_NEW}<`);
+  }
+  if (file === "index.html") {
+    next = replaceAll(next, `id="touch-warning-title">${TOUCH_TITLE_OLD}<`, `id="touch-warning-title">${TOUCH_TITLE_NEW}<`);
+  }
+  if (file === "README.md") next = replaceAll(next, README_OLD, README_NEW);
+  if (file === "src/touch-warning.ts") {
+    next = replaceAll(
+      next,
+      "one note that Frag needs a keyboard and mouse.",
+      "one note that Frag needs a keyboard and mouse, or a controller.",
+    );
+  }
+  if (file === "src/guide.ts") {
+    next = replaceAll(
+      next,
+      `["Does it work on a phone or tablet?", "${FAQ_NEW}"],`,
+      `["Does it work on a phone or tablet?", "${FAQ_NEW}"],\n  [\n    "Can I use a controller?",\n    "Yes. Connect an Xbox, PlayStation, or other standard controller before or during play. Look sensitivity and invert Y are in Settings once a controller is connected. Keyboard and mouse work the same as before.",\n  ],`,
+    );
+    if (!next.includes("CONTROLLER_LINE")) {
+      next = next.replace(
+        "export const GUIDE_DESCRIPTION =\n  \"" + GUIDE_DESC_NEW + "\";\n",
+        "export const GUIDE_DESCRIPTION =\n  \"" + GUIDE_DESC_NEW + "\";\n\nconst CONTROLLER_LINE =\n  \"" + CONTROLLER_LINE + "\";\n",
+      );
+    }
+    next = next.replace(
+      '<ul id="controls">${controls}</ul>',
+      '<ul id="controls">${controls}</ul>\n      <p>${CONTROLLER_LINE}</p>',
+    );
+  }
+  if (file === "guide/index.html" || file === "dist/guide/index.html") {
+    next = applyGuideFaqJson(next);
+    if (!next.includes(FAQ_PAD_HTML)) {
+      next = next.replace(
+        `<h3>Does it work on a phone or tablet?</h3><p>${FAQ_NEW}</p>`,
+        `<h3>Does it work on a phone or tablet?</h3><p>${FAQ_NEW}</p>${FAQ_PAD_HTML}`,
+      );
+    }
+    if (!next.includes(CONTROLLER_LINE)) {
+      next = next.replace("</ul>\n      <h2>Weapons</h2>", `</ul>\n      <p>${CONTROLLER_LINE}</p>\n      <h2>Weapons</h2>`);
+    }
+  }
+  if (file === "src/crawl.ts") {
+    next = insertAfter(next, `    "${LLMS_CONTROLS}",\n    "",\n`, `    "${CONTROLLER_LINE}",\n    "",\n`);
+  }
+  if (file === "llms.txt") {
+    next = insertAfter(next, `${LLMS_CONTROLS}\n\n`, `${CONTROLLER_LINE}\n\n`);
+  }
+  if (file === "src/changelog.ts") next = applyChangelogSource(next);
+  if (file === "changelog/index.html") {
+    next = applyChangelogHtml(next);
+    next = bumpChangelogPositions(applyChangelogJsonLd(next));
+  }
+  if (file === "feed.xml") next = applyFeed(next);
+  return next;
 }
 
 ensureBase();
@@ -80,16 +248,19 @@ function ensureMainDist() {
 }
 
 for (const file of SOURCE_FILES) {
-  const before = show(file);
+  const before = applyAllowed(file, show(file));
   const after = fs.readFileSync(path.join(root, file), "utf8");
-  if (before !== after) errors.push(`${file} differs from ${base}`);
+  if (before !== after) errors.push(`${file} differs from ${base} beyond the FRAG-063B copy`);
 }
 
-const indexBefore = show("index.html");
+const indexBefore = applyAllowed("index.html", show("index.html"));
 const indexAfter = fs.readFileSync(path.join(root, "index.html"), "utf8");
-if (jsonLd(indexBefore) !== jsonLd(indexAfter)) errors.push(`index.html JSON-LD differs from ${base}`);
-if (!indexAfter.includes("FRAG needs a keyboard and mouse. Touch alone can't play.")) {
-  errors.push("index.html lost the keyboard and mouse touch warning");
+if (indexBefore !== indexAfter) errors.push(`index.html differs from ${base} beyond the FRAG-063B copy`);
+if (!indexAfter.includes(TOUCH_COPY_NEW)) {
+  errors.push("index.html lost the keyboard and mouse, or a controller touch warning");
+}
+if (!indexAfter.includes(`id="touch-warning-title">${TOUCH_TITLE_NEW}<`)) {
+  errors.push("index.html lost the controller touch warning title");
 }
 
 const dist = path.join(root, "dist");
@@ -106,9 +277,9 @@ if (fs.existsSync(dist)) {
       errors.push(`main dist/${file} is missing`);
       continue;
     }
-    const before = fs.readFileSync(other, "utf8");
+    const before = applyAllowed(file, fs.readFileSync(other, "utf8"));
     const after = fs.readFileSync(built, "utf8");
-    if (before !== after) errors.push(`dist/${file} differs from ${base}`);
+    if (before !== after) errors.push(`dist/${file} differs from ${base} beyond the FRAG-063B copy`);
   }
 }
 
@@ -116,4 +287,4 @@ if (errors.length > 0) {
   console.error(errors.join("\n"));
   process.exit(1);
 }
-console.log(`public copy matches ${base} (${SOURCE_FILES.length} source files, JSON-LD, keyboard-and-mouse tests)`);
+console.log(`public copy matches ${base} plus FRAG-063B controller strings (${SOURCE_FILES.length} source files)`);
