@@ -8303,14 +8303,15 @@ try {
       { name: "level-menu", run: () => assertLevelMenu(browser, errors) },
       { name: "free-play-mutator", run: () => assertFreePlayMutator(browser, errors) },
       { name: "medal-pace", run: () => assertMedalPaceHud(browser, errors) },
-      { name: "contracts", run: () => assertContractsUi(browser, errors, origin) },
       { name: "beat-zero-preview", run: () => assertBeatZero(browser, errors, origin, false) },
       { name: "consent-prod", run: () => assertConsentProd(browser, errors) },
     ];
     await runPool(queue);
-    // After the pool. The touch case locks the pointer and reloads; doing that
-    // beside another WebGL page stalled screenshots and the level-menu load.
-    // Its context is closed before the portal iframe is the only WebGL page.
+    // After the pool. Contracts reloads, and a reload beside another WebGL page
+    // stalled the canvas on CI. The touch case locks the pointer and reloads
+    // for the same reason. Its context is closed before the portal iframe is
+    // the only WebGL page.
+    await timeCase("contracts", () => assertContractsUi(browser, errors, origin));
     await timeCase("touch-warning", () => assertTouchWarning(browser, errors));
     await timeCase("controls-card", () => assertControlCards(browser, errors));
     await timeCase("daily-hook", () => assertDailyHook(browser, errors));

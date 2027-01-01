@@ -50,7 +50,7 @@ export async function assertContractsUi(browser, errors, origin) {
       window.__fragBenchHp = 1;
     });
     await page.goto(`${origin}/`, { waitUntil: "load", timeout: 20000 });
-    await page.waitForSelector("canvas", { timeout: 10000 });
+    await page.waitForSelector("canvas", { timeout: 30000 });
     await page.locator("#title-play").click();
     await page.waitForFunction(() => document.querySelector("#hud")?.getAttribute("data-mode") === "play", undefined, {
       timeout: 15000,
@@ -83,8 +83,8 @@ export async function assertContractsUi(browser, errors, origin) {
     await page.waitForFunction(() => document.querySelector("#app-shell")?.getAttribute("data-phase") === "title", undefined, {
       timeout: 10000,
     });
-    await page.reload({ waitUntil: "load", timeout: 20000 });
-    await page.waitForSelector("canvas", { timeout: 10000 });
+    await page.reload({ waitUntil: "load", timeout: 30000 });
+    await page.waitForSelector("canvas", { timeout: 30000 });
     await page.locator("#title-bests").click();
     const title = await page.evaluate(() => ({
       line: document.querySelector("#record-contracts")?.textContent ?? "",
@@ -166,7 +166,7 @@ export async function assertContractsUi(browser, errors, origin) {
     if (ga.length) errors.push(`contracts GA ${ga.join(", ")}`);
     if (cons.length) errors.push(`contracts console ${cons.join(" | ")}`);
   } catch (error) {
-    const message = error instanceof Error ? error.message.split("\n")[0] : String(error);
+    const message = error instanceof Error ? error.message : String(error);
     errors.push(`contracts UI failed: ${message}`);
   } finally {
     await context.close();
@@ -189,7 +189,7 @@ async function assertContractsHiddenOnProd(browser, errors, origin) {
       window.__fragBenchHp = 1;
     });
     await page.goto("https://frag.n6s.ai/", { waitUntil: "load", timeout: 20_000 });
-    await page.waitForSelector("canvas", { timeout: 10000 });
+    await page.waitForSelector("canvas", { timeout: 30000 });
     await page.locator("#title-play").click();
     await page.waitForFunction(() => document.querySelector("#hud")?.getAttribute("data-mode") === "play", undefined, {
       timeout: 15000,
@@ -233,7 +233,7 @@ async function assertContractsHiddenOnProd(browser, errors, origin) {
       errors.push(`prod host showed contracts UI ${JSON.stringify(shown)}`);
     }
   } catch (error) {
-    const message = error instanceof Error ? error.message.split("\n")[0] : String(error);
+    const message = error instanceof Error ? error.message : String(error);
     errors.push(`contracts prod hide failed: ${message}`);
   } finally {
     await context.close();
