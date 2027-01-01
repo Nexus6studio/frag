@@ -36,6 +36,7 @@ import { snapshotRunTally } from "../run-tally.ts";
 import { awardMedal, createRecordBook } from "../record.ts";
 import { COPY_LABEL, COPIED_LABEL, NO_NEW_BESTS, applyCopyFeedback, copyLabel, countsAsRun, createScoreBook, readClipboard, scoreFromRecap, scoreLine, unrecordedLine, writeScoreLine } from "../scores.ts";
 import { isPauseResume } from "../shell";
+import { weeklyGapLine, weeklyShareText } from "../weekly.ts";
 
 export function mountHud(
   player: PlayerStore,
@@ -46,8 +47,13 @@ export function mountHud(
     challenge?: ChallengeTarget | null;
     /** Today's daily records a streak. A past day is a normal challenge. */
     daily?: DailySession | null;
-    /** Weekly gauntlet records contracts when the third round ends, not on a mid-round death. */
-    weekly?: boolean;
+    weekly?: () => {
+      week: string;
+      rounds: readonly number[];
+      total: number;
+      best: number | null;
+      medal: MedalRank | null;
+    } | null;
     standardFreePlay?: boolean;
     /** One window mousedown already exists for fire. Death tracking uses that. */
     trackPointer?: (down: () => void, up: () => void) => void;
@@ -195,6 +201,12 @@ export function mountHud(
   const dailyKeep = document.createElement("p");
   dailyKeep.id = "recap-keep";
   dailyKeep.hidden = true;
+  const weeklyRounds = document.createElement("p");
+  weeklyRounds.id = "recap-weekly-rounds";
+  weeklyRounds.hidden = true;
+  const weeklyBest = document.createElement("p");
+  weeklyBest.id = "recap-weekly-best";
+  weeklyBest.hidden = true;
   const playAgain = document.createElement("button");
   playAgain.type = "button";
   playAgain.id = "play-again";
@@ -244,6 +256,8 @@ export function mountHud(
     dailyStreak,
     dailyNext,
     dailyKeep,
+    weeklyRounds,
+    weeklyBest,
     hint,
     playRow,
     actions,
@@ -330,7 +344,8 @@ export function mountHud(
       });
       const n = dailyView ? Math.floor(dailyView.currentStreak) : 0;
       const streak = Number.isFinite(n) && n > 0 ? n : 0;
-      if (hooks?.weekly !== true) {
+      // Weekly contracts record when the third round ends, not on this recap.
+      if (!hooks?.weekly?.()) {
         applyContractRun(globalThis as unknown as { localStorage: Storage }, {
           day: utcDateKey(new Date()),
           level: hooks?.share?.().level ?? "atrium",
@@ -379,7 +394,8 @@ export function mountHud(
       const opening = hooks?.getRecap?.();
       const openingScore = scoreFromRecap(opening ?? { wave: 1, frags: 0, timeAlive: 0 });
       copy.textContent = copyLabel(openingScore);
-      save.hidden = !saveCardVisible(openingScore);
+      const openingWeekly = hooks?.weekly?.() ?? null;
+      save.hidden = openingWeekly ? openingWeekly.total < 1 : !saveCardVisible(openingScore);
       save.textContent = SAVE_CARD_LABEL;
       // Pointer lock retargets every click at the canvas and reports 0,0, so
       // the cursor cannot land on Copy score. Release it. A dead player does
@@ -431,13 +447,29 @@ export function mountHud(
       const level = hooks?.share?.().level ?? "atrium";
       const rank = countsAsRun(scored) ? medalFor(level, scored.frags) : null;
       paintMedal(medalEl, rank);
-      paintOptionalLine(medalGap, medalGapLine(level, scored.frags));
+      const weekly = hooks?.weekly?.() ?? null;
+      if (weekly) {
+        paintOptionalLine(
+          weeklyRounds,
+          `Round 1 · ${weekly.rounds[0] ?? 0} · Round 2 · ${weekly.rounds[1] ?? 0} · Round 3 · ${weekly.rounds[2] ?? 0} · Total · ${weekly.total}`,
+        );
+        const best = weekly.best == null ? "not played" : String(weekly.best);
+        const medal = weekly.medal ? ` · ${weekly.medal === "gold" ? "Gold" : weekly.medal === "silver" ? "Silver" : "Bronze"}` : "";
+        paintOptionalLine(weeklyBest, `Weekly best · ${best}${medal}`);
+        paintMedal(medalEl, weekly.medal);
+        paintOptionalLine(medalGap, weeklyGapLine(weekly.total));
+      } else {
+        paintMedal(medalEl, rank);
+        paintOptionalLine(medalGap, medalGapLine(level, scored.frags));
+        paintOptionalLine(weeklyRounds, null);
+        paintOptionalLine(weeklyBest, null);
+      }
       const today = utcDateKey(new Date());
       playDaily.hidden = !playDailyVisible({
         endedTodayDaily: hooks?.daily?.day === today,
         completedToday: dailyCompletedToday(),
       });
-      save.hidden = !saveCardVisible(scored);
+      save.hidden = weekly ? weekly.total < 1 : !saveCardVisible(scored);
     }
   });
 
@@ -477,9 +509,12 @@ export function mountHud(
     if (!recap) return;
     const scored = scoreFromRecap(recap);
     const shared = hooks?.share?.();
-    const line = shared
-      ? shareText(shared.level, shared.seed, scored, shared.daily, shared.mutator)
-      : scoreLine(scored);
+    const weekly = hooks?.weekly?.() ?? null;
+    const line = weekly
+      ? weeklyShareText(weekly.week, weekly.rounds, weekly.total, weekly.medal)
+      : shared
+        ? shareText(shared.level, shared.seed, scored, shared.daily, shared.mutator)
+        : scoreLine(scored);
     const idle = copyLabel(scored);
     const ticket = ++copyTicket;
     void writeScoreLine(line, readClipboard(navigator)).then(
@@ -525,9 +560,11 @@ export function mountHud(
     const recap = hooks?.getRecap?.();
     if (!recap) return;
     const scored = scoreFromRecap(recap);
-    if (!saveCardVisible(scored)) return;
+    const weekly = hooks?.weekly?.() ?? null;
+    if (!weekly && !saveCardVisible(scored)) return;
+    if (weekly && weekly.total < 1) return;
     const level = hooks?.share?.().level ?? "atrium";
-    const rank = medalFor(level, scored.frags);
+    const rank = weekly ? weekly.medal : medalFor(level, scored.frags);
     const verdictText = challengeVerdict(recap, hooks?.challenge ?? null);
     const day = hooks?.daily?.day ?? null;
     const ticket = ++saveTicket;
@@ -538,13 +575,16 @@ export function mountHud(
         formatRunCard({
           level,
           wave: scored.wave,
-          frags: scored.frags,
+          frags: weekly ? weekly.total : scored.frags,
           time: scored.time,
           medal: rank,
           daily: day,
           mutatorName: mutatorName(hooks?.daily?.mutator ?? null),
           streak: dailyView ? dailyView.currentStreak : 0,
           challengeBeaten: verdictText === "Challenge beaten",
+          weekly: weekly
+            ? { week: weekly.week, rounds: weekly.rounds, total: weekly.total }
+            : null,
         }),
       );
       void downloadRunCard(canvas, runCardFilename(level, scored.wave, scored.frags)).then((result) => {

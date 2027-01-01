@@ -20,10 +20,14 @@ import {
   tickWeeklyRun,
   weeklyChallengeLine,
   weeklyChallengeUrl,
+  weeklyGapLine,
   weeklyMedalFor,
   weeklyPlan,
   weeklyQuery,
+  weeklyRoundLine,
   weeklySession,
+  weeklyShareText,
+  weeklyTitleLine,
   weeklyTotal,
 } from "../src/weekly.ts";
 
@@ -234,4 +238,30 @@ test("past or future week links write nothing, malformed weekly falls back, and 
   assert.equal(weeklyChallengeLine(opened.beat, opened.week), "Beat 41 · Weekly 2027-W01");
   assert.equal(weeklyQuery("2027-W01"), "weekly=2027-W01");
   assert.equal(WEEKLY_MEDALS.bronze < WEEKLY_MEDALS.silver && WEEKLY_MEDALS.silver < WEEKLY_MEDALS.gold, true);
+  assert.deepEqual(WEEKLY_MEDALS, { bronze: 15, silver: 30, gold: 48 });
+});
+
+test("weekly title, recap gap, round lines, and share text stay on the medal table", () => {
+  assert.equal(weeklyTitleLine({ week: "2027-W01", best: null, medal: null, weeksPlayed: 0 }), "Weekly · 2027-W01 · not played");
+  assert.equal(
+    weeklyTitleLine({ week: "2027-W01", best: { total: 22, rounds: [8, 8, 6] }, medal: "bronze", weeksPlayed: 1 }),
+    "Weekly · 2027-W01 · best 22 · Bronze",
+  );
+  assert.equal(weeklyGapLine(12), "3 frags to Bronze");
+  assert.equal(weeklyGapLine(15), "15 frags to Silver");
+  assert.equal(weeklyGapLine(48), "Gold earned");
+  const plan = weeklyPlan("2027-W01");
+  assert.equal(weeklyRoundLine(plan.rounds[0]), "Round 1 · the Atrium");
+  assert.equal(weeklyRoundLine(plan.rounds[1]), "Round 2 · the Coolant Yard");
+  assert.match(weeklyRoundLine(plan.rounds[2]), /^Round 3 · the (Atrium|Coolant Yard) · /);
+  const share = weeklyShareText("2027-W01", [4, 5, 3], 12, null);
+  assert.equal(
+    share,
+    "https://frag.n6s.ai/?weekly=2027-W01&beat=12\nWeekly 2027-W01\nRound 1 · 4 frags\nRound 2 · 5 frags\nRound 3 · 3 frags\nTotal · 12 frags",
+  );
+  assert.equal(weeklyShareText("2027-W01", [8, 8, 6], 22, "bronze").endsWith("\nBronze"), true);
+  assert.equal(
+    weeklyShareText("2027-W01", [1, 0, 0], 1, null),
+    "https://frag.n6s.ai/?weekly=2027-W01&beat=1\nWeekly 2027-W01\nRound 1 · 1 frag\nRound 2 · 0 frags\nRound 3 · 0 frags\nTotal · 1 frag",
+  );
 });

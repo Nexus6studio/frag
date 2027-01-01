@@ -21,6 +21,7 @@ const KEY_ART = `${PROD_ORIGIN}/og-daily.png`;
 const KEY_ART_ALT = "FRAG Daily Challenge and five Daily Mutators";
 const CONTENT_WARNING = "Contains blood and gibs on fictional enemies, plus flashing lights.";
 const COPY_LABEL = "Copy daily link";
+const WEEKLY_COPY_LABEL = "Copy weekly link";
 
 const MUTATOR_NAMES = MUTATORS.map((row) => JSON.stringify(row.name)).join(",");
 
@@ -37,6 +38,28 @@ export const DAILY_PLAY_SCRIPT =
   `var btn=document.getElementById("daily-copy");if(!btn)return;` +
   `var idle=${JSON.stringify(COPY_LABEL)};` +
   `var payload="${PROD_ORIGIN}/?daily="+day+"\\nFRAG — Daily "+day+" · "+mutatorName(day);` +
+  `function fallback(){var ta=document.createElement("textarea");ta.value=payload;ta.setAttribute("readonly","");ta.style.position="fixed";ta.style.left="-9999px";document.body.appendChild(ta);ta.select();var ok=false;try{ok=document.execCommand("copy");}catch(e){}document.body.removeChild(ta);return ok;}` +
+  `function done(ok){if(!ok)return;btn.textContent="Copied";setTimeout(function(){btn.textContent=idle;},1200);}` +
+  `btn.addEventListener("click",function(){var clip=navigator.clipboard;if(clip&&typeof clip.writeText==="function"){clip.writeText(payload).then(function(){done(true);},function(){done(fallback());});}else{done(fallback());}});` +
+  `})();`;
+
+/** Fills this week's Gauntlet rounds, the Play link, and Copy weekly link. */
+export const WEEKLY_PLAY_SCRIPT =
+  `(function(){` +
+  `function isoWeekId(n){var u=new Date(Date.UTC(n.getUTCFullYear(),n.getUTCMonth(),n.getUTCDate()));var day=u.getUTCDay()||7;u.setUTCDate(u.getUTCDate()+4-day);var year=u.getUTCFullYear();var yearStart=new Date(Date.UTC(year,0,1));var week=Math.ceil(((u.getTime()-yearStart.getTime())/86400000+1)/7);return year+"-W"+(week<10?"0":"")+week;}` +
+  `function fnv(text){var h=0x811c9dc5;for(var i=0;i<text.length;i++){h^=text.charCodeAt(i);h=Math.imul(h,0x01000193);}return h>>>0;}` +
+  `function mulberry32(seed){var state=seed>>>0;return function(){state=(state+0x6d2b79f5)|0;var t=Math.imul(state^(state>>>15),1|state);t=(t+Math.imul(t^(t>>>7),61|t))^t;return ((t^(t>>>14))>>>0)/4294967296;};}` +
+  `var names=[${MUTATOR_NAMES}];` +
+  `var ids=["low-grav","glass","rushers","overcharge","blackout"];` +
+  `function mutatorName(week){var hashed=fnv(week);var unit=mulberry32((hashed^0x6a09e667)>>>0)();var index=Math.min(ids.length-1,Math.floor(unit*ids.length));return names[index];}` +
+  `function thirdLevel(week){var hashed=fnv(week);var unit=mulberry32((hashed^0x51ed270b)>>>0)();return Math.floor(unit*2)===0?"the Atrium":"the Coolant Yard";}` +
+  `var week=isoWeekId(new Date());` +
+  `var rounds=document.getElementById("weekly-rounds");` +
+  `if(rounds)rounds.textContent="Round 1 · the Atrium. Round 2 · the Coolant Yard. Round 3 · "+thirdLevel(week)+" · "+mutatorName(week)+".";` +
+  `var a=document.getElementById("weekly-play");if(a)a.setAttribute("href","${PROD_ORIGIN}/?weekly="+week);` +
+  `var btn=document.getElementById("weekly-copy");if(!btn)return;` +
+  `var idle=${JSON.stringify(WEEKLY_COPY_LABEL)};` +
+  `var payload="${PROD_ORIGIN}/?weekly="+week+"\\nFRAG — Weekly "+week;` +
   `function fallback(){var ta=document.createElement("textarea");ta.value=payload;ta.setAttribute("readonly","");ta.style.position="fixed";ta.style.left="-9999px";document.body.appendChild(ta);ta.select();var ok=false;try{ok=document.execCommand("copy");}catch(e){}document.body.removeChild(ta);return ok;}` +
   `function done(ok){if(!ok)return;btn.textContent="Copied";setTimeout(function(){btn.textContent=idle;},1200);}` +
   `btn.addEventListener("click",function(){var clip=navigator.clipboard;if(clip&&typeof clip.writeText==="function"){clip.writeText(payload).then(function(){done(true);},function(){done(fallback());});}else{done(fallback());}});` +
@@ -203,8 +226,14 @@ export function dailyPage(portal = false): string {
         <thead><tr><th>Level</th><th>Bronze</th><th>Silver</th><th>Gold</th></tr></thead>
         <tbody>${medals}</tbody>
       </table>
+      <h2>Weekly Gauntlet</h2>
+      <p>The Weekly Gauntlet is three rounds in one ISO week. Round 1 is the Atrium, round 2 is the Coolant Yard, and round 3 is one level from this week's list, with that week's mutator.</p>
+      <p id="weekly-rounds"></p>
+      <p>${CONTENT_WARNING}</p>
+      <p><a class="play" id="weekly-play" href="${GAME_URL}">Play this week's Weekly</a><button class="copy" id="weekly-copy" type="button">${WEEKLY_COPY_LABEL}</button></p>
     </main>
     <script>${DAILY_PLAY_SCRIPT}</script>
+    <script>${WEEKLY_PLAY_SCRIPT}</script>
   </body>
 </html>
 `;

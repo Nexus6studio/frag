@@ -11,6 +11,7 @@ import {
   parseDailyDay,
   titleMutatorId,
 } from "./daily.ts";
+import { createWeeklyBook, isoWeekId, weeklyChallengeLine, weeklySession, weeklyTitleLine } from "./weekly.ts";
 import { MUTATORS, mutatorLabel, parseMutatorId, type MutatorId } from "./mutator.ts";
 import { applyLevelChoice, levelId, type LevelId, type LevelLocation } from "./level.ts";
 import { serviceLines } from "./record.ts";
@@ -105,6 +106,9 @@ export function mountTitleMenu(location: LevelLocation = window.location): { ref
   const yard = required<HTMLButtonElement>("#title-level-yard");
   const mutatorChoices = required<HTMLElement>("#title-mutator-choices");
   const dailyButton = required<HTMLButtonElement>("#title-daily");
+  const weeklyButton = required<HTMLButtonElement>("#title-weekly");
+  const weeklyLine = required<HTMLElement>("#weekly-line");
+  const weeklyBook = createWeeklyBook();
   const dailyLine = required<HTMLElement>("#daily-line");
   const dailyTitleText = required<HTMLElement>("#daily-title");
   const dailyCountdown = required<HTMLElement>("#daily-countdown");
@@ -147,6 +151,20 @@ export function mountTitleMenu(location: LevelLocation = window.location): { ref
     dailySep.hidden = dailyMutator.hidden;
     if (dailyTucked) dailyLine.hidden = true;
     else if (dailyLine.hidden) dailyLine.hidden = false;
+    refreshWeekly(when);
+  }
+
+  function refreshWeekly(at?: Date): void {
+    const when = at ?? new Date();
+    weeklyLine.textContent = weeklyTitleLine(weeklyBook.view(when));
+    if (dailyTucked) weeklyLine.hidden = true;
+    else weeklyLine.hidden = false;
+    const session = weeklySession(location.search, when);
+    const challenge = document.querySelector("#challenge-line");
+    if (challenge instanceof HTMLElement && session.active && session.beat && session.week) {
+      challenge.hidden = false;
+      challenge.textContent = weeklyChallengeLine(session.beat, session.week);
+    }
   }
 
   function paintLevel(): void {
@@ -196,8 +214,10 @@ export function mountTitleMenu(location: LevelLocation = window.location): { ref
     const tuck = opening && name === "settings";
     dailyTucked = tuck;
     credits.hidden = tuck;
-    if (tuck) dailyLine.hidden = true;
-    else refreshDaily();
+    if (tuck) {
+      dailyLine.hidden = true;
+      weeklyLine.hidden = true;
+    } else refreshDaily();
     if (name === "bests" && opening) paintBests();
     const card = document.querySelector<HTMLElement>("#title-card");
     if (card) {
@@ -253,12 +273,25 @@ export function mountTitleMenu(location: LevelLocation = window.location): { ref
     }
     location.assign(next.href);
   });
+  weeklyButton.addEventListener("click", (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    const week = isoWeekId(new Date());
+    const session = weeklySession(location.search, new Date());
+    if (session.active && session.week === week) {
+      document.querySelector<HTMLButtonElement>("#title-play")?.click();
+      return;
+    }
+    const path = location.pathname && location.pathname.startsWith("/") ? location.pathname : "/";
+    location.assign(`${path}?weekly=${week}`);
+  });
   window.addEventListener("keydown", onArrow);
   if (dailyLocked) mutatorChoices.hidden = true;
   else fillMutatorChoices();
   paintBests();
   paintLevel();
   paintChallenge(location.search);
+  refreshWeekly();
   return { refreshDaily };
 }
 

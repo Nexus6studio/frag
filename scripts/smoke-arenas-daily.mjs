@@ -66,7 +66,8 @@ async function assertStaticPage(browser, origin, errors, viewport, pathname, tit
     if (layout.ga) errors.push(`${label}: analytics tag`);
     if (layout.overflow) errors.push(`${label}: horizontal overflow ${layout.scrollWidth} > ${layout.clientWidth}`);
     if (layout.small.length > 0) errors.push(`${label}: text under 14px ${layout.small.join(", ")}`);
-    if (layout.warningCount !== 1) errors.push(`${label}: content warning count ${layout.warningCount}`);
+    const warnings = pathname === "/daily/" || pathname === "/daily" ? 2 : 1;
+    if (layout.warningCount !== warnings) errors.push(`${label}: content warning count ${layout.warningCount}`);
     if (!layout.warningBeforePlay) errors.push(`${label}: warning is not before the play link`);
     if (layout.title !== title) errors.push(`${label}: title ${layout.title}`);
     if (layout.canonical !== canonical) errors.push(`${label}: canonical ${layout.canonical}`);
@@ -135,6 +136,27 @@ async function assertStaticPage(browser, origin, errors, viewport, pathname, tit
         if (after.label !== "Copied") errors.push(`${label}: copy feedback ${after.label}`);
         if (after.clip !== want) errors.push(`${label}: clipboard ${JSON.stringify(after.clip)} expected ${JSON.stringify(want)}`);
       }
+      const weekly = await page.evaluate(() => {
+        const play = document.querySelector("#weekly-play");
+        const button = document.querySelector("#weekly-copy");
+        const rounds = document.querySelector("#weekly-rounds");
+        const warning = "Contains blood and gibs on fictional enemies, plus flashing lights.";
+        const text = document.body.innerText;
+        const warningAt = text.lastIndexOf(warning);
+        const playAt = play ? text.indexOf(play.textContent ?? "") : -1;
+        return {
+          href: play?.getAttribute("href") ?? "",
+          label: button?.textContent ?? "",
+          rounds: rounds?.textContent ?? "",
+          warningBeforePlay: warningAt >= 0 && playAt > warningAt,
+        };
+      });
+      if (!weekly.href.includes("weekly=")) errors.push(`${label}: weekly play href ${weekly.href}`);
+      if (weekly.label !== "Copy weekly link") errors.push(`${label}: weekly copy label ${weekly.label}`);
+      if (!weekly.rounds.includes("Round 1") || !weekly.rounds.includes("Round 3")) {
+        errors.push(`${label}: weekly rounds ${JSON.stringify(weekly.rounds)}`);
+      }
+      if (!weekly.warningBeforePlay) errors.push(`${label}: weekly warning is not before the weekly play link`);
     }
   } catch (error) {
     const message = error instanceof Error ? error.message.split("\n")[0] : String(error);
@@ -149,6 +171,8 @@ async function assertStaticPage(browser, origin, errors, viewport, pathname, tit
 export async function assertArenasDaily(browser, origin, errors) {
   for (const viewport of [
     { width: 1280, height: 720 },
+    { width: 960, height: 600 },
+    { width: 640, height: 360 },
     { width: 390, height: 844 },
   ]) {
     await assertStaticPage(

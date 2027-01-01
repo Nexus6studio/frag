@@ -66,6 +66,8 @@ export function llmsTxt(): string {
     "",
     "Challenge links use ?level=&seed=&beat=&wave= and can add &daily=YYYY-MM-DD and &mutator=<id>.",
     "",
+    "Weekly Gauntlet links use ?weekly=YYYY-Www and can add &beat=<total>.",
+    "",
     "Daily mutators: Low Grav, Glass Cannon (player takes 1.5x, enemies take 2x), Rusher Rush, Overcharge, Blackout.",
     "",
     "Medals: Bronze, Silver, Gold. Atrium 15/35/60. Coolant Yard 12/30/50.",

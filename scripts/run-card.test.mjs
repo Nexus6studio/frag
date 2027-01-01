@@ -69,6 +69,32 @@ test("Save card is shown only when the run counts", () => {
   assert.equal(saveCardVisible({ wave: 1, frags: 1, time: 0 }), true);
 });
 
+test("save card frag counts read 1 frag and N frags for Standard, Daily, and Weekly", () => {
+  assert.equal(formatRunCard({ level: "atrium", wave: 1, frags: 1, time: 5 }).frags, "1 frag");
+  assert.equal(formatRunCard({ level: "atrium", wave: 2, frags: 2, time: 5 }).frags, "2 frags");
+  assert.equal(
+    formatRunCard({
+      level: "yard",
+      wave: 2,
+      frags: 1,
+      time: 5,
+      daily: "2026-12-21",
+      mutatorName: "Low Grav",
+      streak: 1,
+    }).frags,
+    "1 frag",
+  );
+  const weekly = formatRunCard({
+    level: "atrium",
+    wave: 1,
+    frags: 1,
+    time: 5,
+    weekly: { week: "2027-W01", rounds: [1, 0, 0], total: 1 },
+  });
+  assert.equal(weekly.frags, "1 frag");
+  assert.equal(weekly.weeklyRounds, "Round 1 · 1 frag · Round 2 · 0 frags · Round 3 · 0 frags");
+});
+
 test("free-play run with no medal formats the core stats and omits extras", () => {
   const card = formatRunCard({
     level: "atrium",
@@ -81,7 +107,7 @@ test("free-play run with no medal formats the core stats and omits extras", () =
   assert.equal(card.studio, "Nexus6Studio");
   assert.equal(card.level, "Atrium");
   assert.equal(card.wave, "WAVE 3");
-  assert.equal(card.frags, "8 FRAGS");
+  assert.equal(card.frags, "8 frags");
   assert.equal(card.clock, "01:35");
   assert.equal(card.medal, null);
   assert.equal(card.daily, null);
@@ -101,7 +127,7 @@ test("free-play Gold run stamps GOLD", () => {
   });
   assert.equal(card.medal, "GOLD");
   assert.equal(card.medalColor, "#f0c36a");
-  assert.equal(card.frags, "60 FRAGS");
+  assert.equal(card.frags, "60 frags");
   assert.equal(card.daily, null);
   assert.equal(card.challenge, null);
 });
@@ -174,12 +200,12 @@ test("renderer paints a 1200x630 card with the formatted fields", () => {
   const cases = [
     {
       input: { level: "atrium", wave: 3, frags: 8, time: 95, medal: null },
-      expect: ["FRAG", "Nexus6Studio", "Atrium", "WAVE 3", "8 FRAGS", "01:35", "frag.n6s.ai"],
+      expect: ["FRAG", "Nexus6Studio", "Atrium", "WAVE 3", "8 frags", "01:35", "frag.n6s.ai"],
       omit: ["GOLD", "BRONZE", "SILVER", "Daily ·", "Streak", "Challenge beaten"],
     },
     {
       input: { level: "atrium", wave: 8, frags: 60, time: 240, medal: "gold" },
-      expect: ["FRAG", "Atrium", "WAVE 8", "60 FRAGS", "04:00", "GOLD", "frag.n6s.ai"],
+      expect: ["FRAG", "Atrium", "WAVE 8", "60 frags", "04:00", "GOLD", "frag.n6s.ai"],
       omit: ["Daily ·", "Challenge beaten"],
     },
     {
@@ -196,7 +222,7 @@ test("renderer paints a 1200x630 card with the formatted fields", () => {
       expect: [
         "Coolant Yard",
         "WAVE 4",
-        "19 FRAGS",
+        "19 frags",
         "02:38",
         "BRONZE",
         "Daily · 2026-12-21 · Low Grav",
@@ -207,7 +233,7 @@ test("renderer paints a 1200x630 card with the formatted fields", () => {
     },
     {
       input: { level: "atrium", wave: 4, frags: 19, time: 158, challengeBeaten: true },
-      expect: ["Atrium", "19 FRAGS", "Challenge beaten", "frag.n6s.ai"],
+      expect: ["Atrium", "19 frags", "Challenge beaten", "frag.n6s.ai"],
       omit: ["Daily ·", "Streak", "GOLD"],
     },
   ];

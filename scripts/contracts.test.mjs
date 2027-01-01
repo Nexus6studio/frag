@@ -78,12 +78,12 @@ function otherKeys(storage) {
   };
 }
 
-test("the table lists 24 contracts, and 22 while Weekly is not on the build", () => {
+test("the table lists 24 contracts, and Weekly UI shows all 24", () => {
   assert.equal(CONTRACTS.length, 24);
   assert.equal(listedContracts(false).length, 22);
   assert.equal(listedContracts(true).length, 24);
-  assert.equal(WEEKLY_CONTRACTS_ON_BUILD, false);
-  assert.equal(contractsSummary({ done: {}, counts: emptyCounts() }).line, "Contracts 0 of 22");
+  assert.equal(WEEKLY_CONTRACTS_ON_BUILD, true);
+  assert.equal(contractsSummary({ done: {}, counts: emptyCounts() }).line, "Contracts 0 of 24");
   assert.equal(contractsSummary({ done: {}, counts: emptyCounts() }, true).line, "Contracts 0 of 24");
   assert.deepEqual(
     CONTRACTS.map((row) => row.name),
