@@ -221,7 +221,7 @@ test("a 0-frag run adds nothing and writes no contracts key", () => {
   assert.equal(storage.getItem(CONTRACTS_KEY), null);
 });
 
-test("a past or future weekly finish still counts, and other keys stay put", () => {
+test("a past or future weekly finish writes no contracts, and other keys stay put", () => {
   const storage = memory([
     [SCORES_KEY, JSON.stringify({ wave: 2, frags: 3, time: 9 })],
     [WEEKLY_KEY, JSON.stringify({ week: "2026-W53", best: null, medal: null, weeksPlayed: 1 })],
@@ -229,6 +229,7 @@ test("a past or future weekly finish still counts, and other keys stay put", () 
   const before = otherKeys(storage);
   const result = run(storage, {
     weeklyFinished: true,
+    weeklyRecord: false,
     weeklyTotal: 5,
     weeklyRounds: [
       { level: "atrium", frags: 2, mutator: null },
@@ -238,7 +239,8 @@ test("a past or future weekly finish still counts, and other keys stay put", () 
     run: { wave: 2, frags: 5, time: 8 },
     standardFreePlay: false,
   });
-  assert.equal(result.state.done["weekly-finish"], DAY);
+  assert.equal(result.state.done["weekly-finish"], undefined);
+  assert.equal(storage.getItem(CONTRACTS_KEY), null);
   assert.deepEqual(otherKeys(storage), before);
 });
 

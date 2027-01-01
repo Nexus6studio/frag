@@ -405,9 +405,11 @@ function disposeMaterial(material: Material): void {
   const painted = material as Material & {
     map?: { dispose(): void } | null;
     alphaMap?: { dispose(): void } | null;
+    emissiveMap?: { dispose(): void } | null;
   };
   painted.map?.dispose();
   painted.alphaMap?.dispose();
+  painted.emissiveMap?.dispose();
   material.dispose();
 }
 
@@ -451,6 +453,7 @@ function mountCombat(): void {
 function loadLevel(level: LevelId, seed: number, mutator: MutatorId | null): void {
   dropObjects(combatViews);
   dropObjects(levelObjects);
+  playerHitboxes.clear();
   currentLevel = level;
   yardMode = level === "yard";
   spawn = yardMode ? YARD_SPAWN : ATRIUM_SPAWN;
@@ -502,27 +505,30 @@ function finishWeeklyRun(): void {
     recordIfWeekly(weeklyBook, weekly, { total, rounds: weeklyRun.rounds });
   }
   const plan = weekly.plan;
-  const applied = applyContractRun(globalThis as unknown as { localStorage: Storage }, {
-    day: utcDateKey(new Date()),
-    level: currentLevel,
-    run: { wave: weeklyMaxWave, frags: total, time: 0 },
-    mutator: null,
-    standardFreePlay: false,
-    daily: false,
-    streak: 0,
-    weeklyFinished: true,
-    weeklyTotal: total,
-    weeklyRounds: plan
-      ? plan.rounds.map((round, index) => ({
-          level: round.level,
-          frags: weeklyRun!.rounds[index] ?? 0,
-          mutator: round.mutator,
-        }))
-      : [],
-    wave: weeklyMaxWave,
-    tally: snapshotRunTally(),
-  });
-  rememberContractResult(applied.newly);
+  if (weekly.record) {
+    const applied = applyContractRun(globalThis as unknown as { localStorage: Storage }, {
+      day: utcDateKey(new Date()),
+      level: currentLevel,
+      run: { wave: weeklyMaxWave, frags: total, time: 0 },
+      mutator: null,
+      standardFreePlay: false,
+      daily: false,
+      streak: 0,
+      weeklyFinished: true,
+      weeklyRecord: true,
+      weeklyTotal: total,
+      weeklyRounds: plan
+        ? plan.rounds.map((round, index) => ({
+            level: round.level,
+            frags: weeklyRun!.rounds[index] ?? 0,
+            mutator: round.mutator,
+          }))
+        : [],
+      wave: weeklyMaxWave,
+      tally: snapshotRunTally(),
+    });
+    rememberContractResult(applied.newly);
+  }
 }
 
 function advanceWeeklyRound(): void {
@@ -545,6 +551,7 @@ function consumeWeeklyHarness(): { skip: boolean; kill: boolean; dt: number | nu
   const dt = typeof host.__fragWeeklyDt === "number" && Number.isFinite(host.__fragWeeklyDt) ? host.__fragWeeklyDt : null;
   if (skip) host.__fragWeeklySkip = false;
   if (kill) host.__fragWeeklyKill = false;
+  if (dt != null) host.__fragWeeklyDt = undefined;
   return { skip, kill, dt };
 }
 
@@ -600,6 +607,13 @@ function restartRun(): void {
   walkPhase = 0;
   input.discard();
   if (weekly.active && weekly.plan) {
+    // Revive first. quill.reset() publishes mag while hp is still 0, and that
+    // death notice would otherwise skip a fresh Gauntlet from round 1 to 2.
+    if (player.get().hp <= 0) player.restart();
+    const harness = window as Window & { __fragWeeklyDt?: unknown; __fragWeeklySkip?: unknown; __fragWeeklyKill?: unknown };
+    harness.__fragWeeklyDt = undefined;
+    harness.__fragWeeklySkip = false;
+    harness.__fragWeeklyKill = false;
     weeklyEnded = false;
     weeklyRun = createWeeklyRun(weekly.plan.week);
     const first = weekly.plan.rounds[0];
@@ -625,7 +639,11 @@ player.subscribe(() => {
 });
 const hud = mountHud(player, {
   onRestart: restartRun,
-  getRecap: () => wisps.recap(),
+  getRecap: () => {
+    const recap = wisps.recap();
+    if (!weekly.active || !weeklyRun || !(weeklyRun.ended || weeklyEnded)) return recap;
+    return { ...recap, frags: weeklyTotal(weeklyRun.rounds) };
+  },
   share: () => ({
     level: run.level,
     seed: run.seed,

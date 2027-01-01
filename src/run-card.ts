@@ -135,6 +135,40 @@ export function formatRunCard(input: RunCardInput): RunCardFields {
   };
 }
 
+const CARD_INNER_LEFT = 48;
+const CARD_INNER_RIGHT = 1152;
+const CARD_INNER_WIDTH = CARD_INNER_RIGHT - CARD_INNER_LEFT;
+
+function fillWeeklyRounds(ctx: RunCardContext, text: string, cx: number, y: number): void {
+  let size = 36;
+  setType(ctx, size, 700, "0.1em", INK);
+  while (size > 16 && ctx.measureText(text).width > CARD_INNER_WIDTH) {
+    size -= 1;
+    setType(ctx, size, 700, "0.1em", INK);
+  }
+  if (ctx.measureText(text).width <= CARD_INNER_WIDTH) {
+    ctx.fillText(text, cx, y);
+    return;
+  }
+  const parts = text.split(" · ");
+  const lines: string[] = [];
+  let current = "";
+  for (const part of parts) {
+    const next = current ? `${current} · ${part}` : part;
+    if (current && ctx.measureText(next).width > CARD_INNER_WIDTH) {
+      lines.push(current);
+      current = part;
+    } else {
+      current = next;
+    }
+  }
+  if (current) lines.push(current);
+  const start = y - ((lines.length - 1) * (size + 4)) / 2;
+  for (let i = 0; i < lines.length; i += 1) {
+    ctx.fillText(lines[i]!, cx, start + i * (size + 4));
+  }
+}
+
 function paintBar(ctx: RunCardContext, x: number, y: number, width: number): void {
   const split = x + width * 0.68;
   ctx.fillStyle = CYAN;
@@ -190,7 +224,8 @@ export function renderRunCard(canvas: HTMLCanvasElement | RunCardCanvas, card: R
 
   setType(ctx, 36, 700, "0.1em", INK);
   if (card.weeklyRounds) {
-    ctx.fillText(card.weeklyRounds, cx, 300);
+    fillWeeklyRounds(ctx, card.weeklyRounds, cx, 300);
+    setType(ctx, 36, 700, "0.1em", INK);
     ctx.fillText(card.frags, cx, 348);
   } else {
     ctx.fillText(card.wave, cx, 300);

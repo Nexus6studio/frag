@@ -2,7 +2,8 @@
 // existing record, daily, and scores keys in memory and does not rewrite those
 // keys. The contracts key is written when a counted run ends. A 0-frag run
 // writes nothing. Corrupt data is dropped. Challenge links, past-day links,
-// past or future weekly links, and staging mutator overrides still count.
+// and staging mutator overrides still count. A past or future weekly link
+// writes nothing.
 
 import { DAILY_KEY, parseDailyDay, utcDateKey } from "./daily.ts";
 import type { LevelId } from "./level.ts";
@@ -103,6 +104,8 @@ export interface ContractRun {
   daily: boolean;
   streak: number;
   weeklyFinished: boolean;
+  /** Only the current ISO week writes weekly contracts. */
+  weeklyRecord?: boolean;
   weeklyTotal: number;
   weeklyRounds: readonly { level: LevelId; frags: number; mutator: MutatorId | null }[];
   wave: number;
@@ -430,6 +433,9 @@ export function applyContractRun(
   const memory = loadState(store);
   const clean = scoreFromRecap({ wave: input.run.wave, frags: input.run.frags, timeAlive: input.run.time });
   const weeklyFrags = Math.max(0, Math.floor(input.weeklyTotal) || 0);
+  if (input.weeklyFinished && input.weeklyRecord === false) {
+    return { state: clone(memory), newly: [] };
+  }
   const counted = input.weeklyFinished ? weeklyFrags >= 1 : countsAsRun(clean);
   if (!counted) return { state: clone(memory), newly: [] };
 

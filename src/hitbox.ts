@@ -42,6 +42,8 @@ interface HitboxRecord {
 
 export interface HitboxWorld {
   register(spec: HitboxSpec): HitboxHandle;
+  /** Drop every registered target. Weekly round loads call this before the next fight. */
+  clear(): void;
   /**
    * Nearest target on the segment. `ignore` skips one callback so a flechette
    * that already damaged an enemy can look for the one behind it.
@@ -77,6 +79,9 @@ export function createHitboxWorld(): HitboxWorld {
           if (index >= 0) records.splice(index, 1);
         },
       };
+    },
+    clear(): void {
+      records.length = 0;
     },
     sweep(
       from: Vec3,

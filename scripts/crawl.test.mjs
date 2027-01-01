@@ -317,9 +317,10 @@ test("the built site serves crawl files, a press page, and a guide", { timeout: 
   const dailyHash = crypto.createHash("sha256").update(dailyCard.raw, "utf8").digest("base64");
   const changelogCard = jsonLd(changelogHtml);
   const changelogHash = crypto.createHash("sha256").update(changelogCard.raw, "utf8").digest("base64");
-  const dailyScript = dailyHtml.match(/<script>([\s\S]*?)<\/script>/);
-  assert.ok(dailyScript, "daily play script missing");
-  const dailyScriptHash = crypto.createHash("sha256").update(dailyScript[1], "utf8").digest("base64");
+  const dailyScripts = [...dailyHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)];
+  assert.equal(dailyScripts.length, 2, "daily page must keep the Daily and Weekly inline scripts");
+  const dailyScriptHash = crypto.createHash("sha256").update(dailyScripts[0][1], "utf8").digest("base64");
+  const weeklyScriptHash = crypto.createHash("sha256").update(dailyScripts[1][1], "utf8").digest("base64");
   const config = JSON.parse(fs.readFileSync(path.join(root, "public/staticwebapp.config.json"), "utf8"));
   assert.ok(config.globalHeaders["Content-Security-Policy"].includes(`'sha256-${hash}'`), "press JSON-LD is not allowed by CSP");
   assert.ok(
@@ -330,6 +331,7 @@ test("the built site serves crawl files, a press page, and a guide", { timeout: 
   assert.ok(config.globalHeaders["Content-Security-Policy"].includes(`'sha256-${dailyHash}'`), "daily JSON-LD is not allowed by CSP");
   assert.ok(config.globalHeaders["Content-Security-Policy"].includes(`'sha256-${changelogHash}'`), "changelog JSON-LD is not allowed by CSP");
   assert.ok(config.globalHeaders["Content-Security-Policy"].includes(`'sha256-${dailyScriptHash}'`), "daily play script is not allowed by CSP");
+  assert.ok(config.globalHeaders["Content-Security-Policy"].includes(`'sha256-${weeklyScriptHash}'`), "weekly play script is not allowed by CSP");
   const mutatorsIndexHash = crypto.createHash("sha256").update(mutatorsIndexJsonLd(), "utf8").digest("base64");
   assert.ok(config.globalHeaders["Content-Security-Policy"].includes(`'sha256-${mutatorsIndexHash}'`), "mutators JSON-LD is not allowed by CSP");
   for (const row of MUTATORS) {

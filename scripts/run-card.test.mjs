@@ -99,6 +99,47 @@ test("save card frag counts read 1 frag and N frags for Standard, Daily, and Wee
   assert.equal(weekly.weeklyRounds, "Round 1 · 1 frag · Round 2 · 0 frags · Round 3 · 0 frags");
 });
 
+test("weekly save card round line stays inside the inner panel", () => {
+  const drawn = [];
+  const canvas = {
+    width: 0,
+    height: 0,
+    getContext(type) {
+      if (type !== "2d") return null;
+      return {
+        fillStyle: "",
+        strokeStyle: "",
+        lineWidth: 1,
+        font: "700 36px sans-serif",
+        textAlign: "center",
+        textBaseline: "middle",
+        fillRect() {},
+        strokeRect() {},
+        fillText(text, x) {
+          drawn.push({ text: String(text), x, width: this.measureText(String(text)).width });
+        },
+        measureText(text) {
+          const size = Number((this.font.match(/(\d+)px/) ?? [])[1] ?? 36);
+          return { width: String(text).length * size * 0.62 };
+        },
+      };
+    },
+  };
+  renderRunCard(canvas, formatRunCard({
+    level: "yard",
+    wave: 3,
+    frags: 120,
+    time: 12,
+    weekly: { week: "2027-W01", rounds: [40, 40, 40], total: 120 },
+  }));
+  const rounds = drawn.find((row) => row.text.includes("Round 1"));
+  assert.ok(rounds, "weekly rounds line missing");
+  const left = rounds.x - rounds.width / 2;
+  const right = rounds.x + rounds.width / 2;
+  assert.ok(left >= 48, `round line left ${left}`);
+  assert.ok(right <= 1152, `round line right ${right}`);
+});
+
 test("free-play run with no medal formats the core stats and omits extras", () => {
   const card = formatRunCard({
     level: "atrium",

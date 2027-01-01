@@ -1,8 +1,26 @@
 // Served /arenas/ and /daily/ pages. DOM measurements only: overflow, warning, play links.
 
+import fs from "node:fs";
+import path from "node:path";
 import { PROD_ORIGIN } from "../src/challenge.ts";
 import { dailyRoll, utcDateKey } from "../src/daily.ts";
+import { isoWeekId } from "../src/weekly.ts";
 import { mutatorName } from "../src/mutator.ts";
+
+const root = path.resolve(import.meta.dirname, "..");
+const PAGE_CSP = JSON.parse(fs.readFileSync(path.join(root, "public/staticwebapp.config.json"), "utf8")).globalHeaders[
+  "Content-Security-Policy"
+];
+
+async function applyPageCsp(page) {
+  await page.route("**/*", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({
+      response,
+      headers: { ...response.headers(), "content-security-policy": PAGE_CSP },
+    });
+  });
+}
 
 const CONTENT_WARNING = "Contains blood and gibs on fictional enemies, plus flashing lights.";
 
@@ -11,6 +29,7 @@ async function assertStaticPage(browser, origin, errors, viewport, pathname, tit
   const page = await browser.newPage({ viewport });
   if (pathname === "/daily/") {
     await page.context().grantPermissions(["clipboard-read", "clipboard-write"]).catch(() => {});
+    await applyPageCsp(page);
   }
   const consoleErrors = [];
   const third = [];
@@ -151,12 +170,36 @@ async function assertStaticPage(browser, origin, errors, viewport, pathname, tit
           warningBeforePlay: warningAt >= 0 && playAt > warningAt,
         };
       });
-      if (!weekly.href.includes("weekly=")) errors.push(`${label}: weekly play href ${weekly.href}`);
+      const week = isoWeekId(new Date());
+      if (weekly.href !== `${PROD_ORIGIN}/?weekly=${week}`) errors.push(`${label}: weekly play href ${weekly.href}`);
       if (weekly.label !== "Copy weekly link") errors.push(`${label}: weekly copy label ${weekly.label}`);
       if (!weekly.rounds.includes("Round 1") || !weekly.rounds.includes("Round 3")) {
         errors.push(`${label}: weekly rounds ${JSON.stringify(weekly.rounds)}`);
       }
       if (!weekly.warningBeforePlay) errors.push(`${label}: weekly warning is not before the weekly play link`);
+      if (weekly.label === "Copy weekly link") {
+        await page.locator("#weekly-copy").click();
+        await page.waitForFunction(
+          () => document.querySelector("#weekly-copy")?.textContent === "Copied",
+          undefined,
+          { timeout: 3000 },
+        ).catch(() => {});
+        const weeklyAfter = await page.evaluate(async () => {
+          const button = document.querySelector("#weekly-copy");
+          let clip = "";
+          try {
+            clip = await navigator.clipboard.readText();
+          } catch (error) {
+            clip = error instanceof Error ? error.message : "clipboard";
+          }
+          return { label: button?.textContent ?? "", clip };
+        });
+        const weeklyWant = `${PROD_ORIGIN}/?weekly=${week}\nFRAG — Weekly ${week}`;
+        if (weeklyAfter.label !== "Copied") errors.push(`${label}: weekly copy feedback ${weeklyAfter.label}`);
+        if (weeklyAfter.clip !== weeklyWant) {
+          errors.push(`${label}: weekly clipboard ${JSON.stringify(weeklyAfter.clip)} expected ${JSON.stringify(weeklyWant)}`);
+        }
+      }
     }
   } catch (error) {
     const message = error instanceof Error ? error.message.split("\n")[0] : String(error);
