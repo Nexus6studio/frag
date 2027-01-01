@@ -206,6 +206,8 @@ try {
     errors.push(`hint ${JSON.stringify(hint)}`);
   }
 
+  await assertTitlePadSettingsFocus(page);
+
   await pulse(page, 0);
   await waitPhase(page, "playing", "A start");
   const locksAfterStart = await page.evaluate(() => window.__padLockRequests ?? 0);
@@ -231,10 +233,7 @@ try {
   });
   if (!(shots > 0)) errors.push(`RT fire produced ${shots} shots`);
 
-  await pulse(page, 5);
-  const weapon = await page.evaluate(() => document.querySelector("#hud-ammo")?.textContent ?? "");
-  await pulse(page, 4);
-  if (!weapon) errors.push("weapon swap left ammo unread");
+  await assertWeaponSwaps(page);
 
   await setPad(page, { buttons: (() => { const b = Array(17).fill(0); b[6] = 1; return b; })() });
   await page.waitForTimeout(500);
@@ -298,6 +297,8 @@ try {
   await assertNoGa(page, "fake-pad");
   await page.close();
 
+  await assertPadSettingsReload(browser);
+
   const scores = { mouse: null, pad: null };
   scores.mouse = await runBot(browser, "mouse");
   scores.pad = await runBot(browser, "pad");
@@ -316,6 +317,214 @@ try {
 } finally {
   await browser.close().catch(() => {});
   preview.kill("SIGTERM");
+}
+
+async function activeWeapon(page) {
+  return page.evaluate(() => {
+    const carbine = document.querySelector("#hud-weapon-1")?.getAttribute("data-active");
+    const scatter = document.querySelector("#hud-weapon-2")?.getAttribute("data-active");
+    if (carbine === "true" && scatter === "false") return "carbine";
+    if (carbine === "false" && scatter === "true") return "scatter";
+    return `carbine=${carbine} scatter=${scatter}`;
+  });
+}
+
+async function magOf(page) {
+  return page.evaluate(() => {
+    const canvas = document.querySelector("canvas");
+    return canvas instanceof HTMLCanvasElement ? canvas.fragSim?.mag ?? null : null;
+  });
+}
+
+async function simOf(page) {
+  return page.evaluate(() => {
+    const canvas = document.querySelector("canvas");
+    return canvas instanceof HTMLCanvasElement ? canvas.fragSim?.sim ?? null : null;
+  });
+}
+
+async function waitSimAdvance(page, from, seconds) {
+  const deadline = Date.now() + 4_000;
+  while (Date.now() < deadline) {
+    const now = await simOf(page);
+    if (typeof now === "number" && typeof from === "number" && now - from >= seconds) return now;
+    await page.waitForTimeout(20);
+  }
+  return simOf(page);
+}
+
+async function focusByPad(page, match) {
+  for (let i = 0; i < 24; i += 1) {
+    const hit = await page.evaluate(match);
+    if (hit) return true;
+    await pulse(page, 13);
+  }
+  return page.evaluate(match);
+}
+
+async function assertTitlePadSettingsFocus(page) {
+  const opened = await focusByPad(page, () => document.activeElement?.id === "title-settings");
+  if (!opened) {
+    errors.push(`pad did not focus Settings, active ${await page.evaluate(() => document.activeElement?.id ?? "")}`);
+    return;
+  }
+  await pulse(page, 0);
+  const panelOpen = await page.locator("#title-settings-panel").evaluate((el) => el.hidden === false);
+  if (!panelOpen) errors.push("A on Settings did not open the title settings panel");
+  const look = await focusByPad(
+    page,
+    () => document.activeElement?.getAttribute("data-setting") === "pad-sensitivity",
+  );
+  if (!look) {
+    errors.push(
+      `pad did not reach Controller look, active ${await page.evaluate(() => document.activeElement?.getAttribute("data-setting") ?? document.activeElement?.id ?? "")}`,
+    );
+  }
+  const invert = await focusByPad(
+    page,
+    () => document.activeElement?.getAttribute("data-setting") === "pad-invert-y",
+  );
+  if (!invert) {
+    errors.push(
+      `pad did not reach Controller invert Y, active ${await page.evaluate(() => document.activeElement?.getAttribute("data-setting") ?? document.activeElement?.id ?? "")}`,
+    );
+  }
+  await pulse(page, 1);
+  const closed = await page.locator("#title-settings-panel").evaluate((el) => el.hidden === true);
+  if (!closed) errors.push("B did not close title settings");
+  const play = await focusByPad(page, () => document.activeElement?.id === "title-play");
+  if (!play) errors.push("pad did not return focus to Play");
+}
+
+async function assertWeaponSwaps(page) {
+  const start = await activeWeapon(page);
+  if (start !== "carbine") errors.push(`run started on ${start}, expected carbine`);
+
+  const swapCheck = await page.evaluate(async () => {
+    const canvas = document.querySelector("canvas");
+    const pad = window.__fakePad;
+    if (!(canvas instanceof HTMLCanvasElement) || !pad) return { error: "missing canvas or pad" };
+    const weapon = () => {
+      const scatter = document.querySelector("#hud-weapon-2")?.getAttribute("data-active") === "true";
+      return scatter ? "scatter" : "carbine";
+    };
+    const press = (index, on) => {
+      pad.buttons[index] = { pressed: on, touched: on, value: on ? 1 : 0 };
+    };
+    const frame = () => new Promise((resolve) => requestAnimationFrame(() => resolve(undefined)));
+    press(5, true);
+    const start = performance.now();
+    while (weapon() !== "scatter" && performance.now() - start < 2000) await frame();
+    press(5, false);
+    if (weapon() !== "scatter") return { error: "RB did not swap to scatter" };
+    const swapSim = (canvas.fragSim?.sim ?? 0) - (canvas.fragSim?.frameDt ?? 0);
+    const magAtSwap = canvas.fragSim?.mag ?? null;
+    press(7, true);
+    let sawLockWindow = false;
+    let firedDuring = false;
+    let magDuring = magAtSwap;
+    while ((canvas.fragSim?.sim ?? 0) - swapSim < 0.18 - 1e-6 && performance.now() - start < 2500) {
+      sawLockWindow = true;
+      magDuring = canvas.fragSim?.mag ?? null;
+      if (magDuring !== magAtSwap) {
+        firedDuring = true;
+        break;
+      }
+      await frame();
+    }
+    press(7, false);
+    while ((canvas.fragSim?.sim ?? 0) - swapSim < 0.18 && performance.now() - start < 3000) await frame();
+    const magReady = canvas.fragSim?.mag ?? null;
+    press(7, true);
+    const fireStart = performance.now();
+    while ((canvas.fragSim?.mag ?? 0) >= magReady && performance.now() - fireStart < 1000) await frame();
+    press(7, false);
+    return {
+      sawLockWindow,
+      firedDuring,
+      magAtSwap,
+      magDuring,
+      magReady,
+      magAfter: canvas.fragSim?.mag ?? null,
+      dt: canvas.fragSim?.frameDt ?? null,
+    };
+  });
+  if (swapCheck.error) errors.push(swapCheck.error);
+  if (swapCheck.firedDuring) {
+    errors.push(`RT fired during the 0.18 s swap: mag ${swapCheck.magAtSwap} -> ${swapCheck.magDuring}`);
+  }
+  if (!swapCheck.sawLockWindow && typeof swapCheck.dt === "number" && swapCheck.dt < 0.18) {
+    errors.push(`never sampled the 0.18 s swap window (frameDt ${swapCheck.dt})`);
+  }
+  if (!(typeof swapCheck.magAfter === "number" && typeof swapCheck.magReady === "number" && swapCheck.magAfter < swapCheck.magReady)) {
+    errors.push(`scatter did not fire after the 0.18 s swap: mag ${swapCheck.magReady} -> ${swapCheck.magAfter}`);
+  }
+
+  const lbAt = await simOf(page);
+  await pulse(page, 4);
+  await waitSimAdvance(page, lbAt, 0.18);
+  if ((await activeWeapon(page)) !== "carbine") errors.push(`LB did not swap to carbine, now ${await activeWeapon(page)}`);
+
+  const downAt = await simOf(page);
+  await pulse(page, 13);
+  await waitSimAdvance(page, downAt, 0.18);
+  if ((await activeWeapon(page)) !== "scatter") errors.push(`D-pad down did not swap to scatter, now ${await activeWeapon(page)}`);
+
+  const upAt = await simOf(page);
+  await pulse(page, 12);
+  await waitSimAdvance(page, upAt, 0.18);
+  if ((await activeWeapon(page)) !== "carbine") errors.push(`D-pad up did not swap to carbine, now ${await activeWeapon(page)}`);
+}
+
+async function assertPadSettingsReload(browser) {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+  note(page, "pad-settings-reload");
+  await page.addInitScript(installPad);
+  await page.goto(`${origin}/`, { waitUntil: "load", timeout: 20_000 });
+  await page.evaluate(() => {
+    localStorage.setItem(
+      "frag:settings:v1",
+      JSON.stringify({ sensitivity: 0.2, fov: 100, muted: false, invertY: false, speedometer: true }),
+    );
+  });
+  await page.reload({ waitUntil: "load" });
+  await page.waitForSelector("canvas", { timeout: 20_000 });
+  await page.waitForTimeout(200);
+  const migrated = await page.evaluate(() => {
+    const raw = localStorage.getItem("frag:settings:v1");
+    return raw ? JSON.parse(raw) : null;
+  });
+  if (migrated?.padSensitivity != null || migrated?.padInvertY != null) {
+    errors.push(`load rewrote old settings: ${JSON.stringify(migrated)}`);
+  }
+  await page.evaluate(() => {
+    localStorage.setItem(
+      "frag:settings:v1",
+      JSON.stringify({
+        sensitivity: 0.2,
+        fov: 100,
+        muted: false,
+        invertY: false,
+        speedometer: true,
+        padSensitivity: 250,
+        padInvertY: true,
+      }),
+    );
+  });
+  await page.reload({ waitUntil: "load" });
+  await page.waitForSelector("canvas", { timeout: 20_000 });
+  await page.waitForTimeout(200);
+  await page.locator("#title-settings").click();
+  const shown = await page.evaluate(() => ({
+    look: document.querySelector('#title-settings-form [data-setting="pad-sensitivity"]')?.value ?? null,
+    invert: document.querySelector('#title-settings-form [data-setting="pad-invert-y"]')?.checked ?? null,
+    lookHidden: document.querySelector('#title-settings-form [data-setting="pad-sensitivity"]')?.closest("[data-pad-setting]")?.hidden ?? null,
+  }));
+  if (shown.look !== "250") errors.push(`reloaded controller look is ${shown.look}`);
+  if (shown.invert !== true) errors.push(`reloaded controller invert Y is ${shown.invert}`);
+  if (shown.lookHidden !== false) errors.push("controller settings stayed hidden after a pad connected");
+  await assertNoGa(page, "pad-settings-reload");
+  await page.close();
 }
 
 async function runBot(browser, kind) {

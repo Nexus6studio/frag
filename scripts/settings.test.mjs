@@ -202,6 +202,28 @@ test("old settings records gain pad defaults and load with no throw", () => {
   assert.equal(loaded.padInvertY, DEFAULT_SETTINGS.padInvertY);
 });
 
+test("non-default controller look survives a reload, including after old data migrates", () => {
+  const storage = memory();
+  storage.setItem(
+    SETTINGS_KEY,
+    JSON.stringify({ sensitivity: 0.2, fov: 100, muted: false, invertY: false, speedometer: true }),
+  );
+  const migrated = loadSettings(host(storage));
+  assert.equal(migrated.padSensitivity, DEFAULT_SETTINGS.padSensitivity);
+  assert.equal(migrated.padInvertY, DEFAULT_SETTINGS.padInvertY);
+
+  saveSettings({ ...migrated, padSensitivity: 250, padInvertY: true }, host(storage));
+  const saved = JSON.parse(storage.getItem(SETTINGS_KEY));
+  assert.equal(saved.padSensitivity, 250);
+  assert.equal(saved.padInvertY, true);
+
+  const reloaded = loadSettings(host(storage));
+  assert.equal(reloaded.padSensitivity, 250);
+  assert.equal(reloaded.padInvertY, true);
+  assert.equal(reloaded.sensitivity, 0.2);
+  assert.equal(reloaded.fov, 100);
+});
+
 test("changing a setting and changing it back leaves storage empty", () => {
   const storage = memory();
   saveSettings({ ...DEFAULT_SETTINGS, muted: true }, host(storage));
