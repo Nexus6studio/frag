@@ -51,6 +51,8 @@ import { playerHitboxes } from "./hitbox.ts";
 import { createCallouts } from "./hud/callouts";
 import { mountHud } from "./hud/hud";
 import { createInput } from "./input";
+import { moveFromStick } from "./gamepad.ts";
+import { mountGamepadUi } from "./gamepad-ui.ts";
 import { createLook } from "./look";
 import { mountSettingsControls, type SettingsForm } from "./pause-settings.ts";
 import { loadSettings, saveSettings } from "./settings.ts";
@@ -59,6 +61,7 @@ import {
   CAPSULE_HEIGHT,
   CAPSULE_RADIUS,
   EYE_HEIGHT,
+  GROUND_WISH_SPEED,
   MAX_FRAME_SECONDS,
   clampedFrameSeconds,
   createMoveState,
@@ -165,6 +168,7 @@ if (portalBuild()) mountPortal();
 else mountConsent();
 // Listener first, so it runs before the shell. Shown after Play takes focus.
 const touchWarning = mountTouchWarning();
+let padWasLast = (): boolean => false;
 const shell = mountShell(renderer.domElement, {
   onStart() {
     notePlay();
@@ -174,6 +178,9 @@ const shell = mountShell(renderer.domElement, {
   },
   dead() {
     return playerDead();
+  },
+  padPlay() {
+    return padWasLast();
   },
   onMute() {
     audio.prime();
@@ -413,12 +420,16 @@ const publishSettings = (next: {
   muted: boolean;
   invertY: boolean;
   speedometer: boolean;
+  padSensitivity: number;
+  padInvertY: boolean;
 }): void => {
   settings.sensitivity = next.sensitivity;
   settings.fov = next.fov;
   settings.muted = next.muted;
   settings.invertY = next.invertY;
   settings.speedometer = next.speedometer;
+  settings.padSensitivity = next.padSensitivity;
+  settings.padInvertY = next.padInvertY;
   look.setSensitivity(next.sensitivity);
   look.setHorizontalFov(next.fov);
   look.setInvertY(next.invertY);
@@ -438,6 +449,49 @@ pauseSettings = {
   },
 };
 hud.setSpeedometer(settings.speedometer);
+const gamepad = mountGamepadUi({
+  onPadPause() {
+    shell.pausePlay();
+  },
+  onPadResume() {
+    shell.playFromPad();
+  },
+});
+padWasLast = () => gamepad.lastWasPad();
+gamepad.syncChrome();
+window.addEventListener(
+  "keydown",
+  () => {
+    gamepad.noteMouse();
+  },
+  true,
+);
+window.addEventListener(
+  "pointerdown",
+  (event) => {
+    if (event.pointerType === "mouse") gamepad.noteMouse();
+  },
+  true,
+);
+window.addEventListener(
+  "mousemove",
+  () => {
+    if (document.pointerLockElement === renderer.domElement) gamepad.noteMouse();
+  },
+  true,
+);
+let padWasConnected = false;
+let suppressPadJump = false;
+function pausePadPlay(): void {
+  if (shell.phase !== "playing") return;
+  if (player.get().hp <= 0) return;
+  if (!gamepad.lastWasPad()) return;
+  shell.pausePlay();
+}
+window.addEventListener("blur", pausePadPlay);
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "hidden") pausePadPlay();
+});
 const aim = { x: 0, y: 0, z: -1 };
 const muzzle = { x: 0, y: 0, z: 0 };
 const quillCommand = {
@@ -800,6 +854,14 @@ function frame(time: number): void {
     simFrames += 1;
   }
   const living = player.get().hp > 0;
+  const pad = gamepad.poll();
+  if (padWasConnected && !pad.sample.connected) pausePadPlay();
+  padWasConnected = pad.sample.connected;
+  const dead = !living;
+  const phaseBeforePad = shell.phase;
+  gamepad.handleMenus(pad.sample, pad.edges, shell.phase, dead);
+  if (phaseBeforePad !== "playing" && shell.phase === "playing") suppressPadJump = true;
+  if (!pad.sample.buttons.a) suppressPadJump = false;
   // Age the previous flash before this frame's hits, so a long frame cannot
   // eat a marker before it is drawn.
   if (playing) {
@@ -810,13 +872,48 @@ function frame(time: number): void {
   // after the restart. Pause takes the same path through sample(false).
   if (!living) input.discard();
   const controls = input.sample(playing && living);
+  let padForward = 0;
+  let padStrafe = 0;
+  if (playing && living && pad.sample.connected && gamepad.lastWasPad()) {
+    const move = moveFromStick(pad.sample.move);
+    if (!controls.down.forward && !controls.down.back && !controls.down.left && !controls.down.right) {
+      padForward = move.forward;
+      padStrafe = move.strafe;
+    }
+    if (!suppressPadJump && pad.sample.buttons.a) controls.down.jump = true;
+    if (!suppressPadJump && pad.edges.a) controls.pressed.jump = true;
+    if (pad.sample.buttons.rt) {
+      if (!controls.down.fire) controls.pressed.fire = true;
+      controls.down.fire = true;
+    }
+    if (pad.edges.rt) controls.firePresses += 1;
+    if (pad.sample.buttons.lt) controls.down.alt = true;
+    if (pad.edges.lt) controls.pressed.alt = true;
+    if (pad.edges.rb || pad.edges.down) {
+      if (loadout.weapon === "carbine") controls.weapon2 = true;
+      else controls.weapon1 = true;
+    }
+    if (pad.edges.lb || pad.edges.up) {
+      if (loadout.weapon === "scatter") controls.weapon1 = true;
+      else controls.weapon2 = true;
+    }
+  }
   const frozen = harnessFrozen();
   if (playing && living) {
     if (pointerLocked && !frozen) look.apply(controls.lookX, controls.lookY);
+    if (!frozen && pad.sample.connected && gamepad.lastWasPad()) {
+      look.applyPad(pad.sample.look.x, pad.sample.look.y, simDt, settings.padSensitivity, settings.padInvertY);
+    }
     // Bracket steps stay on the live aim. They are not the saved sensitivity.
     if (controls.pressed.sensUp) look.nudgeSensitivity(1);
     if (controls.pressed.sensDown) look.nudgeSensitivity(-1);
     const intent = intentFromInput(controls, look.yaw);
+    if (padForward !== 0 || padStrafe !== 0) {
+      intent.forward = padForward;
+      intent.strafe = padStrafe;
+      const mag = Math.min(1, Math.hypot(padForward, padStrafe));
+      if (mag > 0 && mag < 1) intent.wishSpeed = GROUND_WISH_SPEED * mag;
+    }
     if (!frozen) {
       const probe = yardMode ? null : consumePadProbe();
       if (probe) mover = makeMover(createMoveState(probe));

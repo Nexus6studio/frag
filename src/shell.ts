@@ -76,6 +76,8 @@ export function mountShell(
     dead?: () => boolean;
     /** Title to play only. Pause resume does not start a run. */
     onStart?: () => void;
+    /** Last input was a standard gamepad. Play then skips the pointer lock. */
+    padPlay?: () => boolean;
   },
 ): {
   readonly phase: Phase;
@@ -84,6 +86,8 @@ export function mountShell(
   onFrame(time: number, pose?: DebugPose): void;
   /** Keep playing across the unlock a restart click causes. Does not show the title. */
   holdLock(): void;
+  pausePlay(): void;
+  playFromPad(): void;
 } {
   const root = required<HTMLElement>("#app-shell");
   const title = required<HTMLElement>("#title");
@@ -164,13 +168,17 @@ export function mountShell(
     }
   }
 
+  function padPlay(): boolean {
+    return hooks?.padPlay?.() === true;
+  }
+
   function beginPlay(): void {
     if (phase !== "title" && phase !== "paused") return;
     const starting = phase === "title";
     hooks?.onGesture?.();
     setPhase("playing");
     if (starting) hooks?.onStart?.();
-    requestLock();
+    if (!padPlay()) requestLock();
   }
 
   function playerIsDead(): boolean {
@@ -310,7 +318,9 @@ export function mountShell(
     restartHold = false;
     if (requestOpen) lockRequest = 0;
     if (unlockShouldPause({ phase, requestOpen, hold: held, dead: playerIsDead() })) {
-      pause();
+      // Gamepad play never holds the lock. Pause then comes from Start, blur,
+      // tab hide, or a disconnect, not from pointerlockchange.
+      if (!padPlay()) pause();
     } else if (held && phase === "playing") {
       requestLock();
     }
@@ -335,6 +345,12 @@ export function mountShell(
       restartHold = document.pointerLockElement === canvas;
       setPhase("playing");
       if (restartHold) requestLock();
+    },
+    pausePlay(): void {
+      pause();
+    },
+    playFromPad(): void {
+      beginPlay();
     },
     onFrame(time: number, pose?: DebugPose): void {
       if (lastTime !== 0) {

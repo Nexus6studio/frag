@@ -4,6 +4,7 @@ dist/
 /dist-portal/
 /frag-portal-*.zip
 .env*
+.copy-main-dist/
 /test-results/
 /playwright-report/
 /blob-report/
