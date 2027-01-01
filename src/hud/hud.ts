@@ -31,7 +31,7 @@ import {
   runCardFilename,
   saveCardVisible,
 } from "../run-card.ts";
-import { applyContractRun, lastContractCompleteLines, rememberContractResult } from "../contracts.ts";
+import { applyContractRun, contractsUiEnabled, lastContractCompleteLines, rememberContractResult } from "../contracts.ts";
 import { snapshotRunTally } from "../run-tally.ts";
 import { awardMedal, createRecordBook } from "../record.ts";
 import { COPY_LABEL, COPIED_LABEL, NO_NEW_BESTS, applyCopyFeedback, copyLabel, countsAsRun, createScoreBook, readClipboard, scoreFromRecap, scoreLine, unrecordedLine, writeScoreLine } from "../scores.ts";
@@ -214,7 +214,7 @@ export function mountHud(
     return line;
   });
   const paintContractRecap = (): void => {
-    const complete = lastContractCompleteLines();
+    const complete = contractsUiEnabled() ? lastContractCompleteLines() : [];
     for (let i = 0; i < contractLines.length; i += 1) {
       paintOptionalLine(contractLines[i]!, complete[i] ?? null);
     }
@@ -611,7 +611,7 @@ export function mountHud(
           weekly: weekly
             ? { week: weekly.week, rounds: weekly.rounds, total: weekly.total }
             : null,
-          contracts: true,
+          contracts: contractsUiEnabled(),
         }),
       );
       void downloadRunCard(canvas, runCardFilename(level, scored.wave, scored.frags)).then((result) => {

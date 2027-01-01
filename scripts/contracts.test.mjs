@@ -9,6 +9,7 @@ import {
   contractPanelGroups,
   contractRowText,
   contractsSummary,
+  contractsUiEnabled,
   emptyCounts,
   listedContracts,
   loadContracts,
@@ -363,6 +364,17 @@ test("the panel lists every shown contract with a date or a counter", () => {
   );
   assert.equal(groups.reduce((n, group) => n + group.rows.length, 0), 24);
   assert.equal(contractPanelGroups(state, false).reduce((n, group) => n + group.rows.length, 0), 22);
+});
+
+test("contracts UI is on for local and staging hosts, and off on prod", () => {
+  assert.equal(contractsUiEnabled({ hostname: "localhost", search: "" }), true);
+  assert.equal(contractsUiEnabled({ hostname: "127.0.0.1", search: "" }), true);
+  assert.equal(contractsUiEnabled({ hostname: "blue-rock.azurestaticapps.net", search: "" }), true);
+  assert.equal(contractsUiEnabled({ hostname: "preview.azurestaticapps.net", search: "" }), true);
+  assert.equal(contractsUiEnabled({ hostname: "frag.n6s.ai", search: "" }), false);
+  assert.equal(contractsUiEnabled({ hostname: "frag.n6s.ai", search: "?contracts=1" }), false);
+  assert.equal(contractsUiEnabled({ hostname: "example.com", search: "?contracts=1" }), true);
+  assert.equal(contractsUiEnabled({ hostname: "example.com", search: "" }), false);
 });
 
 test("burst frags count as carbine frags, and recap lines cap at two names", () => {

@@ -171,4 +171,71 @@ export async function assertContractsUi(browser, errors, origin) {
   } finally {
     await context.close();
   }
+
+  await assertContractsHiddenOnProd(browser, errors, origin);
+}
+
+async function assertContractsHiddenOnProd(browser, errors, origin) {
+  const context = await browser.newContext();
+  const page = await context.newPage({ viewport: VIEWPORTS[0] });
+  try {
+    await context.route("https://frag.n6s.ai/**", async (route) => {
+      const url = new URL(route.request().url());
+      const response = await route.fetch({ url: `${origin}${url.pathname}${url.search}` });
+      await route.fulfill({ response });
+    });
+    await page.addInitScript(() => {
+      window.__fragBenchFrags = 15;
+      window.__fragBenchHp = 1;
+    });
+    await page.goto("https://frag.n6s.ai/", { waitUntil: "load", timeout: 20_000 });
+    await page.waitForSelector("canvas", { timeout: 10000 });
+    await page.locator("#title-play").click();
+    await page.waitForFunction(() => document.querySelector("#hud")?.getAttribute("data-mode") === "play", undefined, {
+      timeout: 15000,
+    });
+    if (!(await waitDead(page))) errors.push("contracts prod run did not die");
+    await page.waitForTimeout(1100);
+    const recap = await page.evaluate(() => ({
+      lines: [0, 1, 2].map((index) => {
+        const node = document.querySelector(`#recap-contract-${index}`);
+        return {
+          text: node?.textContent ?? "",
+          hidden: node instanceof HTMLElement ? node.hidden : true,
+          shown: node instanceof HTMLElement && node.hidden !== true && node.getClientRects().length > 0,
+        };
+      }),
+      stored: localStorage.getItem("frag:contracts:v1"),
+    }));
+    if (recap.lines.some((line) => line.shown || (line.text && line.text.includes("Contract")))) {
+      errors.push(`prod host showed contracts recap ${JSON.stringify(recap.lines)}`);
+    }
+    if (!recap.stored) errors.push("prod host did not write frag:contracts:v1");
+
+    await page.locator("#recap-title").click();
+    await page.waitForFunction(() => document.querySelector("#app-shell")?.getAttribute("data-phase") === "title", undefined, {
+      timeout: 10000,
+    });
+    await page.locator("#title-bests").click();
+    const shown = await page.evaluate(() => {
+      const visible = (selector) => {
+        const node = document.querySelector(selector);
+        return node instanceof HTMLElement && node.hidden !== true && node.getClientRects().length > 0;
+      };
+      return {
+        line: visible("#record-contracts"),
+        button: visible("#title-contracts"),
+        panel: visible("#title-contracts-panel"),
+        text: document.body.innerText.includes("Contracts "),
+      };
+    });
+    if (shown.line || shown.button || shown.panel || shown.text) {
+      errors.push(`prod host showed contracts UI ${JSON.stringify(shown)}`);
+    }
+  } catch (error) {
+    const message = error instanceof Error ? error.message.split("\n")[0] : String(error);
+    errors.push(`contracts prod hide failed: ${message}`);
+  } finally {
+    await context.close();
+  }
 }

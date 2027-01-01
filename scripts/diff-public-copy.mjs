@@ -279,12 +279,18 @@ function comparable(file, baseline, text) {
   return stripWeekly(file, text);
 }
 
+/** Keep Contracts copy when the base already has it. Strip it only on a pre-Contracts base. */
+function comparableContracts(baseline, text) {
+  if (baseline.includes('id="record-contracts"') || baseline.includes('id="title-contracts"')) return text;
+  return stripContracts("index.html", text);
+}
+
 function stripContracts(file, text) {
   if (file !== "index.html") return text;
   let next = text;
-  next = next.replace('\n              <p id="record-contracts">Contracts 0 of 24</p>', "");
+  next = next.replace('\n              <p id="record-contracts" hidden>Contracts 0 of 24</p>', "");
   next = next.replace(
-    '\n              <button\n                id="title-contracts"\n                type="button"\n                data-title-focus\n                aria-expanded="false"\n                aria-controls="title-contracts-panel"\n              >\n                Contracts\n              </button>',
+    '\n              <button\n                id="title-contracts"\n                type="button"\n                data-title-focus\n                hidden\n                aria-expanded="false"\n                aria-controls="title-contracts-panel"\n              >\n                Contracts\n              </button>',
     "",
   );
   next = next.replace('\n              <div id="title-contracts-panel" class="contracts-panel" hidden></div>', "");
@@ -319,7 +325,7 @@ function ensureMainDist() {
 
 for (const file of SOURCE_FILES) {
   const before = applyAllowed(file, show(file));
-  const after = stripContracts(file, comparable(file, before, fs.readFileSync(path.join(root, file), "utf8")));
+  const after = comparableContracts(before, comparable(file, before, fs.readFileSync(path.join(root, file), "utf8")));
   if (before !== after) errors.push(`${file} differs from ${base} beyond the FRAG-063B copy`);
 }
 
@@ -337,7 +343,7 @@ function assertIndexPublic(label, beforeHtml, afterHtml) {
 assertIndexPublic(
   "index.html",
   applyAllowed("index.html", show("index.html")),
-  stripContracts("index.html", fs.readFileSync(path.join(root, "index.html"), "utf8")),
+  comparableContracts(applyAllowed("index.html", show("index.html")), fs.readFileSync(path.join(root, "index.html"), "utf8")),
 );
 
 const dist = path.join(root, "dist");
@@ -359,7 +365,7 @@ if (fs.existsSync(dist)) {
       assertIndexPublic(
         "dist/index.html",
         applyAllowed("index.html", fs.readFileSync(other, "utf8")),
-        stripContracts("index.html", after),
+        comparableContracts(fs.readFileSync(other, "utf8"), after),
       );
       continue;
     }

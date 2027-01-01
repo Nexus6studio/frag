@@ -14,7 +14,7 @@ import {
 import { createWeeklyBook, isoWeekId, weeklyChallengeLine, weeklySession, weeklyTitleLine } from "./weekly.ts";
 import { MUTATORS, mutatorLabel, parseMutatorId, type MutatorId } from "./mutator.ts";
 import { applyLevelChoice, levelId, type LevelId, type LevelLocation } from "./level.ts";
-import { contractPanelGroups, contractsSummary, loadContracts } from "./contracts.ts";
+import { contractPanelGroups, contractsSummary, contractsUiEnabled, loadContracts } from "./contracts.ts";
 import { serviceLines } from "./record.ts";
 import { formatBestReadout, loadBests } from "./scores.ts";
 
@@ -135,6 +135,14 @@ export function mountTitleMenu(location: LevelLocation = window.location): { ref
     recordWave.textContent = lines.wave;
     recordStreak.textContent = lines.streak;
     recordDays.textContent = lines.days;
+    if (!contractsUiEnabled()) {
+      recordContracts.hidden = true;
+      contractsButton.hidden = true;
+      contractsPanel.hidden = true;
+      return;
+    }
+    recordContracts.hidden = false;
+    contractsButton.hidden = false;
     const contracts = loadContracts();
     recordContracts.textContent = contractsSummary(contracts).line;
     paintContracts(contracts);
@@ -158,6 +166,10 @@ export function mountTitleMenu(location: LevelLocation = window.location): { ref
   }
 
   function setContractsOpen(open: boolean): void {
+    if (!contractsUiEnabled()) {
+      contractsPanel.hidden = true;
+      return;
+    }
     contractsPanel.hidden = !open;
     contractsButton.setAttribute("aria-expanded", open ? "true" : "false");
     if (open) {

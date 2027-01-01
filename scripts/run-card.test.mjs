@@ -121,9 +121,10 @@ test("free-play run with no medal formats the core stats and omits extras", () =
 test("the save card adds the contracts count and keeps 1 frag wording", () => {
   const card = formatRunCard({ level: "atrium", wave: 1, frags: 1, time: 5, contracts: true });
   assert.equal(card.frags, "1 frag");
-  assert.equal(card.contracts, "Contracts 0 of 24");
+  assert.equal(card.contracts, null);
+  const shown = { ...card, contracts: "Contracts 0 of 24" };
   const { canvas, texts } = recordingCanvas();
-  renderRunCard(canvas, card);
+  renderRunCard(canvas, shown);
   assert.equal(texts.includes("Contracts 0 of 24"), true);
   assert.equal(texts.includes("1 frag"), true);
 });

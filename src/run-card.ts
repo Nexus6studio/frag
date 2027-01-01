@@ -5,7 +5,7 @@
 import { levelName } from "./challenge.ts";
 import type { LevelId } from "./level.ts";
 import { MEDAL_COLOR, medalStamp, type MedalRank } from "./medals.ts";
-import { contractsSummary, loadContracts } from "./contracts.ts";
+import { contractsSummary, contractsUiEnabled, loadContracts } from "./contracts.ts";
 import { countsAsRun, formatFrags, type RunScore } from "./scores.ts";
 import { formatClock } from "./waves.ts";
 
@@ -130,7 +130,7 @@ export function formatRunCard(input: RunCardInput): RunCardFields {
     weeklyRounds: input.weekly
       ? `Round 1 · ${formatFrags(input.weekly.rounds[0] ?? 0)} · Round 2 · ${formatFrags(input.weekly.rounds[1] ?? 0)} · Round 3 · ${formatFrags(input.weekly.rounds[2] ?? 0)}`
       : null,
-    contracts: input.contracts ? contractsSummary(loadContracts()).line : null,
+    contracts: input.contracts && contractsUiEnabled() ? contractsSummary(loadContracts()).line : null,
     footer: "frag.n6s.ai",
   };
 }

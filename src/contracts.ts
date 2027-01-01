@@ -15,6 +15,26 @@ import type { RunTally } from "./run-tally.ts";
 
 export const CONTRACTS_KEY = "frag:contracts:v1";
 
+const PROD_HOST = "frag.n6s.ai";
+
+/**
+ * Contracts UI stays off on prod until PO accepts it. Tracking still runs
+ * everywhere. Turning prod on later is a one-line change in this function.
+ */
+export function contractsUiEnabled(
+  host: { hostname?: string; search?: string } = {
+    hostname: globalThis.location?.hostname ?? "",
+    search: globalThis.location?.search ?? "",
+  },
+): boolean {
+  const hostname = host.hostname ?? "";
+  if (hostname === PROD_HOST) return false;
+  const params = new URLSearchParams((host.search ?? "").replace(/^\?/, ""));
+  if (params.get("contracts") === "1") return true;
+  if (hostname === "localhost" || hostname === "127.0.0.1") return true;
+  return hostname.endsWith(".azurestaticapps.net");
+}
+
 /**
  * Weekly Gauntlet UI is on this build. The two weekly contracts are shown,
  * so the shown total is 24.
