@@ -22,7 +22,9 @@ import { mountConsent } from "./consent-ui.ts";
 import { mountPortal, portalBuild } from "./portal.ts";
 import { bootPwa } from "./pwa.ts";
 import { activeChallenge, applyShareMeta, harnessSeed, playMode, randomSeed } from "./challenge.ts";
-import { dailySession, startDailyClock } from "./daily.ts";
+import { dailySession, startDailyClock, utcDateKey } from "./daily.ts";
+import { applyContractRun } from "./contracts.ts";
+import { resetRunTally, snapshotRunTally, noteKnockback } from "./run-tally.ts";
 import { lightScale, runMutatorLine, setActiveMutator } from "./mutator.ts";
 import { rollWavePlan } from "./seed.ts";
 import { waveSpawnCounts } from "./waves.ts";
@@ -379,7 +381,7 @@ if (typeof benchFrags === "number" && Number.isInteger(benchFrags) && benchFrags
 }
 fightShove = (hit) => {
   const meters = arc4KnockbackMeters(hit.distance);
-  if (meters > 0) fight.shoveNear(hit.point, hit.direction, meters);
+  if (meters > 0 && fight.shoveNear(hit.point, hit.direction, meters)) noteKnockback();
 };
 let wisps = fight.wisps;
 let enforcers = fight.enforcers;
@@ -489,6 +491,8 @@ function resetRoundStats(): void {
   callouts.restart();
 }
 
+let weeklyMaxWave = 1;
+
 function finishWeeklyRun(): void {
   if (!weeklyRun || weeklyEnded) return;
   weeklyEnded = true;
@@ -496,6 +500,27 @@ function finishWeeklyRun(): void {
   if (weeklyBook) {
     recordIfWeekly(weeklyBook, weekly, { total, rounds: weeklyRun.rounds });
   }
+  const plan = weekly.plan;
+  applyContractRun(globalThis as unknown as { localStorage: Storage }, {
+    day: utcDateKey(new Date()),
+    level: currentLevel,
+    run: { wave: weeklyMaxWave, frags: total, time: 0 },
+    mutator: null,
+    standardFreePlay: false,
+    daily: false,
+    streak: 0,
+    weeklyFinished: true,
+    weeklyTotal: total,
+    weeklyRounds: plan
+      ? plan.rounds.map((round, index) => ({
+          level: round.level,
+          frags: weeklyRun!.rounds[index] ?? 0,
+          mutator: round.mutator,
+        }))
+      : [],
+    wave: weeklyMaxWave,
+    tally: snapshotRunTally(),
+  });
 }
 
 function advanceWeeklyRound(): void {
@@ -560,6 +585,8 @@ function onWeeklyDeath(): void {
 
 function restartRun(): void {
   notePlay();
+  resetRunTally();
+  weeklyMaxWave = 1;
   // The click that leaves the recap is not a shot on the next frame.
   audio.prime();
   audio.cut();
@@ -605,6 +632,8 @@ const hud = mountHud(player, {
   }),
   challenge: weekly.active ? null : activeChallenge(run),
   daily: weekly.active ? { ...session, persist: false, record: false, day: null } : session,
+  weekly: weekly.active,
+  standardFreePlay: mode === "free" && session.mutator === null && !weekly.active,
   onRunEnd(stats) {
     track("run_end", {
       level: run.level,
@@ -1212,6 +1241,7 @@ function frame(time: number): void {
     }
   }
   hud.setWave(wisps.wave);
+  if (weekly.active && wisps.wave > weeklyMaxWave) weeklyMaxWave = wisps.wave;
   hud.setMedalPace(wisps.frags);
   if (playing && living && !bannerHold) {
     const wave = wisps.wave;

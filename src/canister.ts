@@ -15,6 +15,7 @@ import { CAPSULE_HEIGHT, type Vec3 } from "./move.ts";
 import { damagePlayer } from "./player/hurt.ts";
 import type { PlayerStore } from "./player/state.ts";
 import { QUILL_BURST_DAMAGE } from "./quill.ts";
+import { setFragSource } from "./run-tally.ts";
 
 export const CANISTER_COUNT = 4;
 /** Two charged flechettes. Primary shots are 9, so four of those also empty it. */
@@ -198,7 +199,10 @@ export function createCanisterSim(options: {
     for (let i = 0; i < list.length; i += 1) {
       const target = list[i]!;
       const amount = canisterEnemyDamage(distance(origin, target));
-      if (amount > 0) target.hurt(amount);
+      if (amount > 0) {
+        setFragSource("other");
+        target.hurt(amount);
+      }
     }
     const player = options.player;
     if (!player) return;

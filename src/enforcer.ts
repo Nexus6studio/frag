@@ -33,6 +33,7 @@ import {
 } from "./atrium.ts";
 import type { HitboxHandle, HitboxWorld } from "./hitbox.ts";
 import { playerHitboxes } from "./hitbox.ts";
+import { noteKill, setFragSource } from "./run-tally.ts";
 import {
   CAPSULE_HEIGHT,
   CAPSULE_RADIUS,
@@ -282,6 +283,7 @@ export function createEnforcerSim(options: EnforcerOptions): EnforcerSim {
     burst(unit.position);
     gore.burst(unit.position, hull);
     director?.noteFrag();
+    noteKill("hound");
     if (aliveCount() === 0) options.onCleared?.();
   }
 
@@ -503,6 +505,7 @@ export function createEnforcerSim(options: EnforcerOptions): EnforcerSim {
       }
     },
     killAlive(): void {
+      setFragSource("other");
       for (let i = 0; i < units.length; i += 1) {
         const unit = units[i]!;
         if (!unit.alive) continue;

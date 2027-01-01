@@ -11,6 +11,7 @@ import type { HitboxSweep, HitboxWorld } from "./hitbox.ts";
 import { playerHitboxes } from "./hitbox.ts";
 import type { Hull, Vec3 } from "./move.ts";
 import { QUILL_RADIUS } from "./quill.ts";
+import { setFragSource } from "./run-tally.ts";
 import { traceSegment, type TraceHit } from "./trace.ts";
 
 /** Live ARC-4 numbers. Docs and tests read this table. */
@@ -166,6 +167,7 @@ export function traceArc4Pellet(
     y: from.y + (to.y - from.y) * hitT,
     z: from.z + (to.z - from.z) * hitT,
   };
+  setFragSource("scatter");
   sweepScratch.onHit(damage);
   const hit: ScatterHit = {
     damage,
