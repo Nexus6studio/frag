@@ -2128,8 +2128,12 @@ async function assertShellFlow(page, errors) {
   const focused = await page.evaluate(() => document.activeElement?.id ?? "");
   if (focused !== "title-daily") errors.push(`arrow down focused ${focused}`);
   await page.keyboard.press("ArrowDown");
+  const weeklyFocus = await page.evaluate(() => document.activeElement?.id ?? "");
+  if (weeklyFocus !== "title-weekly") errors.push(`arrow down focused ${weeklyFocus}`);
+  await page.keyboard.press("ArrowDown");
   const settingsFocus = await page.evaluate(() => document.activeElement?.id ?? "");
   if (settingsFocus !== "title-settings") errors.push(`arrow down focused ${settingsFocus}`);
+  await page.keyboard.press("ArrowUp");
   await page.keyboard.press("ArrowUp");
   await page.keyboard.press("ArrowUp");
   await page.locator("#title-settings").click();
@@ -7738,6 +7742,46 @@ function assertTitleFold(fold, errors, label) {
   }
 }
 
+function readSettingsOverrun(spec) {
+  const card = document.querySelector(spec.card);
+  const form = document.querySelector(spec.form);
+  if (!(card instanceof HTMLElement) || !(form instanceof HTMLElement)) return { missing: true, rows: [] };
+  const cardBox = card.getBoundingClientRect();
+  const rows = [];
+  for (const el of form.querySelectorAll("input, label, span")) {
+    if (!(el instanceof HTMLElement) || el.closest("[hidden]")) continue;
+    el.scrollIntoView({ block: "nearest", inline: "nearest" });
+    const rect = el.getBoundingClientRect();
+    if (rect.width === 0 && rect.height === 0) continue;
+    const left = cardBox.left - rect.left;
+    const right = rect.right - cardBox.right;
+    const top = cardBox.top - rect.top;
+    const bottom = rect.bottom - cardBox.bottom;
+    if (left > 0 || right > 0 || top > 0 || bottom > 0) {
+      rows.push({
+        id: el.getAttribute("data-setting") || (el.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 32),
+        left,
+        right,
+        top,
+        bottom,
+      });
+    }
+  }
+  return { missing: false, rows };
+}
+
+function assertSettingsInside(fit, errors, label) {
+  if (!fit || fit.missing) {
+    errors.push(`${label}: settings card missing`);
+    return;
+  }
+  for (const row of fit.rows) {
+    errors.push(
+      `${label}: ${JSON.stringify(row.id)} overruns the card by left ${row.left} right ${row.right} top ${row.top} bottom ${row.bottom}`,
+    );
+  }
+}
+
 function assertControlFit(fit, errors, label, mute) {
   if (!fit) {
     errors.push(`${label}: controls missing`);
@@ -7840,6 +7884,11 @@ async function assertControlCards(browser, errors) {
         `${label} settings`,
         true,
       );
+      assertSettingsInside(
+        await page.evaluate(readSettingsOverrun, { card: "#title-card", form: "#title-settings-form" }),
+        errors,
+        `${label} settings`,
+      );
       await capturePage(page, `controls-settings-${size.width}x${size.height}.png`);
       await page.locator("#title-settings").click();
       await playFromTitle(page);
@@ -7857,6 +7906,11 @@ async function assertControlCards(browser, errors) {
         errors,
         `${label} pause`,
         true,
+      );
+      assertSettingsInside(
+        await page.evaluate(readSettingsOverrun, { card: "#pause .panel", form: "#pause-settings" }),
+        errors,
+        `${label} pause settings`,
       );
       await capturePage(page, `controls-pause-${size.width}x${size.height}.png`);
     }

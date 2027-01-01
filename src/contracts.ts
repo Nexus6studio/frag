@@ -16,10 +16,10 @@ import type { RunTally } from "./run-tally.ts";
 export const CONTRACTS_KEY = "frag:contracts:v1";
 
 /**
- * Weekly Gauntlet UI (FRAG-062 PR B) is not on this build. The two weekly
- * contracts stay in the table and stay hidden, so the shown total is 22.
+ * Weekly Gauntlet UI is on this build. The two weekly contracts are shown,
+ * so the shown total is 24.
  */
-export const WEEKLY_CONTRACTS_ON_BUILD = false;
+export const WEEKLY_CONTRACTS_ON_BUILD = true;
 
 export type ContractId =
   | "atrium-bronze"

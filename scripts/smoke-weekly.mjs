@@ -248,9 +248,115 @@ export async function assertWeekly(browser, origin, errors) {
     if (badErrors.length) errors.push(`malformed weekly console ${badErrors.join(" | ")}`);
     await bad.close();
 
+    await assertWeeklyUi(browser, origin, errors, week, plan);
+
     if (consoleErrors.length) errors.push(`weekly console ${consoleErrors.join(" | ")}`);
     console.log(`weekly smoke week ${week} round3 ${plan.rounds[2].level} draws ${weeklyDraw?.calls}/${freshDraw?.calls}`);
   } finally {
     await page.close().catch(() => {});
+  }
+}
+
+async function assertWeeklyUi(browser, origin, errors, week, plan) {
+  void plan;
+  const viewports = [
+    { width: 1280, height: 720 },
+    { width: 960, height: 600 },
+    { width: 640, height: 360 },
+    { width: 390, height: 844 },
+  ];
+  for (const viewport of viewports) {
+    const page = await browser.newPage({ viewport });
+    const pageErrors = [];
+    page.on("pageerror", (error) => pageErrors.push(error.message));
+    page.on("console", (msg) => {
+      if (msg.type() === "error") pageErrors.push(msg.text());
+    });
+    try {
+      await page.goto(`${origin}/`, { waitUntil: "domcontentloaded", timeout: 30_000 });
+      await page.waitForSelector("#title-weekly", { timeout: 15_000 });
+      const title = await page.evaluate(() => {
+        const card = document.querySelector("#title-card");
+        const button = document.querySelector("#title-weekly");
+        const daily = document.querySelector("#title-daily");
+        const line = document.querySelector("#weekly-line");
+        const style = button instanceof HTMLElement ? getComputedStyle(button) : null;
+        const dailyStyle = daily instanceof HTMLElement ? getComputedStyle(daily) : null;
+        return {
+          label: button?.textContent ?? "",
+          line: line?.textContent ?? "",
+          overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth + 1 || (card instanceof HTMLElement && card.scrollWidth > card.clientWidth + 1),
+          sameStyle: style && dailyStyle ? style.borderTopColor === dailyStyle.borderTopColor && style.color === dailyStyle.color : false,
+          ga: document.documentElement.innerHTML.includes("googletagmanager") || document.documentElement.innerHTML.includes("gtag("),
+        };
+      });
+      if (title.label !== "Weekly") errors.push(`weekly button ${viewport.width} is ${JSON.stringify(title.label)}`);
+      if (!title.line.startsWith(`Weekly · ${week} · `)) errors.push(`weekly line ${viewport.width} ${JSON.stringify(title.line)}`);
+      if (title.overflow) errors.push(`weekly title overflow at ${viewport.width}x${viewport.height}`);
+      if (!title.sameStyle) errors.push(`weekly button style differs from Daily at ${viewport.width}`);
+      if (title.ga) errors.push(`weekly title GA at ${viewport.width}`);
+
+      await page.goto(`${origin}/?weekly=${week}&beat=12`, { waitUntil: "domcontentloaded", timeout: 30_000 });
+      await page.waitForSelector("#challenge-line", { timeout: 15_000 });
+      const banner = await page.locator("#challenge-line").textContent();
+      if ((banner ?? "").trim() !== `Beat 12 · Weekly ${week}`) {
+        errors.push(`weekly challenge banner ${viewport.width} ${JSON.stringify(banner)}`);
+      }
+
+      await page.goto(`${origin}/daily/`, { waitUntil: "domcontentloaded", timeout: 30_000 });
+      const daily = await page.evaluate(() => {
+        const root = document.documentElement;
+        const play = document.querySelector("#weekly-play");
+        return {
+          overflow: root.scrollWidth > root.clientWidth + 1,
+          href: play?.getAttribute("href") ?? "",
+          rounds: document.querySelector("#weekly-rounds")?.textContent ?? "",
+          ga: document.documentElement.innerHTML.includes("googletagmanager") || document.documentElement.innerHTML.includes("gtag("),
+        };
+      });
+      if (daily.overflow) errors.push(`weekly daily overflow at ${viewport.width}x${viewport.height}`);
+      if (daily.href !== `https://frag.n6s.ai/?weekly=${week}`) errors.push(`weekly daily href ${daily.href}`);
+      if (!daily.rounds.includes("Round 1 · the Atrium")) errors.push(`weekly daily rounds ${daily.rounds}`);
+      if (daily.ga) errors.push(`weekly daily GA at ${viewport.width}`);
+    } catch (error) {
+      errors.push(`weekly ui ${viewport.width}: ${error instanceof Error ? error.message.split("\n")[0] : String(error)}`);
+    } finally {
+      await page.close().catch(() => {});
+    }
+    if (pageErrors.length) errors.push(`weekly ui console ${viewport.width}: ${pageErrors.join(" | ")}`);
+  }
+
+  const recap = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+  try {
+    await recap.goto(`${origin}/?weekly=${week}`, { waitUntil: "domcontentloaded", timeout: 30_000 });
+    await recap.waitForSelector("#title-play", { timeout: 15_000 });
+    await play(recap);
+    for (let round = 0; round < 3; round += 1) {
+      await recap.evaluate(() => {
+        window.__fragWeeklySkip = true;
+      });
+      await sleep(250);
+    }
+    await recap.waitForFunction(() => {
+      const death = document.querySelector("#death-recap");
+      return death instanceof HTMLElement && death.hidden === false;
+    }, null, { timeout: 8_000 });
+    for (const viewport of viewports) {
+      await recap.setViewportSize(viewport);
+      const fit = await recap.evaluate(() => {
+        const card = document.querySelector("#death-recap");
+        return {
+          text: card?.textContent ?? "",
+          overflow: card instanceof HTMLElement ? card.scrollWidth > card.clientWidth + 1 : true,
+        };
+      });
+      if (!fit.text.includes("Total ·")) errors.push(`weekly recap missing total at ${viewport.width}`);
+      if (!fit.text.includes("Weekly best")) errors.push(`weekly recap missing best at ${viewport.width}`);
+      if (fit.overflow) errors.push(`weekly recap overflow at ${viewport.width}x${viewport.height}`);
+    }
+  } catch (error) {
+    errors.push(`weekly recap: ${error instanceof Error ? error.message.split("\n")[0] : String(error)}`);
+  } finally {
+    await recap.close().catch(() => {});
   }
 }

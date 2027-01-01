@@ -337,6 +337,7 @@ test("each product event fires once with its params", () => {
       ["play_start", { level: "atrium", mode: "free" }],
       ["play_start", { level: "yard", mode: "daily" }],
       ["play_start", { level: "atrium", mode: "challenge" }],
+      ["play_start", { level: "atrium", mode: "weekly" }],
       ["run_end", { level: "atrium", mode: "free", wave: 1, frags: 0, streak: 0 }],
       ["run_end", { level: "yard", mode: "daily", wave: 4, frags: 9, streak: 3 }],
       ["challenge_open", { level: "yard" }],

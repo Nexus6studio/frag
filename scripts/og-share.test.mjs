@@ -125,7 +125,7 @@ test("daily and arenas share images are 1200 by 630, under 300 KB, and wired", (
   assert.match(daily, /class="copy"/);
   assert.match(daily, /background: transparent/);
   assert.match(daily, /border: 1px solid #00e5ff/);
-  assert.equal((daily.match(/class="play"/g) ?? []).length, 1);
+  assert.equal((daily.match(/class="play"/g) ?? []).length, 2);
 });
 
 test("daily page mutator selection matches the live daily roll", async () => {

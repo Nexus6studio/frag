@@ -187,6 +187,8 @@
         flex-direction: column;
         gap: 12px;
         margin-top: 18px;
+        max-width: 100%;
+        box-sizing: border-box;
         color: #d5d8e2;
         font-size: 14px;
         line-height: 1.3;
@@ -230,9 +232,11 @@
       }
 
       .setting-check input {
+        box-sizing: border-box;
         width: 16px;
         height: 16px;
         margin: 0;
+        flex: 0 0 16px;
         accent-color: #00e5ff;
       }
 
@@ -308,7 +312,8 @@
       }
 
       #challenge-line,
-      #daily-line {
+      #daily-line,
+      #weekly-line {
         margin-top: 4px;
       }
 
@@ -332,6 +337,7 @@
 
       #challenge-line[hidden],
       #daily-line[hidden],
+      #weekly-line[hidden],
       .title-credits[hidden],
       #consent-strip[hidden] {
         display: none;
@@ -340,15 +346,15 @@
       .title-menu {
         display: flex;
         flex-direction: column;
-        gap: 3px;
-        margin-top: 6px;
+        gap: 1px;
+        margin-top: 0;
       }
 
       .title-menu button,
       .title-choice button {
         width: 100%;
         margin-top: 0;
-        padding: 4px 12px;
+        padding: 1px 12px;
         border: 1px solid rgba(0, 229, 255, 0.85);
         background: transparent;
         color: #f4f6fb;
@@ -430,6 +436,7 @@
          daily line, credits, and controls while it is open so 1280x720 and
          960x600 keep every chip above the fold without scrolling the card. */
       .title-card:has(#title-level-panel:not([hidden])) #daily-line,
+      .title-card:has(#title-level-panel:not([hidden])) #weekly-line,
       .title-card:has(#title-level-panel:not([hidden])) .title-credits,
       .title-card:has(#title-level-panel:not([hidden])) #title-controls {
         display: none;
@@ -712,9 +719,11 @@
           </p>
           <p id="challenge-line" class="title-warning" hidden></p>
           <p id="daily-line" class="title-warning"><span id="daily-title"></span><span id="daily-countdown" hidden></span><span id="daily-keep" hidden></span><span id="daily-sep" hidden> · </span><span id="daily-mutator" hidden></span></p>
+          <p id="weekly-line" class="title-warning"></p>
           <nav class="title-menu" aria-label="FRAG title screen">
             <button id="title-play" type="button" data-title-focus autofocus>Play</button>
             <button id="title-daily" type="button" data-title-focus>Daily</button>
+            <button id="title-weekly" type="button" data-title-focus>Weekly</button>
             <button
               id="title-settings"
               type="button"

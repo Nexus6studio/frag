@@ -241,6 +241,34 @@ function applyAllowed(file, text) {
   return next;
 }
 
+const WEEKLY_LLMS = "Weekly Gauntlet links use ?weekly=YYYY-Www and can add &beat=<total>.";
+
+function stripWeekly(file, text) {
+  let next = text;
+  if (file === "index.html") {
+    next = next.replace('\n            <button id="title-weekly" type="button" data-title-focus>Weekly</button>', "");
+    next = next.replace('\n          <p id="weekly-line" class="title-warning"></p>', "");
+    next = next.replace(",\n      #weekly-line {", " {");
+    next = next.replace("\n      #weekly-line[hidden],", "");
+    next = next.replace("\n      .title-card:has(#title-level-panel:not([hidden])) #weekly-line,", "");
+    next = next.replace("        padding: 3px 12px;", "        padding: 4px 12px;");
+  }
+  if (file === "src/crawl.ts") {
+    next = next.replace(`\n    "",\n    "${WEEKLY_LLMS}",`, "");
+  }
+  if (file === "llms.txt") {
+    next = next.replace(`\n${WEEKLY_LLMS}\n`, "");
+  }
+  if (file === "src/daily-page.ts" || file === "daily/index.html") {
+    next = next.replace(/\nconst WEEKLY_COPY_LABEL = "Copy weekly link";/, "");
+    next = next.replace(/\n\/\*\* Fills this week's[\s\S]*?\)\(\);`;\n/, "");
+    next = next.replace(/\n      <h2>Weekly Gauntlet<\/h2>[\s\S]*?<\/p>\n    <\/main>/, "\n    </main>");
+    next = next.replace(/\n    <script>\$\{WEEKLY_PLAY_SCRIPT\}<\/script>/, "");
+    next = next.replace(/\n    <script>\(function\(\)\{function isoWeekId[\s\S]*?<\/script>/, "");
+  }
+  return next;
+}
+
 ensureBase();
 const errors = [];
 let mainDistDir = null;
@@ -265,7 +293,7 @@ function ensureMainDist() {
 
 for (const file of SOURCE_FILES) {
   const before = applyAllowed(file, show(file));
-  const after = fs.readFileSync(path.join(root, file), "utf8");
+  const after = stripWeekly(file, fs.readFileSync(path.join(root, file), "utf8"));
   if (before !== after) errors.push(`${file} differs from ${base} beyond the FRAG-063B copy`);
 }
 
@@ -306,7 +334,9 @@ if (fs.existsSync(dist)) {
       continue;
     }
     const before = stableAssets(applyAllowed(file, fs.readFileSync(other, "utf8")));
-    if (before !== stableAssets(after)) errors.push(`dist/${file} differs from ${base} beyond the FRAG-063B copy`);
+    if (before !== stableAssets(stripWeekly(file, after))) {
+      errors.push(`dist/${file} differs from ${base} beyond the FRAG-063B copy`);
+    }
   }
 }
 

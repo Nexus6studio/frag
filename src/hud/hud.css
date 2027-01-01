@@ -557,7 +557,9 @@ html[data-cursor="none"] canvas {
 #recap-daily,
 #recap-streak,
 #recap-next,
-#recap-keep {
+#recap-keep,
+#recap-weekly-rounds,
+#recap-weekly-best {
   margin: 0;
 }
 
@@ -587,7 +589,9 @@ html[data-cursor="none"] canvas {
 #recap-daily[hidden],
 #recap-streak[hidden],
 #recap-next[hidden],
-#recap-keep[hidden] {
+#recap-keep[hidden],
+#recap-weekly-rounds[hidden],
+#recap-weekly-best[hidden] {
   display: none;
 }
 

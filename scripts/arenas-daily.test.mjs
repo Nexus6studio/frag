@@ -62,8 +62,16 @@ test("arenas and daily pages match live mutators, medals, crawl files, and warni
   assert.equal(DAILY_PAGE_URL, `${PROD_ORIGIN}/daily/`);
 
   for (const html of [arenas, daily]) {
-    assert.equal(html.split(CONTENT_WARNING).length - 1, 1);
+    const warnings = html === daily ? 2 : 1;
+    assert.equal(html.split(CONTENT_WARNING).length - 1, warnings);
     assert.ok(html.indexOf(CONTENT_WARNING) < firstPlayIndex(html), "warning must precede the play link");
+    if (html === daily) {
+      const weeklyPlay = html.indexOf('id="weekly-play"');
+      const weeklyWarning = html.lastIndexOf(CONTENT_WARNING);
+      assert.ok(weeklyWarning >= 0 && weeklyPlay > weeklyWarning, "weekly warning must precede the weekly play link");
+      assert.match(html, /Copy weekly link/);
+      assert.match(html, /Weekly Gauntlet/);
+    }
     assert.match(html, /keyboard and mouse, or a controller/);
     assert.match(html, /FRAG needs a keyboard and mouse, or a controller\. Touch alone can't play\./);
     assert.doesNotMatch(html, /FRAG needs a keyboard and mouse\. Touch alone can't play\./);
@@ -82,7 +90,7 @@ test("arenas and daily pages match live mutators, medals, crawl files, and warni
     assert.match(html, /#f4f6fb/i);
     assert.match(html, /#d5d8e2/i);
     assert.match(html, /#f5a623/i);
-    assert.equal((html.match(/class="play"/g) ?? []).length, 1);
+    assert.equal((html.match(/class="play"/g) ?? []).length, html === daily ? 2 : 1);
     assert.doesNotMatch(html, /border-radius:\s*[1-9]/);
     assert.doesNotMatch(html, /h1[^\{]*\{[^}]*border-bottom/);
   }

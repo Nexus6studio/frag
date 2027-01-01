@@ -292,6 +292,67 @@ export function weeklySession(search: string, now: Date): WeeklySession {
   };
 }
 
+export function weeklyTitleLine(view: WeeklyView): string {
+  if (!view.best) return `Weekly · ${view.week} · not played`;
+  const medal = view.medal ? ` · ${medalTitle(view.medal)}` : "";
+  return `Weekly · ${view.week} · best ${view.best.total}${medal}`;
+}
+
+export function weeklyGapLine(total: number): string {
+  const n = Math.floor(total);
+  const frags = Number.isFinite(n) && n > 0 ? n : 0;
+  if (frags >= WEEKLY_MEDALS.gold) return "Gold earned";
+  if (frags >= WEEKLY_MEDALS.silver) return gapWeekly(WEEKLY_MEDALS.gold - frags, "Gold");
+  if (frags >= WEEKLY_MEDALS.bronze) return gapWeekly(WEEKLY_MEDALS.silver - frags, "Silver");
+  return gapWeekly(WEEKLY_MEDALS.bronze - frags, "Bronze");
+}
+
+function gapWeekly(remaining: number, rank: "Bronze" | "Silver" | "Gold"): string {
+  return remaining === 1 ? `1 frag to ${rank}` : `${remaining} frags to ${rank}`;
+}
+
+function medalTitle(rank: MedalRank): string {
+  if (rank === "gold") return "Gold";
+  if (rank === "silver") return "Silver";
+  return "Bronze";
+}
+
+export function weeklyLevelName(level: LevelId): string {
+  return level === "yard" ? "the Coolant Yard" : "the Atrium";
+}
+
+export function weeklyRoundLine(round: WeeklyRound): string {
+  const mutator = round.mutator ? ` · ${mutatorTitle(round.mutator)}` : "";
+  return `Round ${round.index} · ${weeklyLevelName(round.level)}${mutator}`;
+}
+
+function mutatorTitle(id: MutatorId): string {
+  if (id === "low-grav") return "Low Grav";
+  if (id === "glass") return "Glass Cannon";
+  if (id === "rushers") return "Rusher Rush";
+  if (id === "overcharge") return "Overcharge";
+  return "Blackout";
+}
+
+function fragCount(value: number): string {
+  const n = Math.floor(value);
+  const shown = Number.isFinite(n) && n > 0 ? n : 0;
+  return `${shown} ${shown === 1 ? "frag" : "frags"}`;
+}
+
+export function weeklyShareText(week: string, rounds: readonly number[], total: number, medal: MedalRank | null): string {
+  const lines = [
+    weeklyChallengeUrl(week, total),
+    `Weekly ${week}`,
+    `Round 1 · ${fragCount(rounds[0] ?? 0)}`,
+    `Round 2 · ${fragCount(rounds[1] ?? 0)}`,
+    `Round 3 · ${fragCount(rounds[2] ?? 0)}`,
+    `Total · ${fragCount(total)}`,
+  ];
+  if (medal) lines.push(medalTitle(medal));
+  return lines.join("\n");
+}
+
 export function weeklyMedalFor(total: number): MedalRank | null {
   const n = Math.floor(total);
   if (!Number.isFinite(n) || n < WEEKLY_MEDALS.bronze) return null;

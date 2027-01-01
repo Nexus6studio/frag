@@ -217,6 +217,7 @@ test("the built site serves crawl files, a press page, and a guide", { timeout: 
   assert.match(llms, /\?level=&seed=&beat=&wave=/);
   assert.match(llms, /&daily=YYYY-MM-DD/);
   assert.match(llms, /&mutator=<id>/);
+  assert.match(llms, /\?weekly=/);
   assert.match(llms, new RegExp(`${PROD_ORIGIN.replace(/[.]/g, "\\.")}/`));
   assert.match(llms, new RegExp(`${PROD_ORIGIN.replace(/[.]/g, "\\.")}/press/`));
   assert.match(llms, new RegExp(`${PROD_ORIGIN.replace(/[.]/g, "\\.")}/guide/`));
@@ -300,7 +301,7 @@ test("the built site serves crawl files, a press page, and a guide", { timeout: 
   assert.deepEqual(analyticsTags(stageChangelog), analyticsTags(stageGuide));
   assert.deepEqual(analyticsTags(stageMutators), analyticsTags(stageGuide));
   assert.equal(stageArenas.split(sentence).length - 1, 1);
-  assert.equal(stageDaily.split(sentence).length - 1, 1);
+  assert.equal(stageDaily.split(sentence).length - 1, 2);
   assert.equal(stageChangelog.split(sentence).length - 1, 1);
   for (const row of MUTATORS) {
     const built = fs.readFileSync(path.join(prodDir, `mutators/${row.id}/index.html`), "utf8");

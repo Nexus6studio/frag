@@ -99,6 +99,7 @@ import {
   roundBannerText,
   tickWeeklyRun,
   weeklySession,
+  weeklyMedalFor,
   weeklyTotal,
   type WeeklyRunState,
 } from "./weekly.ts";
@@ -632,7 +633,19 @@ const hud = mountHud(player, {
   }),
   challenge: weekly.active ? null : activeChallenge(run),
   daily: weekly.active ? { ...session, persist: false, record: false, day: null } : session,
-  weekly: weekly.active,
+  weekly: () => {
+    if (!weekly.active || !weekly.plan || !weeklyRun) return null;
+    const rounds = weeklyRun.rounds;
+    const total = weeklyTotal(rounds);
+    const view = weeklyBook?.view() ?? null;
+    return {
+      week: weekly.plan.week,
+      rounds,
+      total,
+      best: view?.best?.total ?? null,
+      medal: weeklyMedalFor(total),
+    };
+  },
   standardFreePlay: mode === "free" && session.mutator === null && !weekly.active,
   onRunEnd(stats) {
     track("run_end", {

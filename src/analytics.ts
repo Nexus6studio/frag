@@ -47,7 +47,7 @@ const EVENT_NAMES = new Set([
 ]);
 
 const LEVELS = new Set(["atrium", "yard"]);
-const MODES = new Set(["free", "daily", "challenge"]);
+const MODES = new Set(["free", "daily", "challenge", "weekly"]);
 const INT_KEYS = ["wave", "frags", "streak"] as const;
 const MAX_TEXT = 16;
 

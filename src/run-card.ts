@@ -5,7 +5,7 @@
 import { levelName } from "./challenge.ts";
 import type { LevelId } from "./level.ts";
 import { MEDAL_COLOR, medalStamp, type MedalRank } from "./medals.ts";
-import { countsAsRun, type RunScore } from "./scores.ts";
+import { countsAsRun, formatFrags, type RunScore } from "./scores.ts";
 import { formatClock } from "./waves.ts";
 
 export const RUN_CARD_WIDTH = 1200;
@@ -31,6 +31,7 @@ export interface RunCardInput {
   mutatorName?: string | null;
   streak?: number;
   challengeBeaten?: boolean;
+  weekly?: { week: string; rounds: readonly number[]; total: number } | null;
 }
 
 export interface RunCardFields {
@@ -46,6 +47,8 @@ export interface RunCardFields {
   mutator: string | null;
   streak: string | null;
   challenge: "Challenge beaten" | null;
+  weekly: string | null;
+  weeklyRounds: string | null;
   footer: "frag.n6s.ai";
 }
 
@@ -112,7 +115,7 @@ export function formatRunCard(input: RunCardInput): RunCardFields {
     studio: "Nexus6Studio",
     level: levelName(input.level === "yard" ? "yard" : "atrium"),
     wave: `WAVE ${wave}`,
-    frags: `${frags} FRAGS`,
+    frags: formatFrags(frags),
     clock: formatClock(input.time),
     medal: rank ? medalStamp(rank) : null,
     medalColor: rank ? MEDAL_COLOR[rank] : null,
@@ -120,6 +123,10 @@ export function formatRunCard(input: RunCardInput): RunCardFields {
     mutator: !day && mutator ? mutator : null,
     streak: day && streakN >= 1 ? `Streak ${streakN}` : null,
     challenge: input.challengeBeaten ? "Challenge beaten" : null,
+    weekly: input.weekly ? `Weekly ${input.weekly.week}` : null,
+    weeklyRounds: input.weekly
+      ? `Round 1 · ${formatFrags(input.weekly.rounds[0] ?? 0)} · Round 2 · ${formatFrags(input.weekly.rounds[1] ?? 0)} · Round 3 · ${formatFrags(input.weekly.rounds[2] ?? 0)}`
+      : null,
     footer: "frag.n6s.ai",
   };
 }
@@ -175,12 +182,17 @@ export function renderRunCard(canvas: HTMLCanvasElement | RunCardCanvas, card: R
   ctx.fillText(card.studio, cx, 196);
 
   setType(ctx, 28, 700, "0.08em", MUTED);
-  ctx.fillText(card.level, cx, 248);
+  ctx.fillText(card.weekly ?? card.level, cx, 248);
 
   setType(ctx, 36, 700, "0.1em", INK);
-  ctx.fillText(card.wave, cx, 300);
-  ctx.fillText(card.frags, cx, 348);
-  ctx.fillText(card.clock, cx, 396);
+  if (card.weeklyRounds) {
+    ctx.fillText(card.weeklyRounds, cx, 300);
+    ctx.fillText(card.frags, cx, 348);
+  } else {
+    ctx.fillText(card.wave, cx, 300);
+    ctx.fillText(card.frags, cx, 348);
+    ctx.fillText(card.clock, cx, 396);
+  }
 
   let y = 448;
   if (card.medal && card.medalColor) {
