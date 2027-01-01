@@ -42,6 +42,7 @@ import { medalGapLine } from "../src/medals.ts";
 import { mutatorLabel } from "../src/mutator.ts";
 import { YARD_DECK_Y } from "../src/yard.ts";
 import { assertPortalFrame } from "./smoke-portal.mjs";
+import { assertWeekly } from "./smoke-weekly.mjs";
 
 const root = path.resolve(import.meta.dirname, "..");
 const host = "127.0.0.1";
@@ -8271,6 +8272,7 @@ try {
     await assertArenasDaily(browser, origin, errors);
     await assertMutators(browser, origin, errors);
     await assertChangelog(browser, origin, errors);
+    await timeCase("weekly", () => assertWeekly(browser, origin, errors));
 
     if (errors.length > 0) {
       console.error(errors.join("\n"));

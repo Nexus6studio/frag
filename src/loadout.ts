@@ -4,6 +4,7 @@
 
 import type { CueListener } from "./cues.ts";
 import type { HitboxWorld } from "./hitbox.ts";
+import type { ArenaBounds } from "./bounds.ts";
 import type { Hull } from "./move.ts";
 import type { QuillCommand, QuillDriver } from "./quill.ts";
 import {
@@ -38,6 +39,7 @@ export interface Loadout {
   readonly shotsFired: number;
   grantReserve(amount: number): number;
   reset(): void;
+  setArena(hull: Hull | null, bounds?: ArenaBounds): void;
 }
 
 export interface LoadoutOptions {
@@ -51,6 +53,8 @@ export interface LoadoutOptions {
 
 export function createLoadout(options: LoadoutOptions): Loadout {
   const quill = options.quill;
+  let hull = options.hull ?? null;
+  let bounds = options.bounds;
   let weapon: WeaponId = "carbine";
   let swapLeft = 0;
   let scatterWait = 0;
@@ -88,7 +92,7 @@ export function createLoadout(options: LoadoutOptions): Loadout {
     fireArc4Blast(
       command.origin,
       command.direction,
-      { hull: options.hull, hitboxes: options.hitboxes, bounds: options.bounds },
+      { hull, hitboxes: options.hitboxes, bounds },
       options.onScatterHit,
     );
     options.onEvent?.({ type: "scatter-shot" });
@@ -192,6 +196,11 @@ export function createLoadout(options: LoadoutOptions): Loadout {
       scatterKick = 0;
       scatterShots = 0;
       triggerHeld = false;
+    },
+    setArena(nextHull: Hull | null, nextBounds?: ArenaBounds): void {
+      hull = nextHull;
+      bounds = nextBounds;
+      quill.setArena(nextHull, nextBounds);
     },
   };
 }

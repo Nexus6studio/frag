@@ -171,6 +171,8 @@ export interface QuillDriver {
   cancelCharge(): void;
   /** Magazine 40, reserve 40, no live flechettes. A death restart calls this. */
   reset(): void;
+  /** Point flechette traces at a newly loaded arena. Weekly rounds call this. */
+  setArena(hull: Hull | null, bounds?: ArenaBounds): void;
 }
 
 export function aimDirection(yawDeg: number, pitchDeg: number, out: Vec3): Vec3 {
@@ -202,7 +204,8 @@ const sweepScratch: HitboxSweep = { t: 0, onHit() {} };
 const missed: Vec3 = { x: 0, y: 0, z: 0 };
 
 export function createQuill(options: QuillOptions = {}): QuillDriver {
-  const hull = options.hull ?? null;
+  let hull = options.hull ?? null;
+  let shotBounds = options.bounds ?? ATRIUM_BOUNDS;
   const targets = options.hitboxes ?? playerHitboxes;
   const player = options.player ?? null;
   const cap = clampCap(options.poolCap ?? QUILL_POOL_CAP);
@@ -424,7 +427,7 @@ export function createQuill(options: QuillOptions = {}): QuillDriver {
     // stepSlot reads these. update does not call another driver.
     activeHull = hull;
     activeTargets = targets;
-    activeBounds = options.bounds ?? ATRIUM_BOUNDS;
+    activeBounds = shotBounds;
     for (let i = 0; i < pool.length; i += 1) {
       const slot = pool[i]!;
       if (slot.alive) stepSlot(slot, dt);
@@ -692,6 +695,10 @@ export function createQuill(options: QuillOptions = {}): QuillDriver {
       publishedMag = -1;
       publishedReserve = -1;
       publish();
+    },
+    setArena(nextHull: Hull | null, bounds?: ArenaBounds): void {
+      hull = nextHull;
+      shotBounds = bounds ?? ATRIUM_BOUNDS;
     },
   };
 }

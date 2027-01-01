@@ -9,6 +9,8 @@ import {
   SRGBColorSpace,
   Vector2,
   WebGLRenderer,
+  type Material,
+  type Object3D,
 } from "three";
 import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
@@ -21,7 +23,21 @@ import { mountPortal, portalBuild } from "./portal.ts";
 import { bootPwa } from "./pwa.ts";
 import { activeChallenge, applyShareMeta, harnessSeed, playMode, randomSeed } from "./challenge.ts";
 import { dailySession, startDailyClock } from "./daily.ts";
-import { lightScale, runMutatorLine, setActiveMutator } from "./mutator.ts";
+import { lightScale, runMutatorLine, setActiveMutator, type MutatorId } from "./mutator.ts";
+import {
+  ROUND_SECONDS,
+  createWeeklyBook,
+  createWeeklyRun,
+  recordIfWeekly,
+  roundBannerText,
+  tickWeeklyRun,
+  weeklySession,
+  weeklyTotal,
+  type WeeklyRunState,
+} from "./weekly.ts";
+import type { LevelId } from "./level.ts";
+import type { Fight } from "./fight.ts";
+import type { PickupSim } from "./pickups.ts";
 import { rollWavePlan } from "./seed.ts";
 import { waveSpawnCounts } from "./waves.ts";
 import { createYardNav } from "./yard-nav.ts";
@@ -68,6 +84,7 @@ import {
   exposeMoveDebug,
   intentFromInput,
   planarSpeedOf,
+  type Hull,
   type Vec3,
 } from "./move";
 import { aimDirection, createQuill, muzzleOrigin } from "./quill.ts";
@@ -150,14 +167,21 @@ const hear = (event: SimEvent): void => {
   else if (event.type === "enemy-kill") feedback.noteHit(true);
 };
 let playerDead = (): boolean => false;
+const weekly = weeklySession(window.location.search, new Date());
 const session = dailySession(window.location.search, new Date(), bootSeed(), {
   dev: import.meta.env.DEV,
   hostname: location.hostname,
 });
-setActiveMutator(session.mutator);
-const run = session.run;
+const weeklyBook = weekly.active ? createWeeklyBook() : null;
+let weeklyRun: WeeklyRunState | null = weekly.active && weekly.plan ? createWeeklyRun(weekly.plan.week) : null;
+let weeklyEnded = false;
+const bootRound = weekly.plan?.rounds[0];
+setActiveMutator(bootRound ? bootRound.mutator : session.mutator);
+let run = bootRound
+  ? { level: bootRound.level, seed: bootRound.seed, beat: weekly.beat, wave: null }
+  : session.run;
 applyShareMeta(run.level);
-const mode = playMode(window.location.search, session.record);
+const mode = weekly.active ? "weekly" : playMode(window.location.search, session.record);
 mountProductAnalytics(window.location.search, run.level);
 const notePlay = (): void => {
   track("play_start", { level: run.level, mode });
@@ -213,10 +237,10 @@ player.subscribe((state) => {
 });
 audio.setHp(heardHp);
 
-const yardMode = run.level === "yard";
-const spawn = yardMode ? YARD_SPAWN : ATRIUM_SPAWN;
-const levelPads = yardMode ? YARD_PADS : ATRIUM_PADS;
-const hull = yardMode ? createYardHull() : createAtriumHull();
+let currentLevel: LevelId = run.level;
+let yardMode = currentLevel === "yard";
+let spawn = yardMode ? YARD_SPAWN : ATRIUM_SPAWN;
+let hull: Hull = yardMode ? createYardHull() : createAtriumHull();
 const hearLaunch = (): void => {
   hear({ type: "jump-pad" });
 };
@@ -227,8 +251,10 @@ let mover = makeMover(createMoveState(spawn));
 const scene = new Scene();
 scene.background = new Color(ATRIUM_CLEAR);
 scene.fog = new FogExp2(ATRIUM_FOG, ATRIUM_FOG_DENSITY);
-const atrium = yardMode ? addYard(scene) : addAtrium(scene);
-scene.add(new HemisphereLight(0x8ea4bc, 0x1a120c, 0.55 * lightScale()));
+let atrium = yardMode ? addYard(scene) : addAtrium(scene);
+let levelObjects: Object3D[] = scene.children.slice();
+const hemi = new HemisphereLight(0x8ea4bc, 0x1a120c, 0.55 * lightScale());
+scene.add(hemi);
 const sheen = new DirectionalLight(0xd5e4f2, 0.85 * lightScale());
 sheen.position.set(-6, 14, 8);
 sheen.castShadow = false;
@@ -259,7 +285,7 @@ const loadout = createLoadout({
     fightShove?.(hit);
   },
 });
-const pickups = createPickupSim(quill, levelPads, hear);
+let pickups: PickupSim = createPickupSim(quill, yardMode ? YARD_PADS : ATRIUM_PADS, hear);
 const debugTarget = import.meta.env.DEV
   ? {
       center: {
@@ -295,29 +321,34 @@ const quillView = mountQuillView(
   },
   debugTarget,
 );
-const fight = createFight({
-  hull,
-  player,
-  hitboxes: playerHitboxes,
-  origin: spawn,
-  onEvent: hear,
-  seed: run.seed,
-  compose: (wave) => rollWavePlan(yardMode ? yardWavePlan(wave) : waveSpawnCounts(wave), run.seed, wave),
-  ...(yardMode
-    ? {
-        bounds: YARD_BOUNDS,
-        nav: createYardNav(hull),
-        spawns: YARD_SPAWNS,
-        blocked: () => false,
-        forbidCenter: false,
-        canisterPlacements: [],
-        parapetY: YARD_PARAPET_TOP,
-        openingGrace: YARD_OPENING_GRACE,
-        wispSeeds: YARD_WISP_SEEDS,
-        wispCovers: YARD_PROPS.map((prop) => ({ x: prop.x, z: prop.z })),
-      }
-    : {}),
-});
+let runSeed = run.seed;
+function makeFight(level: LevelId, seed: number, nextHull: Hull): Fight {
+  const yard = level === "yard";
+  return createFight({
+    hull: nextHull,
+    player,
+    hitboxes: playerHitboxes,
+    origin: yard ? YARD_SPAWN : ATRIUM_SPAWN,
+    onEvent: hear,
+    seed,
+    compose: (wave) => rollWavePlan(yard ? yardWavePlan(wave) : waveSpawnCounts(wave), seed, wave),
+    ...(yard
+      ? {
+          bounds: YARD_BOUNDS,
+          nav: createYardNav(nextHull),
+          spawns: YARD_SPAWNS,
+          blocked: () => false,
+          forbidCenter: false,
+          canisterPlacements: [],
+          parapetY: YARD_PARAPET_TOP,
+          openingGrace: YARD_OPENING_GRACE,
+          wispSeeds: YARD_WISP_SEEDS,
+          wispCovers: YARD_PROPS.map((prop) => ({ x: prop.x, z: prop.z })),
+        }
+      : {}),
+  });
+}
+let fight = makeFight(currentLevel, runSeed, hull);
 // A headless probe can seed frags before the first frame. A normal load leaves it unset.
 const benchFrags = (window as Window & { __fragBenchFrags?: unknown }).__fragBenchFrags;
 if (typeof benchFrags === "number" && Number.isInteger(benchFrags) && benchFrags > 0) {
@@ -328,20 +359,183 @@ fightShove = (hit) => {
   const meters = arc4KnockbackMeters(hit.distance);
   if (meters > 0) fight.shoveNear(hit.point, hit.direction, meters);
 };
-const wisps = fight.wisps;
-const enforcers = fight.enforcers;
-const rushers = fight.rushers;
-const wispView = mountWispView(scene, wisps, camera);
-const enforcerView = mountEnforcerView(scene, enforcers);
-const rusherView = mountRusherView(scene, rushers);
-const canisterView = mountCanisterView(scene, fight.canisters);
+let wisps = fight.wisps;
+let enforcers = fight.enforcers;
+let rushers = fight.rushers;
+const keptSceneCount = scene.children.length;
+let wispView = mountWispView(scene, wisps, camera);
+let enforcerView = mountEnforcerView(scene, enforcers);
+let rusherView = mountRusherView(scene, rushers);
+let canisterView = mountCanisterView(scene, fight.canisters);
+let combatViews: Object3D[] = scene.children.slice(keptSceneCount);
 
 let walkPhase = 0;
 
-const callouts = createCallouts(runMutatorLine(session.mutator, session.day !== null));
+const callouts = createCallouts(weekly.active ? null : runMutatorLine(session.mutator, session.day !== null));
 let announcedWave = -1;
 let announcedFrags = 0;
 let announcedClears = 0;
+
+function disposeMaterial(material: Material): void {
+  const painted = material as Material & {
+    map?: { dispose(): void } | null;
+    alphaMap?: { dispose(): void } | null;
+  };
+  painted.map?.dispose();
+  painted.alphaMap?.dispose();
+  material.dispose();
+}
+
+function disposeObject(object: Object3D): void {
+  object.traverse((child) => {
+    const mesh = child as Object3D & {
+      geometry?: { dispose(): void };
+      material?: Material | Material[];
+    };
+    mesh.geometry?.dispose();
+    const material = mesh.material;
+    if (Array.isArray(material)) {
+      for (const item of material) disposeMaterial(item);
+    } else if (material) {
+      disposeMaterial(material);
+    }
+  });
+}
+
+function dropObjects(objects: Object3D[]): void {
+  for (const object of objects) {
+    scene.remove(object);
+    disposeObject(object);
+  }
+}
+
+function applyMutatorLights(): void {
+  hemi.intensity = 0.55 * lightScale();
+  sheen.intensity = 0.85 * lightScale();
+}
+
+function mountCombat(): void {
+  const before = scene.children.length;
+  wispView = mountWispView(scene, wisps, camera);
+  enforcerView = mountEnforcerView(scene, enforcers);
+  rusherView = mountRusherView(scene, rushers);
+  canisterView = mountCanisterView(scene, fight.canisters);
+  combatViews = scene.children.slice(before);
+}
+
+function loadLevel(level: LevelId, seed: number, mutator: MutatorId | null): void {
+  dropObjects(combatViews);
+  dropObjects(levelObjects);
+  currentLevel = level;
+  yardMode = level === "yard";
+  spawn = yardMode ? YARD_SPAWN : ATRIUM_SPAWN;
+  hull = yardMode ? createYardHull() : createAtriumHull();
+  runSeed = seed;
+  run = { ...run, level, seed };
+  setActiveMutator(mutator);
+  applyMutatorLights();
+  const before = scene.children.length;
+  atrium = yardMode ? addYard(scene) : addAtrium(scene);
+  levelObjects = scene.children.slice(before);
+  loadout.setArena(hull, yardMode ? YARD_BOUNDS : undefined);
+  pickups = createPickupSim(quill, yardMode ? YARD_PADS : ATRIUM_PADS, hear);
+  fight = makeFight(level, seed, hull);
+  wisps = fight.wisps;
+  enforcers = fight.enforcers;
+  rushers = fight.rushers;
+  mountCombat();
+  mover = makeMover(createMoveState(spawn));
+  camera.position.set(spawn.x, spawn.y + EYE_HEIGHT, spawn.z);
+  look.reset();
+}
+
+function resetRoundStats(): void {
+  restartCombat({
+    player,
+    quill: loadout,
+    pickups,
+    wisps,
+    origin: spawn,
+  });
+  mover = makeMover(createMoveState(spawn));
+  camera.position.set(spawn.x, spawn.y + EYE_HEIGHT, spawn.z);
+  look.reset();
+  input.clearLook();
+  announcedWave = -1;
+  announcedFrags = 0;
+  announcedClears = 0;
+  walkPhase = 0;
+  callouts.restart();
+}
+
+function finishWeeklyRun(): void {
+  if (!weeklyRun || weeklyEnded) return;
+  weeklyEnded = true;
+  const total = weeklyTotal(weeklyRun.rounds);
+  if (weeklyBook) {
+    recordIfWeekly(weeklyBook, weekly, { total, rounds: weeklyRun.rounds });
+  }
+}
+
+function advanceWeeklyRound(): void {
+  if (!weekly.plan || !weeklyRun) return;
+  const next = weekly.plan.rounds[weeklyRun.round - 1];
+  if (!next) return;
+  loadLevel(next.level, next.seed, next.mutator);
+  resetRoundStats();
+  callouts.showRound(roundBannerText(next.index, next.level));
+}
+
+function consumeWeeklyHarness(): { skip: boolean; kill: boolean; dt: number | null } {
+  const host = window as Window & {
+    __fragWeeklySkip?: unknown;
+    __fragWeeklyKill?: unknown;
+    __fragWeeklyDt?: unknown;
+  };
+  const skip = host.__fragWeeklySkip === true;
+  const kill = host.__fragWeeklyKill === true;
+  const dt = typeof host.__fragWeeklyDt === "number" && Number.isFinite(host.__fragWeeklyDt) ? host.__fragWeeklyDt : null;
+  if (skip) host.__fragWeeklySkip = false;
+  if (kill) host.__fragWeeklyKill = false;
+  return { skip, kill, dt };
+}
+
+function stepWeekly(simDt: number, playing: boolean): void {
+  if (!weekly.active || !weeklyRun || weeklyEnded || !playing) return;
+  const harness = consumeWeeklyHarness();
+  if (harness.kill && player.get().hp > 0) player.set({ hp: 0 });
+  if (player.get().hp <= 0) return;
+  const dt = harness.dt ?? simDt;
+  if (harness.skip) {
+    weeklyRun = { ...weeklyRun, elapsed: ROUND_SECONDS, bannerLeft: 0 };
+  }
+  const stepped = tickWeeklyRun(weeklyRun, harness.skip ? 0 : dt, false, wisps.frags);
+  weeklyRun = stepped.state;
+  if (stepped.event === "advance") {
+    advanceWeeklyRound();
+    return;
+  }
+  if (stepped.event === "end") {
+    finishWeeklyRun();
+    if (player.get().hp > 0) player.set({ hp: 0 });
+  }
+}
+
+function onWeeklyDeath(): void {
+  if (!weekly.active || !weeklyRun || weeklyEnded) return;
+  if (player.get().hp > 0) return;
+  if (weeklyRun.bannerLeft > 0) {
+    player.restart();
+    return;
+  }
+  const stepped = tickWeeklyRun(weeklyRun, 0, true, wisps.frags);
+  weeklyRun = stepped.state;
+  if (stepped.event === "advance") {
+    advanceWeeklyRound();
+    return;
+  }
+  if (stepped.event === "end") finishWeeklyRun();
+}
 
 function restartRun(): void {
   notePlay();
@@ -355,6 +549,12 @@ function restartRun(): void {
   announcedClears = 0;
   walkPhase = 0;
   input.discard();
+  if (weekly.active && weekly.plan) {
+    weeklyEnded = false;
+    weeklyRun = createWeeklyRun(weekly.plan.week);
+    const first = weekly.plan.rounds[0];
+    loadLevel(first.level, first.seed, first.mutator);
+  }
   restartCombat({
     player,
     quill: loadout,
@@ -370,23 +570,26 @@ function restartRun(): void {
   hud.paintAnnouncements(callouts.sample());
 }
 
+player.subscribe(() => {
+  onWeeklyDeath();
+});
 const hud = mountHud(player, {
   onRestart: restartRun,
   getRecap: () => wisps.recap(),
   share: () => ({
     level: run.level,
     seed: run.seed,
-    daily: session.record ? session.day : null,
-    mutator: session.mutator,
+    daily: weekly.active ? null : session.record ? session.day : null,
+    mutator: weekly.active ? weekly.plan?.rounds[(weeklyRun?.round ?? 1) - 1]?.mutator ?? null : session.mutator,
   }),
-  challenge: activeChallenge(run),
-  daily: session,
+  challenge: weekly.active ? null : activeChallenge(run),
+  daily: weekly.active ? { ...session, persist: false, record: false, day: null } : session,
   onRunEnd(stats) {
     track("run_end", {
       level: run.level,
       mode,
       wave: stats.wave,
-      frags: stats.frags,
+      frags: weekly.active && weeklyRun ? weeklyTotal(weeklyRun.rounds) : stats.frags,
       streak: stats.streak,
     });
   },
@@ -816,6 +1019,33 @@ Object.defineProperty(renderer.domElement, "fragStall", {
     if (value === 0) latchedStall = 0;
   },
 });
+Object.defineProperty(renderer.domElement, "fragWeekly", {
+  configurable: true,
+  enumerable: false,
+  get() {
+    if (!weekly.active || !weeklyRun || !weekly.plan) return null;
+    const round = weekly.plan.rounds[weeklyRun.round - 1];
+    const vitals = player.get();
+    return {
+      week: weeklyRun.week,
+      round: weeklyRun.round,
+      elapsed: weeklyRun.elapsed,
+      remaining: Math.max(0, ROUND_SECONDS - weeklyRun.elapsed),
+      bannerLeft: weeklyRun.bannerLeft,
+      ended: weeklyRun.ended || weeklyEnded,
+      rounds: weeklyRun.rounds.slice(),
+      total: weeklyTotal(weeklyRun.rounds),
+      level: currentLevel,
+      mutator: round?.mutator ?? null,
+      hp: vitals.hp,
+      armor: vitals.armor,
+      mag: vitals.mag,
+      reserve: vitals.reserve,
+      frags: wisps.frags,
+      record: weekly.record,
+    };
+  },
+});
 Object.defineProperty(renderer.domElement, "fragPose", {
   configurable: true,
   enumerable: false,
@@ -853,6 +1083,8 @@ function frame(time: number): void {
     simSeconds += simDt;
     simFrames += 1;
   }
+  stepWeekly(simDt, playing);
+  const bannerHold = weekly.active && (weeklyRun?.bannerLeft ?? 0) > 0;
   const living = player.get().hp > 0;
   const pad = gamepad.poll();
   if (padWasConnected && !pad.sample.connected) pausePadPlay();
@@ -900,8 +1132,8 @@ function frame(time: number): void {
   }
   const frozen = harnessFrozen();
   if (playing && living) {
-    if (pointerLocked && !frozen) look.apply(controls.lookX, controls.lookY);
-    if (!frozen && pad.sample.connected && gamepad.lastWasPad()) {
+    if (pointerLocked && !frozen && !bannerHold) look.apply(controls.lookX, controls.lookY);
+    if (!frozen && !bannerHold && pad.sample.connected && gamepad.lastWasPad()) {
       look.applyPad(pad.sample.look.x, pad.sample.look.y, simDt, settings.padSensitivity, settings.padInvertY);
     }
     // Bracket steps stay on the live aim. They are not the saved sensitivity.
@@ -914,7 +1146,7 @@ function frame(time: number): void {
       const mag = Math.min(1, Math.hypot(padForward, padStrafe));
       if (mag > 0 && mag < 1) intent.wishSpeed = GROUND_WISH_SPEED * mag;
     }
-    if (!frozen) {
+    if (!frozen && !bannerHold) {
       const probe = yardMode ? null : consumePadProbe();
       if (probe) mover = makeMover(createMoveState(probe));
       mover.advance(simDt, intent);
@@ -934,7 +1166,7 @@ function frame(time: number): void {
   camera.position.set(body.position.x, body.position.y + EYE_HEIGHT, body.position.z);
   if (playing && living) {
     applyViewProbe();
-    if (!frozen) {
+    if (!frozen && !bannerHold) {
       aimDirection(look.yaw, look.pitch, aim);
       muzzleOrigin(camera.position, aim, muzzle);
       // `firePresses` is the clicks that already went up. Held fire stays on `down`.
@@ -960,7 +1192,7 @@ function frame(time: number): void {
   }
   hud.setWave(wisps.wave);
   hud.setMedalPace(wisps.frags);
-  if (playing && living) {
+  if (playing && living && !bannerHold) {
     const wave = wisps.wave;
     const frags = wisps.frags;
     const cleared = wisps.wavesCleared;
@@ -980,6 +1212,8 @@ function frame(time: number): void {
     announcedFrags = frags;
     if (cleared > announcedClears) callouts.noteWaveClear();
     announcedClears = cleared;
+    callouts.step(simDt);
+  } else if (playing && bannerHold) {
     callouts.step(simDt);
   }
   hud.paintAnnouncements(callouts.sample());
