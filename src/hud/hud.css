@@ -622,10 +622,12 @@ html[data-cursor="none"] canvas {
 #play-daily:focus-visible,
 #copy-score:focus-visible,
 #save-card:focus-visible,
+#recap-title:focus-visible,
 #play-again.pad-focus,
 #play-daily.pad-focus,
 #copy-score.pad-focus,
-#save-card.pad-focus {
+#save-card.pad-focus,
+#recap-title.pad-focus {
   outline: 2px solid #00e5ff;
   outline-offset: 3px;
 }
@@ -633,7 +635,8 @@ html[data-cursor="none"] canvas {
 #play-again,
 #play-daily,
 #copy-score,
-#save-card {
+#save-card,
+#recap-title {
   margin-top: 0;
   padding: 8px 16px;
   border: 1px solid #f7f8ff;
@@ -676,7 +679,8 @@ html[data-cursor="none"] canvas {
   #play-again,
   #play-daily,
   #copy-score,
-  #save-card {
+  #save-card,
+  #recap-title {
     padding: 4px 10px;
     font-size: 14px;
   }

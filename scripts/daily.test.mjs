@@ -360,6 +360,7 @@ test("the Daily button is in the title menu and keyboard-reachable", () => {
   assert.match(html, /id="daily-title"/);
   assert.match(html, /id="daily-countdown"/);
   assert.match(html, /id="daily-keep"/);
+  assert.match(html, /id="daily-sep"/);
 });
 
 test("countdown text hits 23:59:30, midnight, noon, and a year boundary", () => {

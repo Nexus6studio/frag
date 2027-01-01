@@ -55,6 +55,12 @@ jobs:
       - name: Gamepad headless
         run: node --experimental-strip-types scripts/gamepad-headless.mjs
 
+      - name: Build portal
+        run: npm run build:portal
+
+      - name: FRAG-064 polish headless
+        run: node --experimental-strip-types scripts/frag-064-headless.mjs
+
       - name: Upload smoke captures
         if: failure()
         uses: actions/upload-artifact@v4

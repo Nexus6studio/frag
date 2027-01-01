@@ -39,8 +39,8 @@ export type HudElements = {
 
 export type { NewBestFlags };
 
-/** Where a recap click landed. The card restarts. Copy, its line, Save card, and Play Daily do not. */
-export type RecapTarget = "card" | "copy" | "line" | "save" | "daily";
+/** Where a recap click landed. The card restarts. Copy, its line, Save card, Play Daily, and Title do not. */
+export type RecapTarget = "card" | "copy" | "line" | "save" | "daily" | "title";
 
 /** The recap ignores input for this long so a held shot cannot skip it. */
 export const RECAP_ARM_SECONDS = 1;
@@ -74,7 +74,9 @@ export function recapEnterAction(input: {
   if (input.phase !== "playing") return "ignore";
   if (!input.armed) return "swallow";
   const target = input.target ?? "card";
-  if (target === "copy" || target === "line" || target === "save" || target === "daily") return "keep";
+  if (target === "copy" || target === "line" || target === "save" || target === "daily" || target === "title") {
+    return "keep";
+  }
   return "restart";
 }
 
@@ -84,7 +86,13 @@ export function recapClickAction(input: {
   restartable: boolean;
 }): "swallow" | "keep" | "restart" {
   if (!input.armed || !input.restartable) return "swallow";
-  if (input.target === "copy" || input.target === "line" || input.target === "save" || input.target === "daily") {
+  if (
+    input.target === "copy" ||
+    input.target === "line" ||
+    input.target === "save" ||
+    input.target === "daily" ||
+    input.target === "title"
+  ) {
     return "keep";
   }
   return "restart";
@@ -96,11 +104,13 @@ export function recapTarget(
   line: { contains(node: Node): boolean } | null,
   save?: { contains(node: Node): boolean } | null,
   daily?: { contains(node: Node): boolean } | null,
+  title?: { contains(node: Node): boolean } | null,
 ): RecapTarget {
   if (inside(target, copy)) return "copy";
   if (inside(target, line)) return "line";
   if (inside(target, save ?? null)) return "save";
   if (inside(target, daily ?? null)) return "daily";
+  if (inside(target, title ?? null)) return "title";
   return "card";
 }
 
@@ -117,12 +127,13 @@ export function recapTargetAt(
   line: { contains(node: Node): boolean } | null,
   save?: { contains(node: Node): boolean } | null,
   daily?: { contains(node: Node): boolean } | null,
+  title?: { contains(node: Node): boolean } | null,
 ): RecapTarget {
-  const direct = recapTarget(target, copy, line, save, daily);
+  const direct = recapTarget(target, copy, line, save, daily, title);
   if (direct !== "card" || !hit) return direct;
   if (!Number.isFinite(x) || !Number.isFinite(y)) return direct;
   try {
-    const placed = recapTarget(hit(x, y), copy, line, save, daily);
+    const placed = recapTarget(hit(x, y), copy, line, save, daily, title);
     return placed;
   } catch {
     return direct;

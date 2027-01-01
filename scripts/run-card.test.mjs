@@ -136,7 +136,26 @@ test("Daily streak is omitted below 1", () => {
     streak: 0,
   });
   assert.equal(card.daily, "Daily · 2026-12-21 · Glass Cannon");
+  assert.equal(card.mutator, null);
   assert.equal(card.streak, null);
+  const painted = recordingCanvas();
+  renderRunCard(painted.canvas, card);
+  assert.equal(painted.texts.filter((text) => text.includes("Glass Cannon")).length, 1);
+});
+
+test("Save card paints one mutator label for a free-play mutator", () => {
+  const card = formatRunCard({
+    level: "atrium",
+    wave: 2,
+    frags: 4,
+    time: 40,
+    mutatorName: "Glass Cannon",
+  });
+  assert.equal(card.daily, null);
+  assert.equal(card.mutator, "Glass Cannon");
+  const painted = recordingCanvas();
+  renderRunCard(painted.canvas, card);
+  assert.equal(painted.texts.filter((text) => text.includes("Glass Cannon")).length, 1);
 });
 
 test("challenge beaten run includes Challenge beaten", () => {

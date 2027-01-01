@@ -211,9 +211,13 @@ export function mountHud(
   save.id = "save-card";
   save.textContent = SAVE_CARD_LABEL;
   save.hidden = true;
+  const titleBack = document.createElement("button");
+  titleBack.type = "button";
+  titleBack.id = "recap-title";
+  titleBack.textContent = "Title";
   const actions = document.createElement("div");
   actions.className = "recap-actions";
-  actions.append(copy, save);
+  actions.append(copy, save, titleBack);
   const fallback = document.createElement("input");
   fallback.id = "copy-score-line";
   fallback.type = "text";
@@ -557,6 +561,15 @@ export function mountHud(
     event.stopPropagation();
     confirmDaily();
   });
+  const returnToTitle = (): void => {
+    if (!copyReady() || player.get().hp > 0) return;
+    location.assign(`${location.pathname}${location.search}${location.hash}`);
+  };
+  titleBack.addEventListener("click", (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    returnToTitle();
+  });
 
   const targetOf = (event: MouseEvent | KeyboardEvent): ReturnType<typeof recapTargetAt> =>
     recapTargetAt(
@@ -568,6 +581,7 @@ export function mountHud(
       fallback,
       save,
       playDaily,
+      titleBack,
     );
 
   window.addEventListener(
@@ -592,6 +606,7 @@ export function mountHud(
         const hit = targetOf(event);
         if (hit === "save") confirmSave();
         else if (hit === "daily") confirmDaily();
+        else if (hit === "title") returnToTitle();
         else confirmCopy();
         return;
       }
@@ -616,6 +631,12 @@ export function mountHud(
         armed: armed(),
         target: targetOf(event),
       });
+      if (action === "keep" && targetOf(event) === "title") {
+        event.preventDefault();
+        event.stopPropagation();
+        returnToTitle();
+        return;
+      }
       if (action === "ignore" || action === "keep") return;
       if (action === "swallow") {
         event.preventDefault();
