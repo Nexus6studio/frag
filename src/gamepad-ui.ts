@@ -126,8 +126,20 @@ function browserPads(): ArrayLike<Gamepad | null> {
 function menuItems(phase: string, dead: boolean): HTMLElement[] {
   if (dead) return visibleRecapFocus();
   if (phase === "paused") return visiblePauseFocus();
-  if (phase === "title") return visibleTitleFocus();
+  if (phase === "title") return visibleTitlePadFocus();
   return [];
+}
+
+/** Title buttons plus visible settings inputs, so a pad can reach Controller look. */
+function visibleTitlePadFocus(): HTMLElement[] {
+  const items = visibleTitleFocus();
+  const panel = document.querySelector<HTMLElement>("#title-settings-panel");
+  if (!panel || panel.hidden) return items;
+  for (const node of panel.querySelectorAll<HTMLElement>("input")) {
+    if (node.closest("[hidden]")) continue;
+    items.push(node);
+  }
+  return items;
 }
 
 function visiblePauseFocus(): HTMLElement[] {
