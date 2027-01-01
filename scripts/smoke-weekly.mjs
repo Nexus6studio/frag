@@ -177,6 +177,7 @@ export async function assertWeekly(browser, origin, errors) {
     await heapPage.goto(`${origin}/?weekly=${week}`, { waitUntil: "domcontentloaded", timeout: 30_000 });
     await heapPage.waitForSelector("#title-play", { timeout: 15_000 });
     await play(heapPage);
+    const heapCdp = await heapPage.context().newCDPSession(heapPage);
     const heaps = [];
     for (let n = 0; n < 5; n += 1) {
       for (let round = 0; round < 3; round += 1) {
@@ -189,6 +190,8 @@ export async function assertWeekly(browser, origin, errors) {
         const canvas = document.querySelector("canvas");
         return canvas && canvas.fragWeekly && canvas.fragWeekly.ended === true;
       }, null, { timeout: 8_000 });
+      // usedJSHeapSize includes garbage. Collect first so the 10% cap measures retained heap.
+      await heapCdp.send("HeapProfiler.collectGarbage");
       const heap = await heapPage.evaluate(() => performance.memory?.usedJSHeapSize ?? 0);
       heaps.push(heap);
       if (n < 4) {
