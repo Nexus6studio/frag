@@ -76,10 +76,17 @@ async function play(page) {
 }
 
 async function skipRound(page) {
+  const before = await readWeekly(page);
   await page.evaluate(() => {
     window.__fragWeeklySkip = true;
   });
-  await sleep(80);
+  const start = Date.now();
+  while (Date.now() - start < 8_000) {
+    const state = await readWeekly(page);
+    if (state && (state.ended || (before && state.round !== before.round))) return state;
+    await sleep(50);
+  }
+  return readWeekly(page);
 }
 
 async function waitRound(page, round, timeout = 8_000) {
@@ -202,8 +209,9 @@ export async function assertWeekly(browser, origin, errors) {
     }
     await page.waitForFunction(() => {
       const canvas = document.querySelector("canvas");
-      return canvas && canvas.fragWeekly && canvas.fragWeekly.ended === true;
-    }, null, { timeout: 8_000 }).catch(() => {});
+      const death = document.querySelector("#death-recap");
+      return canvas && canvas.fragWeekly && canvas.fragWeekly.ended === true && death instanceof HTMLElement && death.hidden === false;
+    }, null, { timeout: 8_000 });
     await sleep(1_100);
     await page.keyboard.press("Enter");
     state = await waitRound(page, 1);
@@ -211,6 +219,61 @@ export async function assertWeekly(browser, origin, errors) {
       errors.push(`weekly Enter restart started at ${JSON.stringify(state)}`);
     }
     await page.close();
+
+    const padPage = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+    await padPage.addInitScript(() => {
+      window.__fakePad = {
+        connected: true,
+        axes: [0, 0, 0, 0],
+        buttons: Array.from({ length: 17 }, () => ({ pressed: false, touched: false, value: 0 })),
+      };
+      navigator.getGamepads = () => [
+        {
+          id: "FRAG fake standard pad",
+          index: 0,
+          connected: true,
+          mapping: "standard",
+          axes: window.__fakePad.axes,
+          buttons: window.__fakePad.buttons,
+          timestamp: performance.now(),
+          hapticActuators: [],
+          vibrationActuator: null,
+        },
+      ];
+    });
+    try {
+      await padPage.goto(`${origin}/?weekly=${week}`, { waitUntil: "domcontentloaded", timeout: 30_000 });
+      await padPage.waitForSelector("#title-play", { timeout: 15_000 });
+      await play(padPage);
+      await waitRound(padPage, 1);
+      for (let round = 0; round < 3; round += 1) await skipRound(padPage);
+      await padPage.waitForFunction(() => {
+        const canvas = document.querySelector("canvas");
+        const death = document.querySelector("#death-recap");
+        return canvas && canvas.fragWeekly && canvas.fragWeekly.ended === true && death instanceof HTMLElement && death.hidden === false;
+      }, null, { timeout: 8_000 });
+      await sleep(1_100);
+      await padPage.evaluate(() => {
+        document.querySelector("#play-again")?.focus();
+        const pad = window.__fakePad;
+        if (!pad) return;
+        pad.buttons[0] = { pressed: true, touched: true, value: 1 };
+      });
+      await sleep(120);
+      await padPage.evaluate(() => {
+        const pad = window.__fakePad;
+        if (!pad) return;
+        pad.buttons[0] = { pressed: false, touched: false, value: 0 };
+      });
+      state = await waitRound(padPage, 1);
+      if (!state || state.round !== 1 || state.level !== "atrium" || state.ended || state.total !== 0) {
+        errors.push(`weekly pad A restart started at ${JSON.stringify(state)}`);
+      }
+    } catch (error) {
+      errors.push(`weekly pad A: ${error instanceof Error ? error.message.split("\n")[0] : String(error)}`);
+    } finally {
+      await padPage.close().catch(() => {});
+    }
 
     const heapPage = await browser.newPage({ viewport: { width: 1280, height: 720 } });
     await heapPage.goto(`${origin}/?weekly=${week}`, { waitUntil: "domcontentloaded", timeout: 30_000 });

@@ -592,6 +592,22 @@ function onWeeklyDeath(): void {
   if (stepped.event === "end") finishWeeklyRun();
 }
 
+/** Play again, Enter, and pad A all land here. Round index and total start over. */
+function resetWeeklyGauntlet(): void {
+  if (!weekly.active || !weekly.plan) return;
+  // Revive first. quill.reset() publishes mag while hp is still 0, and that
+  // death notice would otherwise skip a fresh Gauntlet from round 1 to 2.
+  if (player.get().hp <= 0) player.restart();
+  const harness = window as Window & { __fragWeeklyDt?: unknown; __fragWeeklySkip?: unknown; __fragWeeklyKill?: unknown };
+  harness.__fragWeeklyDt = undefined;
+  harness.__fragWeeklySkip = false;
+  harness.__fragWeeklyKill = false;
+  weeklyEnded = false;
+  weeklyRun = createWeeklyRun(weekly.plan.week);
+  const first = weekly.plan.rounds[0];
+  loadLevel(first.level, first.seed, first.mutator);
+}
+
 function restartRun(): void {
   notePlay();
   resetRunTally();
@@ -606,19 +622,7 @@ function restartRun(): void {
   announcedClears = 0;
   walkPhase = 0;
   input.discard();
-  if (weekly.active && weekly.plan) {
-    // Revive first. quill.reset() publishes mag while hp is still 0, and that
-    // death notice would otherwise skip a fresh Gauntlet from round 1 to 2.
-    if (player.get().hp <= 0) player.restart();
-    const harness = window as Window & { __fragWeeklyDt?: unknown; __fragWeeklySkip?: unknown; __fragWeeklyKill?: unknown };
-    harness.__fragWeeklyDt = undefined;
-    harness.__fragWeeklySkip = false;
-    harness.__fragWeeklyKill = false;
-    weeklyEnded = false;
-    weeklyRun = createWeeklyRun(weekly.plan.week);
-    const first = weekly.plan.rounds[0];
-    loadLevel(first.level, first.seed, first.mutator);
-  }
+  resetWeeklyGauntlet();
   restartCombat({
     player,
     quill: loadout,
