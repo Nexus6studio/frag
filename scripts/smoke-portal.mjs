@@ -1041,6 +1041,10 @@ export async function assertPortalFrame(browser, errors, helpers) {
       assertHudFits(await readPlayHud(frame), errors, label);
       await capturePortal(page, frame, capturePage, `portal-play-${size.width}x${size.height}.png`);
     }
+    // The portal check is the recap layout inside the iframe, not the death.
+    await frame.evaluate(() => {
+      window.__fragBenchKill = true;
+    });
     await waitForSimGoal(
       frame,
       () =>

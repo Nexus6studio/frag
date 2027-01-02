@@ -445,6 +445,65 @@ function isTimeoutFailure(error) {
   return /wall ceiling|boot ceiling|step timeout|Timeout \d+ms exceeded|timeout \d+ms/i.test(message);
 }
 
+let smokeBrowser = null;
+const pageSim = new WeakMap();
+
+function openSmokePages() {
+  if (!smokeBrowser) return [];
+  return smokeBrowser.contexts().flatMap((context) => context.pages());
+}
+
+async function logCaseLoad(name) {
+  const pages = openSmokePages();
+  const now = Date.now();
+  const ratios = [];
+  const urls = [];
+  for (const page of pages) {
+    urls.push(page.url());
+    const sim = await page
+      .evaluate(() => {
+        const canvas = document.querySelector("canvas");
+        return canvas instanceof HTMLCanvasElement && canvas.fragSim ? canvas.fragSim.sim : null;
+      })
+      .catch(() => null);
+    const prev = pageSim.get(page);
+    pageSim.set(page, { sim, at: now });
+    if (typeof sim === "number" && prev && typeof prev.sim === "number" && now > prev.at) {
+      ratios.push(((sim - prev.sim) / ((now - prev.at) / 1000)).toFixed(3));
+    }
+  }
+  console.log(
+    `case load ${name} pages ${pages.length} contexts ${smokeBrowser ? smokeBrowser.contexts().length : 0} sim/wall ${ratios.join(",") || "n/a"} urls ${urls.join(" ") || "none"}`,
+  );
+}
+
+const CASE_CEILING_MS = 360_000;
+
+async function withCaseCeiling(name, fn) {
+  let timer = 0;
+  const work = Promise.resolve().then(fn);
+  work.catch(() => {});
+  try {
+    return await Promise.race([
+      work,
+      new Promise((_, reject) => {
+        timer = setTimeout(() => {
+          const pages = openSmokePages();
+          const urls = pages.map((page) => page.url()).join(" ") || "none";
+          console.log(
+            `case ${name} ceiling pages ${pages.length} contexts ${smokeBrowser ? smokeBrowser.contexts().length : 0} urls ${urls}`,
+          );
+          // Closing every page opened after this case started also closes the
+          // other pool case. The ceiling fails this case and leaves those pages.
+          reject(new Error(`${name}: case ceiling ${CASE_CEILING_MS}ms`));
+        }, CASE_CEILING_MS);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function timeCase(name, fn) {
   const started = Date.now();
   console.log(`case start ${name}`);
@@ -452,7 +511,7 @@ async function timeCase(name, fn) {
   let retried = false;
   let firstMs = 0;
   try {
-    return await fn();
+    return await withCaseCeiling(name, fn);
   } catch (error) {
     failure = error;
     firstMs = Date.now() - started;
@@ -465,7 +524,7 @@ async function timeCase(name, fn) {
         }`,
       );
       try {
-        const value = await fn();
+        const value = await withCaseCeiling(name, fn);
         failure = null;
         const retryMs = Date.now() - started - firstMs;
         console.log(
@@ -484,6 +543,7 @@ async function timeCase(name, fn) {
     const ms = Date.now() - started;
     caseTimings.push({ name, ms, retried });
     console.log(`case ${name} ${(ms / 1000).toFixed(1)}s${retried ? " retried" : ""}`);
+    await logCaseLoad(name);
   }
   if (!failure) return undefined;
   const message = failure instanceof Error ? failure.message.split("\n")[0] : String(failure);
@@ -2996,6 +3056,11 @@ async function captureCanisterBlast(page, errors) {
     }
     // Shock age is sim time. The hang guard only trips when that clock stops,
     // so a dead frame loop cannot sit inside requestAnimationFrame forever.
+    const blastStart = await page.evaluate(() => {
+      const canvas = document.querySelector("canvas");
+      const sim = canvas instanceof HTMLCanvasElement ? canvas.fragSim?.sim : Number.NaN;
+      return typeof sim === "number" ? sim : Number.NaN;
+    });
     const mid = await settleSimVerdict({
       read: () =>
         page.evaluate(() => {
@@ -3007,6 +3072,12 @@ async function captureCanisterBlast(page, errors) {
       judge: (live) => {
         if (live.age >= 0.08 && live.age < 0.35) return { state: "pass" };
         if (live.age >= 0.35) return { state: "fail", code: "missed", reason: `shock age ${live.age}` };
+        // Age stays below the window when the blast never starts. Sim keeps
+        // moving, so the stall guard never trips and the wait would run until
+        // the case ceiling.
+        if (Number.isFinite(blastStart) && Number.isFinite(live.sim) && live.sim - blastStart > 1 && live.age < 0.08) {
+          return { state: "fail", code: "missed", reason: `shock age ${live.age} after sim +${(live.sim - blastStart).toFixed(3)}s` };
+        }
         return { state: "pending" };
       },
     });
@@ -6003,9 +6074,11 @@ async function assertFreePlayMutator(browser, errors) {
       async () => {
         await playFromTitle(page);
         await waitUntilPlaying(page, "free-play mutator play", STEP_CEILING_MS);
-        // Preview has no __fragDamage hook. HP is 1, so stand still and wait
-        // for a drone hit. Holding W walks the body off the bolt line and can
-        // leave a 1 HP player alive past the wall ceiling.
+        // The recap checks the mutator and medal lines. A drone hit is not
+        // part of that check, and a slow runner can miss the 1 HP player.
+        await page.evaluate(() => {
+          window.__fragBenchKill = true;
+        });
         await waitUntilDead(page, "free-play mutator death");
       },
       async () => {
@@ -6200,8 +6273,11 @@ async function assertMedalPaceHud(browser, errors) {
       "medal-pace death",
       DEATH_CEILING_MS,
       async () => {
-        // Preview has no __fragDamage hook. HP is 1, so stand still and wait
-        // for a drone hit instead of holding W.
+        // The recap and the restart are the check. End the 1 HP run directly
+        // instead of waiting for a drone hit.
+        await page.evaluate(() => {
+          window.__fragBenchKill = true;
+        });
         await waitUntilDead(page, "medal-pace death");
       },
       async () => {
@@ -6792,6 +6868,10 @@ async function assertRecapMedalDaily(browser, errors) {
   try {
     await playFromTitle(page);
     await waitUntilPlaying(page, "recap-daily-cta");
+    // This check is the recap layout and the Play Daily button, not the death.
+    await page.evaluate(() => {
+      window.__fragBenchKill = true;
+    });
     await waitForSimGoal(
       page,
       () =>
@@ -8156,6 +8236,17 @@ try {
       "--disable-renderer-backgrounding",
     ],
   });
+  smokeBrowser = browser;
+  let loadSampleBusy = false;
+  const loadTimer = setInterval(() => {
+    if (loadSampleBusy) return;
+    loadSampleBusy = true;
+    logCaseLoad("tick")
+      .catch(() => {})
+      .finally(() => {
+        loadSampleBusy = false;
+      });
+  }, 15_000);
   let keepBackgroundAwake = false;
   const armPage = async (page) => {
     await page.addInitScript(() => {
@@ -8203,7 +8294,10 @@ try {
 
     const mainMark = Date.now();
     console.log("case start main-page");
-    const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+    let page;
+    let stats;
+    await withCaseCeiling("main-page", async () => {
+    page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
     mainPage = page;
     if (process.env.FRAG_SLOW_FRAMES === "1") await installSlowFrames(page);
     noteConsole(page, errors, "");
@@ -8319,7 +8413,7 @@ try {
         return stats;
       });
     });
-    const stats = report.stats ?? { error: "steady draw missing" };
+    stats = report.stats ?? { error: "steady draw missing" };
     if (stats.error) errors.push(stats.error);
     else {
       console.log(
@@ -8361,6 +8455,8 @@ try {
     await assertHiddenTabDoesNotSpike(page, errors);
     caseTimings.push({ name: "main-page", ms: Date.now() - mainMark });
     console.log(`case main-page ${((Date.now() - mainMark) / 1000).toFixed(1)}s`);
+    await logCaseLoad("main-page");
+    });
     await page.evaluate(() => {
       Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "visible" });
       Object.defineProperty(document, "hidden", { configurable: true, get: () => false });
@@ -8462,11 +8558,11 @@ try {
         host,
       }),
     );
-    await assertPress(browser, origin, errors);
-    await assertGuide(browser, origin, errors);
-    await assertArenasDaily(browser, origin, errors);
-    await assertMutators(browser, origin, errors);
-    await assertChangelog(browser, origin, errors);
+    await timeCase("press", () => assertPress(browser, origin, errors));
+    await timeCase("guide", () => assertGuide(browser, origin, errors));
+    await timeCase("arenas-daily", () => assertArenasDaily(browser, origin, errors));
+    await timeCase("mutators", () => assertMutators(browser, origin, errors));
+    await timeCase("changelog", () => assertChangelog(browser, origin, errors));
     for (const context of browser.contexts()) {
       for (const open of context.pages()) await open.close().catch(() => {});
     }
@@ -8483,6 +8579,7 @@ try {
       );
     }
   } finally {
+    clearInterval(loadTimer);
     logCaseTimings(Date.now() - smokeStarted);
     if (mainPage) {
       await releaseAnimationFrames(mainPage).catch(() => {});

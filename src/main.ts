@@ -1230,6 +1230,13 @@ function frame(time: number): void {
     simFrames += 1;
   }
   stepWeekly(simDt, playing);
+  // Headless recap checks set this so the death card does not wait on a bolt.
+  // A normal load leaves it unset. Same window-hook gating as __fragBenchHp.
+  const benchKill = window as Window & { __fragBenchKill?: unknown };
+  if (playing && benchKill.__fragBenchKill === true && player.get().hp > 0) {
+    benchKill.__fragBenchKill = false;
+    player.set({ hp: 0 });
+  }
   const bannerHold = weekly.active && (weeklyRun?.bannerLeft ?? 0) > 0;
   const living = player.get().hp > 0;
   const pad = gamepad.poll();
