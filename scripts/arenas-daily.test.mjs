@@ -90,7 +90,11 @@ test("arenas and daily pages match live mutators, medals, crawl files, and warni
     assert.match(html, /#f4f6fb/i);
     assert.match(html, /#d5d8e2/i);
     assert.match(html, /#f5a623/i);
-    assert.equal((html.match(/class="play"/g) ?? []).length, html === daily ? 2 : 1);
+    assert.equal((html.match(/class="play"/g) ?? []).length, 1);
+    if (html === daily) {
+      assert.match(html, /id="weekly-play"/);
+      assert.doesNotMatch(html, /class="play" id="weekly-play"/);
+    }
     assert.doesNotMatch(html, /border-radius:\s*[1-9]/);
     assert.doesNotMatch(html, /h1[^\{]*\{[^}]*border-bottom/);
   }
@@ -203,9 +207,10 @@ test("arenas and daily pages match live mutators, medals, crawl files, and warni
   const dailyHash = crypto.createHash("sha256").update(dailyPageJsonLd(), "utf8").digest("base64");
   assert.ok(config.globalHeaders["Content-Security-Policy"].includes(`'sha256-${arenasHash}'`));
   assert.ok(config.globalHeaders["Content-Security-Policy"].includes(`'sha256-${dailyHash}'`));
-  const dailyScript = daily.match(/<script>([\s\S]*?)<\/script>/);
-  if (dailyScript) {
-    const scriptHash = crypto.createHash("sha256").update(dailyScript[1], "utf8").digest("base64");
+  const dailyScripts = [...daily.matchAll(/<script>([\s\S]*?)<\/script>/g)];
+  assert.equal(dailyScripts.length, 2, "daily page must keep the Daily and Weekly inline scripts");
+  for (const script of dailyScripts) {
+    const scriptHash = crypto.createHash("sha256").update(script[1], "utf8").digest("base64");
     assert.ok(config.globalHeaders["Content-Security-Policy"].includes(`'sha256-${scriptHash}'`));
   }
 

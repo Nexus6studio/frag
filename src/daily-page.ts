@@ -5,6 +5,7 @@
 import { PROD_ORIGIN } from "./challenge.ts";
 import { MEDAL_TABLE } from "./medals.ts";
 import { MUTATORS } from "./mutator.ts";
+import { WEEKLY_LEVELS, weeklyLevelName } from "./weekly.ts";
 
 export const DAILY_PAGE_URL = `${PROD_ORIGIN}/daily/`;
 export const DAILY_PAGE_TITLE = "FRAG — daily challenge and mutators";
@@ -52,10 +53,13 @@ export const WEEKLY_PLAY_SCRIPT =
   `var names=[${MUTATOR_NAMES}];` +
   `var ids=["low-grav","glass","rushers","overcharge","blackout"];` +
   `function mutatorName(week){var hashed=fnv(week);var unit=mulberry32((hashed^0x6a09e667)>>>0)();var index=Math.min(ids.length-1,Math.floor(unit*ids.length));return names[index];}` +
-  `function thirdLevel(week){var hashed=fnv(week);var unit=mulberry32((hashed^0x51ed270b)>>>0)();return Math.floor(unit*2)===0?"the Atrium":"the Coolant Yard";}` +
+  `var levels=${JSON.stringify(WEEKLY_LEVELS.map((row) => [row.id, weeklyLevelName(row.id), row.since]))};` +
+  `function levelsForWeek(week){var out=[];for(var i=0;i<levels.length;i++){if(week>=levels[i][2])out.push(levels[i]);}return out;}` +
+  `function levelName(week,slot){var list=levelsForWeek(week);var row=list[slot]||list[0]||levels[0];return row?row[1]:"the Atrium";}` +
+  `function thirdLevel(week){var list=levelsForWeek(week);var hashed=fnv(week);var unit=mulberry32((hashed^0x51ed270b)>>>0)();var index=Math.min(Math.max(list.length,1)-1,Math.floor(unit*Math.max(list.length,1)));return (list[index]||list[0]||levels[0]||["atrium","the Atrium"])[1];}` +
   `var week=isoWeekId(new Date());` +
   `var rounds=document.getElementById("weekly-rounds");` +
-  `if(rounds)rounds.textContent="Round 1 · the Atrium. Round 2 · the Coolant Yard. Round 3 · "+thirdLevel(week)+" · "+mutatorName(week)+".";` +
+  `if(rounds)rounds.textContent="Round 1 · "+levelName(week,0)+". Round 2 · "+levelName(week,1)+". Round 3 · "+thirdLevel(week)+" · "+mutatorName(week)+".";` +
   `var a=document.getElementById("weekly-play");if(a)a.setAttribute("href","${PROD_ORIGIN}/?weekly="+week);` +
   `var btn=document.getElementById("weekly-copy");if(!btn)return;` +
   `var idle=${JSON.stringify(WEEKLY_COPY_LABEL)};` +
@@ -230,7 +234,7 @@ export function dailyPage(portal = false): string {
       <p>The Weekly Gauntlet is three rounds in one ISO week. Round 1 is the Atrium, round 2 is the Coolant Yard, and round 3 is one level from this week's list, with that week's mutator.</p>
       <p id="weekly-rounds"></p>
       <p>${CONTENT_WARNING}</p>
-      <p><a class="play" id="weekly-play" href="${GAME_URL}">Play this week's Weekly</a><button class="copy" id="weekly-copy" type="button">${WEEKLY_COPY_LABEL}</button></p>
+      <p><a class="copy" id="weekly-play" href="${GAME_URL}">Play this week's Weekly</a><button class="copy" id="weekly-copy" type="button">${WEEKLY_COPY_LABEL}</button></p>
     </main>
     <script>${DAILY_PLAY_SCRIPT}</script>
     <script>${WEEKLY_PLAY_SCRIPT}</script>

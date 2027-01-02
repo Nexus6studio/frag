@@ -997,3 +997,20 @@ test("primary sustained single-target DPS beats alt-fire", () => {
     `single-target DPS primary ${primaryDps.toFixed(4)} alt-fire ${altDps.toFixed(4)} over charge ${QUILL_CHARGE}s cooldown ${QUILL_BURST_COOLDOWN}s cost ${QUILL_BURST_COST}`,
   );
 });
+
+test("clear drops every registered hitbox so a later sweep hits nothing", () => {
+  const hits = [];
+  const world = createHitboxWorld();
+  world.register({
+    center: { x: 0, y: 0, z: -4 },
+    radius: 0.4,
+    onHit(damage) {
+      hits.push(damage);
+    },
+  });
+  world.clear();
+  const sweep = { t: 0, onHit() {} };
+  const hit = world.sweep({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: -8 }, 0.05, sweep);
+  assert.equal(hit, false);
+  assert.deepEqual(hits, []);
+});

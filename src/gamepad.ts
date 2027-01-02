@@ -182,6 +182,42 @@ export function sampleGamepads(
   }
 }
 
+/** Sample faster than a slow frame so a short press still latches once. */
+export const PAD_SAMPLE_MS = 8;
+
+export function emptyEdges(): PadEdges {
+  return {
+    a: false,
+    b: false,
+    lb: false,
+    rb: false,
+    lt: false,
+    rt: false,
+    start: false,
+    up: false,
+    down: false,
+    left: false,
+    right: false,
+  };
+}
+
+/** Keep a down-edge until the game reads it, even if the button is already up. */
+export function latchPadEdges(latched: PadEdges, edges: PadEdges): PadEdges {
+  return {
+    a: latched.a || edges.a,
+    b: latched.b || edges.b,
+    lb: latched.lb || edges.lb,
+    rb: latched.rb || edges.rb,
+    lt: latched.lt || edges.lt,
+    rt: latched.rt || edges.rt,
+    start: latched.start || edges.start,
+    up: latched.up || edges.up,
+    down: latched.down || edges.down,
+    left: latched.left || edges.left,
+    right: latched.right || edges.right,
+  };
+}
+
 export function padEdges(previous: PadButtons, next: PadButtons): PadEdges {
   return {
     a: next.a && !previous.a,

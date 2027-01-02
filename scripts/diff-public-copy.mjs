@@ -271,6 +271,11 @@ function stripWeekly(file, text) {
   return next;
 }
 
+const WEEKLY_PLAY_OLD =
+  'function thirdLevel(week){var hashed=fnv(week);var unit=mulberry32((hashed^0x51ed270b)>>>0)();return Math.floor(unit*2)===0?"the Atrium":"the Coolant Yard";}';
+const WEEKLY_ROUNDS_OLD =
+  'if(rounds)rounds.textContent="Round 1 · the Atrium. Round 2 · the Coolant Yard. Round 3 · "+thirdLevel(week)+" · "+mutatorName(week)+".";';
+
 /** Keep Weekly copy when the base already has it. Strip it only on a pre-Weekly base. */
 function comparable(file, baseline, text) {
   if (baseline.includes("?weekly=") || baseline.includes("Weekly Gauntlet") || baseline.includes('id="title-weekly"')) {
@@ -301,6 +306,40 @@ function stripContracts(file, text) {
   return next;
 }
 
+/** Allow only the exact PR C /daily/ weekly-script and play-link replacements. */
+function applyGauntletDaily(file, text) {
+  if (file !== "src/daily-page.ts" && file !== "daily/index.html") return text;
+  let next = text;
+  if (!next.includes('from "./weekly.ts"') && file === "src/daily-page.ts") {
+    next = next.replace(
+      'import { MUTATORS } from "./mutator.ts";\n',
+      'import { MUTATORS } from "./mutator.ts";\nimport { WEEKLY_LEVELS, weeklyLevelName } from "./weekly.ts";\n',
+    );
+  }
+  next = next.replace('<a class="play" id="weekly-play"', '<a class="copy" id="weekly-play"');
+  if (file === "src/daily-page.ts" && next.includes(WEEKLY_PLAY_OLD)) {
+    next = next.replace(
+      "  `function thirdLevel(week){var hashed=fnv(week);var unit=mulberry32((hashed^0x51ed270b)>>>0)();return Math.floor(unit*2)===0?\"the Atrium\":\"the Coolant Yard\";}` +\n",
+      "  `var levels=${JSON.stringify(WEEKLY_LEVELS.map((row) => [row.id, weeklyLevelName(row.id), row.since]))};` +\n  `function levelsForWeek(week){var out=[];for(var i=0;i<levels.length;i++){if(week>=levels[i][2])out.push(levels[i]);}return out;}` +\n  `function levelName(week,slot){var list=levelsForWeek(week);var row=list[slot]||list[0]||levels[0];return row?row[1]:\"the Atrium\";}` +\n  `function thirdLevel(week){var list=levelsForWeek(week);var hashed=fnv(week);var unit=mulberry32((hashed^0x51ed270b)>>>0)();var index=Math.min(Math.max(list.length,1)-1,Math.floor(unit*Math.max(list.length,1)));return (list[index]||list[0]||levels[0]||[\"atrium\",\"the Atrium\"])[1];}` +\n",
+    );
+    next = next.replace(
+      '  `if(rounds)rounds.textContent="Round 1 · the Atrium. Round 2 · the Coolant Yard. Round 3 · "+thirdLevel(week)+" · "+mutatorName(week)+".";` +',
+      '  `if(rounds)rounds.textContent="Round 1 · "+levelName(week,0)+". Round 2 · "+levelName(week,1)+". Round 3 · "+thirdLevel(week)+" · "+mutatorName(week)+".";` +',
+    );
+  }
+  if (file === "daily/index.html" && next.includes('function thirdLevel(week){var hashed=fnv(week);var unit=mulberry32((hashed^0x51ed270b)>>>0)();return Math.floor(unit*2)===0?"the Atrium":"the Coolant Yard";}')) {
+    next = next.replace(
+      'function thirdLevel(week){var hashed=fnv(week);var unit=mulberry32((hashed^0x51ed270b)>>>0)();return Math.floor(unit*2)===0?"the Atrium":"the Coolant Yard";}',
+      'var levels=[["atrium","the Atrium","2020-W01"],["yard","the Coolant Yard","2020-W01"]];function levelsForWeek(week){var out=[];for(var i=0;i<levels.length;i++){if(week>=levels[i][2])out.push(levels[i]);}return out;}function levelName(week,slot){var list=levelsForWeek(week);var row=list[slot]||list[0]||levels[0];return row?row[1]:"the Atrium";}function thirdLevel(week){var list=levelsForWeek(week);var hashed=fnv(week);var unit=mulberry32((hashed^0x51ed270b)>>>0)();var index=Math.min(Math.max(list.length,1)-1,Math.floor(unit*Math.max(list.length,1)));return (list[index]||list[0]||levels[0]||["atrium","the Atrium"])[1];}',
+    );
+  }
+  next = next.replace(
+    WEEKLY_ROUNDS_OLD,
+    'if(rounds)rounds.textContent="Round 1 · "+levelName(week,0)+". Round 2 · "+levelName(week,1)+". Round 3 · "+thirdLevel(week)+" · "+mutatorName(week)+".";',
+  );
+  return next;
+}
+
 ensureBase();
 const errors = [];
 let mainDistDir = null;
@@ -324,7 +363,7 @@ function ensureMainDist() {
 }
 
 for (const file of SOURCE_FILES) {
-  const before = applyAllowed(file, show(file));
+  const before = applyGauntletDaily(file, applyAllowed(file, show(file)));
   const after = comparableContracts(before, comparable(file, before, fs.readFileSync(path.join(root, file), "utf8")));
   if (before !== after) errors.push(`${file} differs from ${base} beyond the FRAG-063B copy`);
 }
@@ -369,7 +408,7 @@ if (fs.existsSync(dist)) {
       );
       continue;
     }
-    const before = stableAssets(applyAllowed(file, fs.readFileSync(other, "utf8")));
+    const before = stableAssets(applyGauntletDaily(file, applyAllowed(file, fs.readFileSync(other, "utf8"))));
     if (before !== stableAssets(comparable(file, before, after))) {
       errors.push(`dist/${file} differs from ${base} beyond the FRAG-063B copy`);
     }
