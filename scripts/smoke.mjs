@@ -524,7 +524,7 @@ async function timeCase(name, fn) {
         }`,
       );
       try {
-        const value = await fn();
+        const value = await withCaseCeiling(name, fn);
         failure = null;
         const retryMs = Date.now() - started - firstMs;
         console.log(
