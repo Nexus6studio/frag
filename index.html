@@ -275,7 +275,7 @@
       }
 
       .wordmark {
-        margin: 0 0 4px;
+        margin: 0 0 2px;
         color: #f4f6fb;
         font-family: ui-sans-serif, system-ui, sans-serif;
         font-size: 52px;
@@ -305,7 +305,7 @@
       }
 
       .title-about {
-        margin: 4px 0 0;
+        margin: 0;
         color: #d5d8e2;
         font-size: 16px;
         font-weight: 400;
@@ -328,7 +328,7 @@
 
       #daily-countdown,
       #daily-keep {
-        display: block;
+        display: inline;
       }
 
       #daily-countdown[hidden],
@@ -440,12 +440,13 @@
       /* Level plus the mutator grid is taller than the closed card. Tuck the
          daily line, credits, and controls while it is open so 1280x720 and
          960x600 keep every chip above the fold without scrolling the card. */
-      .title-card:has(#title-level-panel:not([hidden])) #daily-line,
-      .title-card:has(#title-level-panel:not([hidden])) #weekly-line,
-      .title-card:has(#title-level-panel:not([hidden])) .title-credits,
-      .title-card:has(#title-level-panel:not([hidden])) #title-controls {
-        display: none;
-      }
+        .title-card:has(#title-level-panel:not([hidden])) #title-about,
+        .title-card:has(#title-level-panel:not([hidden])) #daily-line,
+        .title-card:has(#title-level-panel:not([hidden])) #weekly-line,
+        .title-card:has(#title-level-panel:not([hidden])) .title-credits,
+        .title-card:has(#title-level-panel:not([hidden])) #title-controls {
+          display: none;
+        }
 
       .bests {
         display: flex;
@@ -480,6 +481,20 @@
         font-size: 16px;
         font-weight: 400;
         line-height: 1.35;
+      }
+
+      #title-bests-back {
+        box-sizing: border-box;
+        width: 100%;
+        min-height: 32px;
+        margin: 0 0 4px;
+        padding: 4px 12px;
+        border: 1px solid rgba(0, 229, 255, 0.85);
+        background: transparent;
+        color: #f4f6fb;
+        font-size: 16px;
+        letter-spacing: 0.04em;
+        text-align: left;
       }
 
       #title-contracts {
@@ -538,9 +553,14 @@
         }
 
         .title-warning,
-        .title-credits {
+        .title-credits,
+        #title-pad-hint {
           font-size: 14px;
-          line-height: 1.2;
+          line-height: 1.15;
+        }
+
+        #title-pad-hint {
+          margin-top: 0;
         }
 
         .title-menu {
@@ -610,7 +630,7 @@
       }
 
       .controls-card {
-        margin-top: 4px;
+        margin-top: 0;
       }
 
       .controls-card h2 {
@@ -904,6 +924,7 @@
             </div>
           </div>
           <div id="title-bests-panel" class="title-panel" hidden>
+            <button id="title-bests-back" type="button" data-title-focus>Back</button>
             <div class="bests">
               <div><span class="setting-label">Wave</span> <span id="best-wave">—</span></div>
               <div><span class="setting-label">Frags</span> <span id="best-frags">—</span></div>

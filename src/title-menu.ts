@@ -104,6 +104,7 @@ export function mountTitleMenu(location: LevelLocation = window.location): { ref
   const recordStreak = required<HTMLElement>("#record-streak");
   const recordDays = required<HTMLElement>("#record-days");
   const recordContracts = required<HTMLElement>("#record-contracts");
+  const bestsBack = required<HTMLButtonElement>("#title-bests-back");
   const contractsButton = required<HTMLButtonElement>("#title-contracts");
   const contractsPanel = required<HTMLElement>("#title-contracts-panel");
   const atrium = required<HTMLButtonElement>("#title-level-atrium");
@@ -316,14 +317,27 @@ export function mountTitleMenu(location: LevelLocation = window.location): { ref
     event.stopPropagation();
     setContractsOpen(contractsPanel.hidden === true);
   });
+  bestsBack.addEventListener("click", (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    if (!panels.bests.hidden) toggle("bests");
+    buttons.bests.focus();
+  });
   window.addEventListener("keydown", (event) => {
     if (event.code !== "Escape") return;
     if (document.querySelector("#app-shell")?.getAttribute("data-phase") !== "title") return;
-    if (contractsPanel.hidden) return;
+    if (!contractsPanel.hidden) {
+      event.preventDefault();
+      event.stopPropagation();
+      setContractsOpen(false);
+      contractsButton.focus();
+      return;
+    }
+    if (panels.bests.hidden) return;
     event.preventDefault();
     event.stopPropagation();
-    setContractsOpen(false);
-    contractsButton.focus();
+    toggle("bests");
+    buttons.bests.focus();
   });
   dailyButton.addEventListener("click", (event) => {
     event.preventDefault();

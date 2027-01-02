@@ -5704,6 +5704,94 @@ async function assertLevelMenu(browser, errors) {
   });
   let step = "open";
   try {
+    await page.addInitScript(() => {
+      window.__fakePad = {
+        connected: true,
+        axes: [0, 0, 0, 0],
+        buttons: Array.from({ length: 17 }, () => ({ pressed: false, touched: false, value: 0 })),
+      };
+      navigator.getGamepads = () => [
+        {
+          id: "FRAG fake standard pad",
+          index: 0,
+          connected: true,
+          mapping: "standard",
+          axes: window.__fakePad.axes,
+          buttons: window.__fakePad.buttons,
+          timestamp: performance.now(),
+          hapticActuators: [],
+          vibrationActuator: null,
+        },
+      ];
+    });
+    for (const size of [
+      { width: 1280, height: 720 },
+      { width: 960, height: 600 },
+      { width: 640, height: 360 },
+      { width: 390, height: 844 },
+    ]) {
+      step = `title ${size.width}x${size.height}`;
+      await page.setViewportSize(size);
+      await page.goto(`${origin}/`, { waitUntil: "load", timeout: 20_000 });
+      await waitForDrawnFrame(page, step);
+      await page.waitForFunction(() => document.querySelector("#title-pad-hint")?.hidden === false, null, { timeout: 5_000 });
+      const closed = await page.evaluate(() => {
+        const card = document.querySelector("#title-card");
+        const level = document.querySelector("#title-level");
+        if (!(card instanceof HTMLElement) || !(level instanceof HTMLElement)) return { missing: true };
+        card.scrollTop = 0;
+        const cardBox = card.getBoundingClientRect();
+        const box = level.getBoundingClientRect();
+        const clip = Math.round(
+          Math.max(0, cardBox.top - box.top) +
+            Math.max(0, box.bottom - cardBox.bottom) +
+            Math.max(0, -box.top) +
+            Math.max(0, box.bottom - window.innerHeight) +
+            Math.max(0, -box.left) +
+            Math.max(0, box.right - window.innerWidth),
+        );
+        return { clip, height: Math.round(box.height) };
+      });
+      if (closed.missing || closed.clip !== 0) {
+        errors.push(`level button clipped at ${size.width}x${size.height} ${JSON.stringify(closed)}`);
+      }
+      await page.locator("#title-bests").click();
+      const opened = await page.evaluate(() => {
+        const card = document.querySelector("#title-card");
+        const back = document.querySelector("#title-bests-back");
+        const panel = document.querySelector("#title-bests-panel");
+        if (!(card instanceof HTMLElement) || !(back instanceof HTMLElement)) return { missing: true };
+        card.scrollTop = 0;
+        const cardBox = card.getBoundingClientRect();
+        const box = back.getBoundingClientRect();
+        const clip = Math.round(
+          Math.max(0, cardBox.top - box.top) +
+            Math.max(0, box.bottom - cardBox.bottom) +
+            Math.max(0, -box.top) +
+            Math.max(0, box.bottom - window.innerHeight) +
+            Math.max(0, -box.left) +
+            Math.max(0, box.right - window.innerWidth),
+        );
+        return {
+          panelHidden: panel instanceof HTMLElement ? panel.hidden : true,
+          backHidden: back.hidden || box.height < 1 || getComputedStyle(back).display === "none",
+          clip,
+          label: (back.textContent ?? "").trim(),
+        };
+      });
+      if (opened.missing || opened.panelHidden || opened.backHidden || opened.clip !== 0 || opened.label !== "Back") {
+        errors.push(`bests back missing at ${size.width}x${size.height} ${JSON.stringify(opened)}`);
+      }
+      await page.keyboard.press("Escape");
+      const closedByEsc = await page.evaluate(() => ({
+        hidden: document.querySelector("#title-bests-panel")?.hidden ?? false,
+        focus: document.activeElement?.id ?? "",
+      }));
+      if (!closedByEsc.hidden || closedByEsc.focus !== "title-bests") {
+        errors.push(`Escape did not close Bests at ${size.width}x${size.height} ${JSON.stringify(closedByEsc)}`);
+      }
+    }
+    await page.setViewportSize({ width: 1280, height: 720 });
     step = "load atrium";
     await page.goto(`${origin}/`, { waitUntil: "load", timeout: 20_000 });
     await waitForDrawnFrame(page, "level menu atrium");
