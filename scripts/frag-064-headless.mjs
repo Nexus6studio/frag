@@ -283,6 +283,12 @@ async function waitTitleReady(page) {
   );
 }
 
+async function killForRecap(page) {
+  await page.evaluate(() => {
+    window.__fragBenchKill = true;
+  });
+}
+
 async function waitDead(page, label) {
   const dead = () =>
     page.evaluate(() => {
@@ -365,6 +371,7 @@ async function assertRecapMutators(browser) {
       await page.goto(`${origin}${run.url}`, { waitUntil: "load", timeout: 20_000 });
       await waitTitleReady(page);
       await page.locator("#title-play").click();
+      await killForRecap(page);
       await waitDead(page, label);
       const report = await mutatorLabels(page);
       if (report.count !== 1) errors.push(`${label}: mutator labels ${JSON.stringify(report.boxes)}`);
@@ -439,6 +446,7 @@ async function assertPadRecapTitle(browser) {
   await page.goto(`${origin}/`, { waitUntil: "load", timeout: 20_000 });
   await waitTitleReady(page);
   await pulse(page, 0);
+  await killForRecap(page);
   await waitDead(page, "pad-recap-b");
   await page.waitForTimeout(1100);
   await page.evaluate(() => {
@@ -477,6 +485,7 @@ async function assertKeyboardRecap(browser) {
   await restart.goto(`${origin}/`, { waitUntil: "load", timeout: 20_000 });
   await waitTitleReady(restart);
   await restart.locator("#title-play").click();
+  await killForRecap(restart);
   await waitDead(restart, "keyboard-recap");
   await restart.waitForTimeout(1100);
   await restart.locator("#death-recap .recap-hint").click({ force: true });
@@ -495,6 +504,7 @@ async function assertKeyboardRecap(browser) {
   await title.goto(`${origin}/`, { waitUntil: "load", timeout: 20_000 });
   await waitTitleReady(title);
   await title.locator("#title-play").click();
+  await killForRecap(title);
   await waitDead(title, "mouse-title");
   await title.waitForTimeout(1100);
   await title.locator("#recap-title").click();
