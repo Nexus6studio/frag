@@ -75,6 +75,29 @@ async function play(page) {
   });
 }
 
+async function readWeeklyPlayState(page) {
+  return page.evaluate(() => ({
+    phase: document.querySelector("#app-shell")?.getAttribute("data-phase") ?? "",
+    visibility: document.visibilityState,
+    focus: document.hasFocus(),
+    locked: document.pointerLockElement != null,
+    dt: window.__fragWeeklyDt ?? null,
+    weekly: document.querySelector("canvas")?.fragWeekly ?? null,
+  }));
+}
+
+/** Harness dt is consumed only while the weekly sim is playing. A lost pointer lock pauses it. */
+async function ensureWeeklyPlaying(page) {
+  await page.bringToFront();
+  const phase = await page.evaluate(() => document.querySelector("#app-shell")?.getAttribute("data-phase") ?? "");
+  if (phase === "paused") {
+    await page.locator("#pause-resume").click();
+  }
+  await page.waitForFunction(() => document.querySelector("#app-shell")?.getAttribute("data-phase") === "playing", null, {
+    timeout: 8_000,
+  });
+}
+
 async function skipRound(page) {
   const before = await readWeekly(page);
   await page.evaluate(() => {
@@ -196,15 +219,23 @@ export async function assertWeekly(browser, origin, errors) {
       }
     }
 
+    await ensureWeeklyPlaying(page);
     await page.evaluate(() => {
       window.__fragWeeklyDt = 90;
     });
-    await page.waitForFunction(() => {
-      const canvas = document.querySelector("canvas");
-      return canvas && canvas.fragWeekly && canvas.fragWeekly.ended === true;
-    }, null, { timeout: 8_000 }).catch(() => {});
+    const endStart = Date.now();
+    while (Date.now() - endStart < 8_000) {
+      await ensureWeeklyPlaying(page);
+      const ended = await page.evaluate(() => document.querySelector("canvas")?.fragWeekly?.ended === true);
+      if (ended) break;
+      await sleep(50);
+    }
     state = await readWeekly(page);
-    if (!state?.ended) errors.push(`weekly run did not end after round 3: ${JSON.stringify(state)}`);
+    if (!state?.ended) {
+      const playState = await readWeeklyPlayState(page);
+      console.log(`weekly round 3 end wait ${JSON.stringify(playState)}`);
+      errors.push(`weekly run did not end after round 3: ${JSON.stringify(state)}`);
+    }
     const stored = await readStorage(page);
     if (stored["frag:scores:v1"] !== seeded["frag:scores:v1"]) errors.push("weekly run wrote frag:scores:v1");
     if (stored["frag:record:v1"] !== seeded["frag:record:v1"]) errors.push("weekly run wrote frag:record:v1");
