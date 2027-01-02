@@ -477,6 +477,46 @@
         line-height: 1.35;
       }
 
+      #title-contracts {
+        width: 100%;
+        min-height: 32px;
+        margin-top: 4px;
+        padding: 4px 12px;
+        border: 1px solid rgba(0, 229, 255, 0.85);
+        background: transparent;
+        color: #f4f6fb;
+        font-size: 16px;
+        letter-spacing: 0.04em;
+        text-align: left;
+      }
+
+      .contracts-panel {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        margin-top: 8px;
+      }
+
+      .contracts-panel[hidden] {
+        display: none;
+      }
+
+      .contracts-group {
+        margin: 0;
+        color: #f4f6fb;
+        font-size: 16px;
+        font-weight: 700;
+        line-height: 1.35;
+      }
+
+      .contracts-row {
+        margin: 0;
+        color: #f4f6fb;
+        font-size: 16px;
+        font-weight: 400;
+        line-height: 1.35;
+      }
+
       .title-credits {
         margin: 4px 0 0;
         color: #d5d8e2;
@@ -804,6 +844,18 @@
               <p id="record-wave">Best wave: —</p>
               <p id="record-streak">Longest streak: —</p>
               <p id="record-days">Days played: —</p>
+              <p id="record-contracts" hidden>Contracts 0 of 24</p>
+              <button
+                id="title-contracts"
+                type="button"
+                data-title-focus
+                hidden
+                aria-expanded="false"
+                aria-controls="title-contracts-panel"
+              >
+                Contracts
+              </button>
+              <div id="title-contracts-panel" class="contracts-panel" hidden></div>
             </div>
           </div>
           <div id="title-level-panel" class="title-panel" hidden>

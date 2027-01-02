@@ -33,6 +33,7 @@ import { yardWavePlan } from "../src/yard-waves.ts";
 import { GROUND_Y } from "../src/atrium.ts";
 import { challengeLine } from "../src/challenge.ts";
 import { assertArenasDaily } from "./smoke-arenas-daily.mjs";
+import { assertContractsUi } from "./smoke-contracts.mjs";
 import { assertMutators } from "./smoke-mutators.mjs";
 import { assertChangelog } from "./smoke-changelog.mjs";
 import { assertGuide } from "./smoke-guide.mjs";
@@ -8306,9 +8307,11 @@ try {
       { name: "consent-prod", run: () => assertConsentProd(browser, errors) },
     ];
     await runPool(queue);
-    // After the pool. The touch case locks the pointer and reloads; doing that
-    // beside another WebGL page stalled screenshots and the level-menu load.
-    // Its context is closed before the portal iframe is the only WebGL page.
+    // After the pool. Contracts reloads, and a reload beside another WebGL page
+    // stalled the canvas on CI. The touch case locks the pointer and reloads
+    // for the same reason. Its context is closed before the portal iframe is
+    // the only WebGL page.
+    await timeCase("contracts", () => assertContractsUi(browser, errors, origin));
     await timeCase("touch-warning", () => assertTouchWarning(browser, errors));
     await timeCase("controls-card", () => assertControlCards(browser, errors));
     await timeCase("daily-hook", () => assertDailyHook(browser, errors));

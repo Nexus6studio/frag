@@ -279,6 +279,28 @@ function comparable(file, baseline, text) {
   return stripWeekly(file, text);
 }
 
+/** Keep Contracts copy when the base already has it. Strip it only on a pre-Contracts base. */
+function comparableContracts(baseline, text) {
+  if (baseline.includes('id="record-contracts"') || baseline.includes('id="title-contracts"')) return text;
+  return stripContracts("index.html", text);
+}
+
+function stripContracts(file, text) {
+  if (file !== "index.html") return text;
+  let next = text;
+  next = next.replace('\n              <p id="record-contracts" hidden>Contracts 0 of 24</p>', "");
+  next = next.replace(
+    '\n              <button\n                id="title-contracts"\n                type="button"\n                data-title-focus\n                hidden\n                aria-expanded="false"\n                aria-controls="title-contracts-panel"\n              >\n                Contracts\n              </button>',
+    "",
+  );
+  next = next.replace('\n              <div id="title-contracts-panel" class="contracts-panel" hidden></div>', "");
+  next = next.replace(
+    "\n      #title-contracts {\n        width: 100%;\n        min-height: 32px;\n        margin-top: 4px;\n        padding: 4px 12px;\n        border: 1px solid rgba(0, 229, 255, 0.85);\n        background: transparent;\n        color: #f4f6fb;\n        font-size: 16px;\n        letter-spacing: 0.04em;\n        text-align: left;\n      }\n\n      .contracts-panel {\n        display: flex;\n        flex-direction: column;\n        gap: 8px;\n        margin-top: 8px;\n      }\n\n      .contracts-panel[hidden] {\n        display: none;\n      }\n\n      .contracts-group {\n        margin: 0;\n        color: #f4f6fb;\n        font-size: 16px;\n        font-weight: 700;\n        line-height: 1.35;\n      }\n\n      .contracts-row {\n        margin: 0;\n        color: #f4f6fb;\n        font-size: 16px;\n        font-weight: 400;\n        line-height: 1.35;\n      }",
+    "",
+  );
+  return next;
+}
+
 ensureBase();
 const errors = [];
 let mainDistDir = null;
@@ -303,7 +325,7 @@ function ensureMainDist() {
 
 for (const file of SOURCE_FILES) {
   const before = applyAllowed(file, show(file));
-  const after = comparable(file, before, fs.readFileSync(path.join(root, file), "utf8"));
+  const after = comparableContracts(before, comparable(file, before, fs.readFileSync(path.join(root, file), "utf8")));
   if (before !== after) errors.push(`${file} differs from ${base} beyond the FRAG-063B copy`);
 }
 
@@ -321,7 +343,7 @@ function assertIndexPublic(label, beforeHtml, afterHtml) {
 assertIndexPublic(
   "index.html",
   applyAllowed("index.html", show("index.html")),
-  fs.readFileSync(path.join(root, "index.html"), "utf8"),
+  comparableContracts(applyAllowed("index.html", show("index.html")), fs.readFileSync(path.join(root, "index.html"), "utf8")),
 );
 
 const dist = path.join(root, "dist");
@@ -340,7 +362,11 @@ if (fs.existsSync(dist)) {
     }
     const after = fs.readFileSync(built, "utf8");
     if (file === "index.html") {
-      assertIndexPublic("dist/index.html", applyAllowed("index.html", fs.readFileSync(other, "utf8")), after);
+      assertIndexPublic(
+        "dist/index.html",
+        applyAllowed("index.html", fs.readFileSync(other, "utf8")),
+        comparableContracts(fs.readFileSync(other, "utf8"), after),
+      );
       continue;
     }
     const before = stableAssets(applyAllowed(file, fs.readFileSync(other, "utf8")));

@@ -15,6 +15,26 @@ import type { RunTally } from "./run-tally.ts";
 
 export const CONTRACTS_KEY = "frag:contracts:v1";
 
+const PROD_HOST = "frag.n6s.ai";
+
+/**
+ * Contracts UI stays off on prod until PO accepts it. Tracking still runs
+ * everywhere. Turning prod on later is a one-line change in this function.
+ */
+export function contractsUiEnabled(
+  host: { hostname?: string; search?: string } = {
+    hostname: globalThis.location?.hostname ?? "",
+    search: globalThis.location?.search ?? "",
+  },
+): boolean {
+  const hostname = host.hostname ?? "";
+  if (hostname === PROD_HOST) return false;
+  const params = new URLSearchParams((host.search ?? "").replace(/^\?/, ""));
+  if (params.get("contracts") === "1") return true;
+  if (hostname === "localhost" || hostname === "127.0.0.1") return true;
+  return hostname.endsWith(".azurestaticapps.net");
+}
+
 /**
  * Weekly Gauntlet UI is on this build. The two weekly contracts are shown,
  * so the shown total is 24.
@@ -169,6 +189,52 @@ export function emptyContracts(): StoredContracts {
 
 export function listedContracts(weeklyOnBuild = WEEKLY_CONTRACTS_ON_BUILD): ContractDef[] {
   return CONTRACTS.filter((row) => weeklyOnBuild || !row.weekly);
+}
+
+export const CONTRACT_GROUPS: readonly { name: string; ids: readonly ContractId[] }[] = [
+  { name: "Levels", ids: ["atrium-bronze", "atrium-gold", "yard-bronze", "yard-gold", "silver-both", "gold-both"] },
+  { name: "Mutators", ids: ["gold-low-grav", "gold-glass", "gold-rushers", "gold-overcharge", "gold-blackout"] },
+  { name: "Daily", ids: ["first-daily", "streak-3", "streak-7"] },
+  { name: "Weekly", ids: ["weekly-finish", "weekly-gold"] },
+  { name: "Weapons", ids: ["carbine-100", "scatter-100", "burst-25", "knockback-50"] },
+  { name: "Enemies", ids: ["wisp-100", "hound-50", "rusher-50"] },
+  { name: "Runs", ids: ["wave-10"] },
+];
+
+/** Done rows show the date. Open counter rows show `38 / 100`. */
+export function contractRowText(state: StoredContracts, id: ContractId): string {
+  const name = contractName(id);
+  const done = state.done[id];
+  if (done) return `${name} · ${done}`;
+  const row = CONTRACTS.find((item) => item.id === id);
+  if (row?.counter && row.target !== null) {
+    const progress = contractProgress(state, id);
+    return `${name} · ${progress.current} / ${progress.target}`;
+  }
+  return name;
+}
+
+export function contractPanelGroups(
+  state: StoredContracts,
+  weeklyOnBuild = WEEKLY_CONTRACTS_ON_BUILD,
+): { name: string; rows: { id: ContractId; text: string }[] }[] {
+  const listed = new Set(listedContracts(weeklyOnBuild).map((row) => row.id));
+  const groups: { name: string; rows: { id: ContractId; text: string }[] }[] = [];
+  for (const group of CONTRACT_GROUPS) {
+    const rows = group.ids.filter((id) => listed.has(id)).map((id) => ({ id, text: contractRowText(state, id) }));
+    if (rows.length > 0) groups.push({ name: group.name, rows });
+  }
+  return groups;
+}
+
+let lastNewly: ContractId[] = [];
+
+export function rememberContractResult(newly: readonly ContractId[]): void {
+  lastNewly = newly.slice();
+}
+
+export function lastContractCompleteLines(): string[] {
+  return contractCompleteLines(lastNewly);
 }
 
 export function contractName(id: ContractId): string {

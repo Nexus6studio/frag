@@ -559,7 +559,10 @@ html[data-cursor="none"] canvas {
 #recap-next,
 #recap-keep,
 #recap-weekly-rounds,
-#recap-weekly-best {
+#recap-weekly-best,
+#recap-contract-0,
+#recap-contract-1,
+#recap-contract-2 {
   margin: 0;
 }
 
@@ -591,7 +594,10 @@ html[data-cursor="none"] canvas {
 #recap-next[hidden],
 #recap-keep[hidden],
 #recap-weekly-rounds[hidden],
-#recap-weekly-best[hidden] {
+#recap-weekly-best[hidden],
+#recap-contract-0[hidden],
+#recap-contract-1[hidden],
+#recap-contract-2[hidden] {
   display: none;
 }
 

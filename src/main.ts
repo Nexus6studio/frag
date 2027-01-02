@@ -23,7 +23,7 @@ import { mountPortal, portalBuild } from "./portal.ts";
 import { bootPwa } from "./pwa.ts";
 import { activeChallenge, applyShareMeta, harnessSeed, playMode, randomSeed } from "./challenge.ts";
 import { dailySession, startDailyClock, utcDateKey } from "./daily.ts";
-import { applyContractRun } from "./contracts.ts";
+import { applyContractRun, rememberContractResult } from "./contracts.ts";
 import { resetRunTally, snapshotRunTally, noteKnockback } from "./run-tally.ts";
 import { lightScale, runMutatorLine, setActiveMutator } from "./mutator.ts";
 import { rollWavePlan } from "./seed.ts";
@@ -502,7 +502,7 @@ function finishWeeklyRun(): void {
     recordIfWeekly(weeklyBook, weekly, { total, rounds: weeklyRun.rounds });
   }
   const plan = weekly.plan;
-  applyContractRun(globalThis as unknown as { localStorage: Storage }, {
+  const applied = applyContractRun(globalThis as unknown as { localStorage: Storage }, {
     day: utcDateKey(new Date()),
     level: currentLevel,
     run: { wave: weeklyMaxWave, frags: total, time: 0 },
@@ -522,6 +522,7 @@ function finishWeeklyRun(): void {
     wave: weeklyMaxWave,
     tally: snapshotRunTally(),
   });
+  rememberContractResult(applied.newly);
 }
 
 function advanceWeeklyRound(): void {

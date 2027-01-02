@@ -14,6 +14,7 @@ import {
 import { createWeeklyBook, isoWeekId, weeklyChallengeLine, weeklySession, weeklyTitleLine } from "./weekly.ts";
 import { MUTATORS, mutatorLabel, parseMutatorId, type MutatorId } from "./mutator.ts";
 import { applyLevelChoice, levelId, type LevelId, type LevelLocation } from "./level.ts";
+import { contractPanelGroups, contractsSummary, contractsUiEnabled, loadContracts } from "./contracts.ts";
 import { serviceLines } from "./record.ts";
 import { formatBestReadout, loadBests } from "./scores.ts";
 
@@ -102,6 +103,9 @@ export function mountTitleMenu(location: LevelLocation = window.location): { ref
   const recordWave = required<HTMLElement>("#record-wave");
   const recordStreak = required<HTMLElement>("#record-streak");
   const recordDays = required<HTMLElement>("#record-days");
+  const recordContracts = required<HTMLElement>("#record-contracts");
+  const contractsButton = required<HTMLButtonElement>("#title-contracts");
+  const contractsPanel = required<HTMLElement>("#title-contracts-panel");
   const atrium = required<HTMLButtonElement>("#title-level-atrium");
   const yard = required<HTMLButtonElement>("#title-level-yard");
   const mutatorChoices = required<HTMLElement>("#title-mutator-choices");
@@ -131,6 +135,47 @@ export function mountTitleMenu(location: LevelLocation = window.location): { ref
     recordWave.textContent = lines.wave;
     recordStreak.textContent = lines.streak;
     recordDays.textContent = lines.days;
+    if (!contractsUiEnabled()) {
+      recordContracts.hidden = true;
+      contractsButton.hidden = true;
+      contractsPanel.hidden = true;
+      return;
+    }
+    recordContracts.hidden = false;
+    contractsButton.hidden = false;
+    const contracts = loadContracts();
+    recordContracts.textContent = contractsSummary(contracts).line;
+    paintContracts(contracts);
+  }
+
+  function paintContracts(state = loadContracts()): void {
+    contractsPanel.replaceChildren();
+    for (const group of contractPanelGroups(state)) {
+      const heading = document.createElement("p");
+      heading.className = "contracts-group";
+      heading.textContent = group.name;
+      contractsPanel.append(heading);
+      for (const row of group.rows) {
+        const line = document.createElement("p");
+        line.className = "contracts-row";
+        line.dataset.contract = row.id;
+        line.textContent = row.text;
+        contractsPanel.append(line);
+      }
+    }
+  }
+
+  function setContractsOpen(open: boolean): void {
+    if (!contractsUiEnabled()) {
+      contractsPanel.hidden = true;
+      return;
+    }
+    contractsPanel.hidden = !open;
+    contractsButton.setAttribute("aria-expanded", open ? "true" : "false");
+    if (open) {
+      paintBests();
+      contractsButton.focus();
+    }
   }
 
   function refreshDaily(at?: Date): void {
@@ -219,6 +264,7 @@ export function mountTitleMenu(location: LevelLocation = window.location): { ref
       weeklyLine.hidden = true;
     } else refreshDaily();
     if (name === "bests" && opening) paintBests();
+    if (!opening || name !== "bests") setContractsOpen(false);
     const card = document.querySelector<HTMLElement>("#title-card");
     if (card) {
       if (!opening) card.scrollTop = 0;
@@ -262,6 +308,20 @@ export function mountTitleMenu(location: LevelLocation = window.location): { ref
     event.preventDefault();
     event.stopPropagation();
     choose("yard");
+  });
+  contractsButton.addEventListener("click", (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    setContractsOpen(contractsPanel.hidden === true);
+  });
+  window.addEventListener("keydown", (event) => {
+    if (event.code !== "Escape") return;
+    if (document.querySelector("#app-shell")?.getAttribute("data-phase") !== "title") return;
+    if (contractsPanel.hidden) return;
+    event.preventDefault();
+    event.stopPropagation();
+    setContractsOpen(false);
+    contractsButton.focus();
   });
   dailyButton.addEventListener("click", (event) => {
     event.preventDefault();
