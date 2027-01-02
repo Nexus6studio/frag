@@ -76,28 +76,45 @@ async function play(page) {
   });
 }
 
+async function resumeIfPaused(page) {
+  const phase = await page.evaluate(() => document.querySelector("#app-shell")?.getAttribute("data-phase") ?? "");
+  if (phase === "paused") await ensurePlaying(page);
+}
+
 async function skipRound(page) {
+  await resumeIfPaused(page);
   const before = await readWeekly(page);
   await page.evaluate(() => {
     window.__fragWeeklySkip = true;
   });
   const start = Date.now();
-  while (Date.now() - start < 8_000) {
+  // Skip is applied on a sim frame. A slow runner can need more than 8s of wall
+  // time before that frame lands, and returning early leaves the next wait short.
+  while (Date.now() - start < 60_000) {
+    await resumeIfPaused(page);
     const state = await readWeekly(page);
     if (state && (state.ended || (before && state.round !== before.round))) return state;
     await sleep(50);
   }
-  return readWeekly(page);
+  const state = await readWeekly(page);
+  console.log(`weekly skip wait ${JSON.stringify(state)} ${formatPlayState(await readPlayState(page))}`);
+  return state;
 }
 
-async function waitRound(page, round, timeout = 8_000) {
+async function waitRound(page, round, timeout = 60_000) {
   const start = Date.now();
+  // bannerLeft stays above 0 for 2s of sim. tickWeeklyRun spends a harness dt on
+  // that banner and does not add it to elapsed, so the round wait has to see the
+  // banner clear. An 8s wall cap returns while the banner is still up on a slow sim.
   while (Date.now() - start < timeout) {
+    await resumeIfPaused(page);
     const state = await readWeekly(page);
     if (state && state.round === round && state.bannerLeft <= 0) return state;
     await sleep(50);
   }
-  return readWeekly(page);
+  const state = await readWeekly(page);
+  console.log(`weekly round ${round} wait ${JSON.stringify(state)} ${formatPlayState(await readPlayState(page))}`);
+  return state;
 }
 
 export async function assertWeekly(browser, origin, errors) {
@@ -197,14 +214,17 @@ export async function assertWeekly(browser, origin, errors) {
       }
     }
 
+    state = await waitRound(page, 3);
+    if (!state || state.round !== 3 || state.bannerLeft > 0) {
+      errors.push(`weekly round 3 banner did not clear: ${JSON.stringify(state)}`);
+    }
     await ensurePlaying(page);
     await page.evaluate(() => {
       window.__fragWeeklyDt = 90;
     });
     const endStart = Date.now();
     while (Date.now() - endStart < 8_000) {
-      const phase = await page.evaluate(() => document.querySelector("#app-shell")?.getAttribute("data-phase") ?? "");
-      if (phase === "paused") await ensurePlaying(page);
+      await resumeIfPaused(page);
       const ended = await page.evaluate(() => document.querySelector("canvas")?.fragWeekly?.ended === true);
       if (ended) break;
       await sleep(50);
@@ -212,7 +232,7 @@ export async function assertWeekly(browser, origin, errors) {
     state = await readWeekly(page);
     if (!state?.ended) {
       const playState = await readPlayState(page);
-      console.log(`weekly round 3 end wait ${formatPlayState(playState)}`);
+      console.log(`weekly round 3 end wait ${JSON.stringify(state)} ${formatPlayState(playState)}`);
       errors.push(`weekly run did not end after round 3: ${JSON.stringify(state)}`);
     }
     const stored = await readStorage(page);
@@ -221,10 +241,18 @@ export async function assertWeekly(browser, origin, errors) {
     if (stored["frag:daily:v1"] !== seeded["frag:daily:v1"]) errors.push("weekly run wrote frag:daily:v1");
     if (!stored["frag:weekly:v1"]) errors.push("current weekly run did not write frag:weekly:v1");
 
-    await page.waitForFunction(() => {
-      const death = document.querySelector("#death-recap");
-      return death instanceof HTMLElement && death.hidden === false;
-    }, null, { timeout: 8_000 });
+    try {
+      await page.waitForFunction(() => {
+        const death = document.querySelector("#death-recap");
+        return death instanceof HTMLElement && death.hidden === false;
+      }, null, { timeout: 8_000 });
+    } catch (error) {
+      const weekly = await readWeekly(page);
+      const playState = await readPlayState(page);
+      console.log(`weekly recap wait ${JSON.stringify(weekly)} ${formatPlayState(playState)}`);
+      errors.push(`weekly recap did not appear: ${error instanceof Error ? error.message.split("\n")[0] : String(error)}`);
+      return;
+    }
     await sleep(1_100);
     await page.locator("#play-again").click();
     state = await waitRound(page, 1);

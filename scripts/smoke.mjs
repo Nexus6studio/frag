@@ -453,17 +453,33 @@ function openSmokePages() {
   return smokeBrowser.contexts().flatMap((context) => context.pages());
 }
 
+async function readPageSim(page) {
+  let timer = 0;
+  try {
+    return await Promise.race([
+      page
+        .evaluate(() => {
+          const canvas = document.querySelector("canvas");
+          return canvas instanceof HTMLCanvasElement && canvas.fragSim ? canvas.fragSim.sim : null;
+        })
+        .catch(() => null),
+      new Promise((resolve) => {
+        timer = setTimeout(() => resolve(null), 1_000);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function logCaseLoad(name) {
   const pages = openSmokePages();
   const now = Date.now();
   const ratios = [];
+  const urls = [];
   for (const page of pages) {
-    const sim = await page
-      .evaluate(() => {
-        const canvas = document.querySelector("canvas");
-        return canvas instanceof HTMLCanvasElement && canvas.fragSim ? canvas.fragSim.sim : null;
-      })
-      .catch(() => null);
+    urls.push(page.url());
+    const sim = await readPageSim(page);
     const prev = pageSim.get(page);
     pageSim.set(page, { sim, at: now });
     if (typeof sim === "number" && prev && typeof prev.sim === "number" && now > prev.at) {
@@ -471,7 +487,7 @@ async function logCaseLoad(name) {
     }
   }
   console.log(
-    `case load ${name} pages ${pages.length} contexts ${smokeBrowser ? smokeBrowser.contexts().length : 0} sim/wall ${ratios.join(",") || "n/a"}`,
+    `case load ${name} pages ${pages.length} contexts ${smokeBrowser ? smokeBrowser.contexts().length : 0} sim/wall ${ratios.join(",") || "n/a"} urls ${urls.join(" ") || "none"}`,
   );
 }
 
@@ -8216,8 +8232,15 @@ try {
     ],
   });
   smokeBrowser = browser;
+  let loadSampleBusy = false;
   const loadTimer = setInterval(() => {
-    logCaseLoad("tick").catch(() => {});
+    if (loadSampleBusy) return;
+    loadSampleBusy = true;
+    logCaseLoad("tick")
+      .catch(() => {})
+      .finally(() => {
+        loadSampleBusy = false;
+      });
   }, 15_000);
   let keepBackgroundAwake = false;
   const armPage = async (page) => {
