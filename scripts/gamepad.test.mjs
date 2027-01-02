@@ -8,6 +8,9 @@ import {
   lookCurve,
   menuDirection,
   moveFromStick,
+  emptyButtons,
+  emptyEdges,
+  latchPadEdges,
   padEdges,
   radialDeadzone,
   readPad,
@@ -137,6 +140,21 @@ test("button edges fire once per press", () => {
   const held = padEdges(fire, fire);
   assert.equal(held.rt, false);
   assert.equal(held.a, false);
+});
+
+test("a press that ends before the next read still latches once", () => {
+  const idle = emptyButtons();
+  const down = readPad(pad({ buttons: buttons({ [PAD.a]: 1 }) })).buttons;
+  let latched = emptyEdges();
+  latched = latchPadEdges(latched, padEdges(idle, down));
+  latched = latchPadEdges(latched, padEdges(down, idle));
+  assert.equal(latched.a, true);
+  const read = latched;
+  latched = emptyEdges();
+  assert.equal(read.a, true);
+  assert.equal(latched.a, false);
+  latched = latchPadEdges(latched, padEdges(idle, idle));
+  assert.equal(latched.a, false);
 });
 
 test("menu direction prefers the D-pad, then the left stick", () => {

@@ -246,17 +246,13 @@ export async function assertWeekly(browser, origin, errors) {
       return canvas && canvas.fragWeekly && canvas.fragWeekly.ended === true && death instanceof HTMLElement && death.hidden === false;
     }, null, { timeout: 8_000 });
     await sleep(1_100);
-    await page.bringToFront();
     await page.evaluate(() => {
       document.querySelector("#play-again")?.focus();
       const pad = window.__fakePad;
       if (!pad) return;
       pad.buttons[0] = { pressed: true, touched: true, value: 1 };
     });
-    await page.waitForFunction(() => {
-      const canvas = document.querySelector("canvas");
-      return canvas && canvas.fragWeekly && canvas.fragWeekly.ended === false && canvas.fragWeekly.round === 1;
-    }, null, { timeout: 4_000 }).catch(() => {});
+    await sleep(100);
     await page.evaluate(() => {
       const pad = window.__fakePad;
       if (!pad) return;

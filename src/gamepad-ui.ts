@@ -2,6 +2,9 @@
 // default: this module does nothing visible until a standard pad is used.
 
 import {
+  PAD_SAMPLE_MS,
+  emptyEdges,
+  latchPadEdges,
   menuDirection,
   padActive,
   padEdges,
@@ -29,18 +32,44 @@ export function mountGamepadUi(hooks: {
   onPadResume: () => void;
 }): GamepadUi {
   let previous = sampleGamepads(browserPads).buttons;
+  let latched = emptyEdges();
+  let latest = sampleGamepads(browserPads);
   let lastPad = false;
   let seenPad = false;
   let repeatAt = 0;
   let heldX = 0;
   let heldY = 0;
 
-  function poll(): { sample: PadSample; edges: PadEdges; used: boolean } {
+  function sampleOnce(): void {
     const sample = sampleGamepads(browserPads);
     if (sample.connected) seenPad = true;
-    const edges = padEdges(previous, sample.buttons);
+    latched = latchPadEdges(latched, padEdges(previous, sample.buttons));
     previous = { ...sample.buttons };
-    const used = padActive(sample);
+    latest = sample;
+  }
+
+  // Poll between frames. A press that starts and ends during one slow frame
+  // still latches, and the next read consumes that edge once.
+  if (typeof window !== "undefined") window.setInterval(sampleOnce, PAD_SAMPLE_MS);
+
+  function poll(): { sample: PadSample; edges: PadEdges; used: boolean } {
+    sampleOnce();
+    const sample = latest;
+    const edges = latched;
+    latched = emptyEdges();
+    const used =
+      padActive(sample) ||
+      edges.a ||
+      edges.b ||
+      edges.lb ||
+      edges.rb ||
+      edges.lt ||
+      edges.rt ||
+      edges.start ||
+      edges.up ||
+      edges.down ||
+      edges.left ||
+      edges.right;
     if (used) lastPad = true;
     syncChrome();
     return { sample, edges, used };
