@@ -20,6 +20,15 @@ function overflowX(page) {
   });
 }
 
+async function waitForPadState(page, predicate, timeoutMessage) {
+  try {
+    await page.waitForFunction(predicate, undefined, { timeout: 5000 });
+    return true;
+  } catch {
+    return timeoutMessage;
+  }
+}
+
 async function waitDead(page) {
   const start = Date.now();
   while (Date.now() - start < 90000) {
@@ -135,11 +144,15 @@ export async function assertContractsUi(browser, errors, origin) {
     await page.evaluate(() => {
       window.__fakePad.buttons[1] = { pressed: true, touched: true, value: 1 };
     });
-    await page.waitForTimeout(80);
+    const padBWait = await waitForPadState(
+      page,
+      () => document.querySelector("#title-contracts-panel")?.hidden === true,
+      "fake pad B did not close the contracts panel within 5000 ms",
+    );
     await page.evaluate(() => {
       window.__fakePad.buttons[1] = { pressed: false, touched: false, value: 0 };
     });
-    await page.waitForTimeout(80);
+    if (padBWait !== true) errors.push(padBWait);
     const afterPad = await page.evaluate(() => document.querySelector("#title-contracts-panel")?.hidden ?? false);
     if (!afterPad) errors.push("fake pad B did not close the contracts panel");
 
@@ -148,11 +161,19 @@ export async function assertContractsUi(browser, errors, origin) {
     await page.evaluate(() => {
       window.__fakePad.axes[1] = 1;
     });
-    await page.waitForTimeout(80);
+    const padDownWait = await waitForPadState(
+      page,
+      () => {
+        const active = document.activeElement;
+        const focus = active?.getAttribute("data-contract") ?? active?.id ?? "";
+        return Boolean(focus) && focus !== "title-contracts";
+      },
+      "pad Down from contracts did not leave title-contracts within 5000 ms",
+    );
     await page.evaluate(() => {
       window.__fakePad.axes[1] = 0;
     });
-    await page.waitForTimeout(80);
+    if (padDownWait !== true) errors.push(padDownWait);
     const afterDown = await page.evaluate(() => ({
       focus: document.activeElement?.getAttribute("data-contract") ?? document.activeElement?.id ?? "",
       tag: document.activeElement?.tagName ?? "",
