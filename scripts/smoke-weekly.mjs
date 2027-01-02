@@ -4,6 +4,7 @@ import fs from "node:fs";
 import { ATRIUM_SPAWN } from "../src/atrium.ts";
 import { YARD_SPAWN } from "../src/yard.ts";
 import { isoWeekId, weeklyPlan } from "../src/weekly.ts";
+import { ensurePlaying, formatPlayState, readPlayState } from "./ensure-playing.mjs";
 
 const PAGE_CSP = JSON.parse(fs.readFileSync(new URL("../public/staticwebapp.config.json", import.meta.url), "utf8"))
   .globalHeaders["Content-Security-Policy"];
@@ -196,15 +197,24 @@ export async function assertWeekly(browser, origin, errors) {
       }
     }
 
+    await ensurePlaying(page);
     await page.evaluate(() => {
       window.__fragWeeklyDt = 90;
     });
-    await page.waitForFunction(() => {
-      const canvas = document.querySelector("canvas");
-      return canvas && canvas.fragWeekly && canvas.fragWeekly.ended === true;
-    }, null, { timeout: 8_000 }).catch(() => {});
+    const endStart = Date.now();
+    while (Date.now() - endStart < 8_000) {
+      const phase = await page.evaluate(() => document.querySelector("#app-shell")?.getAttribute("data-phase") ?? "");
+      if (phase === "paused") await ensurePlaying(page);
+      const ended = await page.evaluate(() => document.querySelector("canvas")?.fragWeekly?.ended === true);
+      if (ended) break;
+      await sleep(50);
+    }
     state = await readWeekly(page);
-    if (!state?.ended) errors.push(`weekly run did not end after round 3: ${JSON.stringify(state)}`);
+    if (!state?.ended) {
+      const playState = await readPlayState(page);
+      console.log(`weekly round 3 end wait ${formatPlayState(playState)}`);
+      errors.push(`weekly run did not end after round 3: ${JSON.stringify(state)}`);
+    }
     const stored = await readStorage(page);
     if (stored["frag:scores:v1"] !== seeded["frag:scores:v1"]) errors.push("weekly run wrote frag:scores:v1");
     if (stored["frag:record:v1"] !== seeded["frag:record:v1"]) errors.push("weekly run wrote frag:record:v1");

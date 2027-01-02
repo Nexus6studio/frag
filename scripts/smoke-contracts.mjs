@@ -1,6 +1,8 @@
 // Headless contracts UI: complete one contract, read the recap line, reload,
 // and open the title panel with mouse, keyboard, and a fake pad.
 
+import { ensurePlaying, formatPlayState, readPlayState } from "./ensure-playing.mjs";
+
 const VIEWPORTS = [
   { width: 1280, height: 720 },
   { width: 960, height: 600 },
@@ -30,12 +32,17 @@ async function waitForPadState(page, predicate, timeoutMessage) {
 }
 
 async function waitDead(page) {
+  await ensurePlaying(page);
   const start = Date.now();
   while (Date.now() - start < 90000) {
     const dead = await page.evaluate(() => document.querySelector("#hud")?.getAttribute("data-mode") === "dead");
     if (dead) return true;
+    const phase = await page.evaluate(() => document.querySelector("#app-shell")?.getAttribute("data-phase") ?? "");
+    if (phase === "paused") await ensurePlaying(page);
     await page.waitForTimeout(300);
   }
+  const playState = await readPlayState(page);
+  console.log(`contracts waitDead timeout ${formatPlayState(playState)}`);
   return false;
 }
 
