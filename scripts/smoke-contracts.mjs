@@ -115,6 +115,7 @@ async function waitDead(page, label) {
   const state = await readWaitState(page);
   if (state.hud !== "dead") await ensurePlaying(page);
   // This check needs the recap and the stored contracts, not a drone hit.
+  // Set the kill after play is running so the next frame can apply it.
   await page.evaluate(() => {
     window.__fragBenchKill = true;
   });

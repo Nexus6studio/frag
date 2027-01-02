@@ -31,6 +31,9 @@ export async function ensurePlaying(page) {
   } catch (error) {
     const state = await readPlayState(page).catch(() => before);
     console.log(`ensurePlaying timeout ${formatPlayState(state)}`);
+    // The wait can expire while the shell is already playing, if the page
+    // does not answer the poll in time. Playing is the condition this wait wants.
+    if (state.phase === "playing") return state;
     throw error;
   }
   return readPlayState(page);
