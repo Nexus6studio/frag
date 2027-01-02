@@ -4,6 +4,7 @@ import fs from "node:fs";
 import { ATRIUM_SPAWN } from "../src/atrium.ts";
 import { YARD_SPAWN } from "../src/yard.ts";
 import { isoWeekId, weeklyPlan } from "../src/weekly.ts";
+import { ensurePlaying, formatPlayState, readPlayState } from "./ensure-playing.mjs";
 
 const PAGE_CSP = JSON.parse(fs.readFileSync(new URL("../public/staticwebapp.config.json", import.meta.url), "utf8"))
   .globalHeaders["Content-Security-Policy"];
@@ -72,29 +73,6 @@ async function play(page) {
   await page.locator("#title-play").click();
   await page.waitForFunction(() => document.querySelector("#app-shell")?.getAttribute("data-phase") === "playing", null, {
     timeout: 10_000,
-  });
-}
-
-async function readWeeklyPlayState(page) {
-  return page.evaluate(() => ({
-    phase: document.querySelector("#app-shell")?.getAttribute("data-phase") ?? "",
-    visibility: document.visibilityState,
-    focus: document.hasFocus(),
-    locked: document.pointerLockElement != null,
-    dt: window.__fragWeeklyDt ?? null,
-    weekly: document.querySelector("canvas")?.fragWeekly ?? null,
-  }));
-}
-
-/** Harness dt is consumed only while the weekly sim is playing. A lost pointer lock pauses it. */
-async function ensureWeeklyPlaying(page) {
-  await page.bringToFront();
-  const phase = await page.evaluate(() => document.querySelector("#app-shell")?.getAttribute("data-phase") ?? "");
-  if (phase === "paused") {
-    await page.locator("#pause-resume").click();
-  }
-  await page.waitForFunction(() => document.querySelector("#app-shell")?.getAttribute("data-phase") === "playing", null, {
-    timeout: 8_000,
   });
 }
 
@@ -219,21 +197,22 @@ export async function assertWeekly(browser, origin, errors) {
       }
     }
 
-    await ensureWeeklyPlaying(page);
+    await ensurePlaying(page);
     await page.evaluate(() => {
       window.__fragWeeklyDt = 90;
     });
     const endStart = Date.now();
     while (Date.now() - endStart < 8_000) {
-      await ensureWeeklyPlaying(page);
+      const phase = await page.evaluate(() => document.querySelector("#app-shell")?.getAttribute("data-phase") ?? "");
+      if (phase === "paused") await ensurePlaying(page);
       const ended = await page.evaluate(() => document.querySelector("canvas")?.fragWeekly?.ended === true);
       if (ended) break;
       await sleep(50);
     }
     state = await readWeekly(page);
     if (!state?.ended) {
-      const playState = await readWeeklyPlayState(page);
-      console.log(`weekly round 3 end wait ${JSON.stringify(playState)}`);
+      const playState = await readPlayState(page);
+      console.log(`weekly round 3 end wait ${formatPlayState(playState)}`);
       errors.push(`weekly run did not end after round 3: ${JSON.stringify(state)}`);
     }
     const stored = await readStorage(page);

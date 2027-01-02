@@ -44,6 +44,7 @@ import { mutatorLabel } from "../src/mutator.ts";
 import { YARD_DECK_Y } from "../src/yard.ts";
 import { assertPortalFrame } from "./smoke-portal.mjs";
 import { assertWeekly } from "./smoke-weekly.mjs";
+import { ensurePlaying, formatPlayState, readPlayState } from "./ensure-playing.mjs";
 
 const root = path.resolve(import.meta.dirname, "..");
 const host = "127.0.0.1";
@@ -2375,6 +2376,7 @@ async function assertShellFlow(page, errors) {
   for (let attempt = 0; attempt < 3 && !walked; attempt += 1) {
     if (attempt > 0) console.log(`walk interrupted (${walkError}); restarting`);
     diedBeforeWalk = (await resumeLivingLock(page, errors)) || diedBeforeWalk;
+    await ensurePlaying(page);
     const beforeText = await page.locator("#fps-readout").innerText();
     const beforeMove = poseOf(beforeText);
     const beforeYaw = yawOf(beforeText);
@@ -2413,6 +2415,8 @@ async function assertShellFlow(page, errors) {
     }
   }
   if (!walked) {
+    const playState = await readPlayState(page).catch(() => null);
+    console.log(`holding W timeout ${formatPlayState(playState)}`);
     errors.push(`holding W did not move forward (${walkError})`);
   } else {
     console.log(

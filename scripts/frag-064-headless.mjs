@@ -9,6 +9,7 @@ import path from "node:path";
 import process from "node:process";
 import { chromium } from "playwright";
 import { dailyQuery, utcDateKey } from "../src/daily.ts";
+import { ensurePlaying, formatPlayState, readPlayState } from "./ensure-playing.mjs";
 import { formatRunCard, renderRunCard } from "../src/run-card.ts";
 
 const root = path.resolve(import.meta.dirname, "..");
@@ -283,15 +284,28 @@ async function waitTitleReady(page) {
 }
 
 async function waitDead(page, label) {
-  try {
-    await page.waitForFunction(() => {
+  const dead = () =>
+    page.evaluate(() => {
       const hud = document.querySelector("#hud");
       const death = document.querySelector("#death-recap");
       return hud?.getAttribute("data-mode") === "dead" && death instanceof HTMLElement && death.hidden === false;
-    }, null, { timeout: 25_000 });
-  } catch {
-    errors.push(`${label}: recap did not appear`);
+    });
+  try {
+    if (!(await dead())) await ensurePlaying(page);
+    const start = Date.now();
+    while (Date.now() - start < 25_000) {
+      if (await dead()) return;
+      const phase = await page.evaluate(() => document.querySelector("#app-shell")?.getAttribute("data-phase") ?? "");
+      if (phase === "paused") await ensurePlaying(page);
+      await page.waitForTimeout(100);
+    }
+  } catch (error) {
+    const message = error instanceof Error ? error.message.split("\n")[0] : String(error);
+    console.log(`${label}: waitDead error ${message}`);
   }
+  const playState = await readPlayState(page).catch(() => null);
+  console.log(`${label}: waitDead timeout ${formatPlayState(playState)}`);
+  errors.push(`${label}: recap did not appear`);
 }
 
 async function mutatorLabels(page) {
