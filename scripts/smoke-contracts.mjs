@@ -143,6 +143,27 @@ export async function assertContractsUi(browser, errors, origin) {
     const afterPad = await page.evaluate(() => document.querySelector("#title-contracts-panel")?.hidden ?? false);
     if (!afterPad) errors.push("fake pad B did not close the contracts panel");
 
+    await page.locator("#title-contracts").click();
+    await page.locator("#title-contracts").focus();
+    await page.evaluate(() => {
+      window.__fakePad.axes[1] = 1;
+    });
+    await page.waitForTimeout(80);
+    await page.evaluate(() => {
+      window.__fakePad.axes[1] = 0;
+    });
+    await page.waitForTimeout(80);
+    const afterDown = await page.evaluate(() => ({
+      focus: document.activeElement?.getAttribute("data-contract") ?? document.activeElement?.id ?? "",
+      tag: document.activeElement?.tagName ?? "",
+    }));
+    if (!afterDown.focus || afterDown.focus === "title-contracts") {
+      errors.push(`pad Down from contracts stayed on ${JSON.stringify(afterDown)}`);
+    }
+    const assetsFocused = await page.evaluate(() => document.activeElement?.textContent?.trim() === "Assets");
+    if (assetsFocused) errors.push("pad Down from the contracts panel jumped to Assets");
+    await page.keyboard.press("Escape");
+
     for (const size of VIEWPORTS) {
       await page.setViewportSize(size);
       await page.locator("#title-bests").click().catch(() => {});
