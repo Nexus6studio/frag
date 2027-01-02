@@ -225,10 +225,10 @@ export async function assertContractsUi(browser, errors, origin) {
     await context.close();
   }
 
-  await assertContractsHiddenOnProd(browser, errors, origin);
+  await assertContractsShownOnProd(browser, errors, origin);
 }
 
-async function assertContractsHiddenOnProd(browser, errors, origin) {
+async function assertContractsShownOnProd(browser, errors, origin) {
   const context = await browser.newContext();
   const page = await context.newPage({ viewport: VIEWPORTS[0] });
   try {
@@ -255,13 +255,12 @@ async function assertContractsHiddenOnProd(browser, errors, origin) {
         return {
           text: node?.textContent ?? "",
           hidden: node instanceof HTMLElement ? node.hidden : true,
-          shown: node instanceof HTMLElement && node.hidden !== true && node.getClientRects().length > 0,
         };
       }),
       stored: localStorage.getItem("frag:contracts:v1"),
     }));
-    if (recap.lines.some((line) => line.shown || (line.text && line.text.includes("Contract")))) {
-      errors.push(`prod host showed contracts recap ${JSON.stringify(recap.lines)}`);
+    if (recap.lines[0]?.hidden || recap.lines[0]?.text !== "Contract complete: Atrium Bronze") {
+      errors.push(`prod host contracts recap ${JSON.stringify(recap.lines)}`);
     }
     if (!recap.stored) errors.push("prod host did not write frag:contracts:v1");
 
@@ -280,14 +279,22 @@ async function assertContractsHiddenOnProd(browser, errors, origin) {
         button: visible("#title-contracts"),
         panel: visible("#title-contracts-panel"),
         text: document.body.innerText.includes("Contracts "),
+        lineText: document.querySelector("#record-contracts")?.textContent ?? "",
+        buttonText: document.querySelector("#title-contracts")?.textContent ?? "",
       };
     });
-    if (shown.line || shown.button || shown.panel || shown.text) {
-      errors.push(`prod host showed contracts UI ${JSON.stringify(shown)}`);
+    if (!shown.line || !shown.button || shown.panel || !shown.text) {
+      errors.push(`prod host hid contracts UI ${JSON.stringify(shown)}`);
+    }
+    if (shown.lineText !== "Contracts 1 of 24") {
+      errors.push(`prod host title contracts count ${JSON.stringify(shown.lineText)}`);
+    }
+    if (shown.buttonText.trim() !== "Contracts") {
+      errors.push(`prod host contracts button ${JSON.stringify(shown.buttonText)}`);
     }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    errors.push(`contracts prod hide failed: ${message}`);
+    errors.push(`contracts prod show failed: ${message}`);
   } finally {
     await context.close();
   }
