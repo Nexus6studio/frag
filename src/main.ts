@@ -9,7 +9,6 @@ import {
   SRGBColorSpace,
   Vector2,
   WebGLRenderer,
-  type Material,
   type Object3D,
 } from "three";
 import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
@@ -25,7 +24,7 @@ import { activeChallenge, applyShareMeta, harnessSeed, playMode, randomSeed } fr
 import { dailySession, startDailyClock, utcDateKey } from "./daily.ts";
 import { applyContractRun, rememberContractResult } from "./contracts.ts";
 import { resetRunTally, snapshotRunTally, noteKnockback } from "./run-tally.ts";
-import { lightScale, runMutatorLine, setActiveMutator } from "./mutator.ts";
+import { activeMutator, lightScale, runMutatorLine, setActiveMutator } from "./mutator.ts";
 import { rollWavePlan } from "./seed.ts";
 import { waveSpawnCounts } from "./waves.ts";
 import { createYardNav } from "./yard-nav.ts";
@@ -401,39 +400,88 @@ let announcedWave = -1;
 let announcedFrags = 0;
 let announcedClears = 0;
 
-function disposeMaterial(material: Material): void {
-  const painted = material as Material & {
-    map?: { dispose(): void } | null;
-    alphaMap?: { dispose(): void } | null;
-    emissiveMap?: { dispose(): void } | null;
-  };
-  painted.map?.dispose();
-  painted.alphaMap?.dispose();
-  painted.emissiveMap?.dispose();
-  material.dispose();
+function detachObjects(objects: Object3D[]): void {
+  for (const object of objects) scene.remove(object);
 }
 
-function disposeObject(object: Object3D): void {
-  object.traverse((child) => {
-    const mesh = child as Object3D & {
-      geometry?: { dispose(): void };
-      material?: Material | Material[];
-    };
-    mesh.geometry?.dispose();
-    const material = mesh.material;
-    if (Array.isArray(material)) {
-      for (const item of material) disposeMaterial(item);
-    } else if (material) {
-      disposeMaterial(material);
-    }
+function attachObjects(objects: Object3D[]): void {
+  for (const object of objects) scene.add(object);
+}
+
+interface CachedLevel {
+  level: LevelId;
+  seed: number;
+  mutator: MutatorId | null;
+  yardMode: boolean;
+  spawn: typeof spawn;
+  hull: Hull;
+  atrium: typeof atrium;
+  levelObjects: Object3D[];
+  pickups: PickupSim;
+  fight: Fight;
+  wisps: typeof wisps;
+  enforcers: typeof enforcers;
+  rushers: typeof rushers;
+  wispView: typeof wispView;
+  enforcerView: typeof enforcerView;
+  rusherView: typeof rusherView;
+  canisterView: typeof canisterView;
+  combatViews: Object3D[];
+}
+
+const levelCache = new Map<string, CachedLevel>();
+
+function levelKey(level: LevelId, seed: number, mutator: MutatorId | null): string {
+  return `${level}:${seed}:${mutator ?? ""}`;
+}
+
+let activeLevelKey = levelKey(currentLevel, run.seed, bootRound ? bootRound.mutator : session.mutator);
+
+function stashActiveLevel(): void {
+  detachObjects(combatViews);
+  detachObjects(levelObjects);
+  levelCache.set(activeLevelKey, {
+    level: currentLevel,
+    seed: run.seed,
+    mutator: activeMutator(),
+    yardMode,
+    spawn,
+    hull,
+    atrium,
+    levelObjects,
+    pickups,
+    fight,
+    wisps,
+    enforcers,
+    rushers,
+    wispView,
+    enforcerView,
+    rusherView,
+    canisterView,
+    combatViews,
   });
 }
 
-function dropObjects(objects: Object3D[]): void {
-  for (const object of objects) {
-    scene.remove(object);
-    disposeObject(object);
-  }
+function restoreLevel(cached: CachedLevel): void {
+  currentLevel = cached.level;
+  yardMode = cached.yardMode;
+  spawn = cached.spawn;
+  hull = cached.hull;
+  atrium = cached.atrium;
+  levelObjects = cached.levelObjects;
+  pickups = cached.pickups;
+  fight = cached.fight;
+  wisps = cached.wisps;
+  enforcers = cached.enforcers;
+  rushers = cached.rushers;
+  wispView = cached.wispView;
+  enforcerView = cached.enforcerView;
+  rusherView = cached.rusherView;
+  canisterView = cached.canisterView;
+  combatViews = cached.combatViews;
+  attachObjects(levelObjects);
+  attachObjects(combatViews);
+  fight.bindHitboxes();
 }
 
 function applyMutatorLights(): void {
@@ -451,26 +499,34 @@ function mountCombat(): void {
 }
 
 function loadLevel(level: LevelId, seed: number, mutator: MutatorId | null): void {
-  dropObjects(combatViews);
-  dropObjects(levelObjects);
+  // Keep the previous round's meshes and sims. Recreating them every round
+  // left V8 allocation sites behind, and the heap climbed across Gauntlets.
+  stashActiveLevel();
   playerHitboxes.clear();
-  currentLevel = level;
-  yardMode = level === "yard";
-  spawn = yardMode ? YARD_SPAWN : ATRIUM_SPAWN;
-  hull = yardMode ? createYardHull() : createAtriumHull();
+  const key = levelKey(level, seed, mutator);
+  const cached = levelCache.get(key);
   run = { ...run, level, seed };
   setActiveMutator(mutator);
   applyMutatorLights();
-  const before = scene.children.length;
-  atrium = yardMode ? addYard(scene) : addAtrium(scene);
-  levelObjects = scene.children.slice(before);
+  if (cached) {
+    restoreLevel(cached);
+  } else {
+    currentLevel = level;
+    yardMode = level === "yard";
+    spawn = yardMode ? YARD_SPAWN : ATRIUM_SPAWN;
+    hull = yardMode ? createYardHull() : createAtriumHull();
+    const before = scene.children.length;
+    atrium = yardMode ? addYard(scene) : addAtrium(scene);
+    levelObjects = scene.children.slice(before);
+    pickups = createPickupSim(quill, yardMode ? YARD_PADS : ATRIUM_PADS, hear);
+    fight = makeFight(level, seed, hull);
+    wisps = fight.wisps;
+    enforcers = fight.enforcers;
+    rushers = fight.rushers;
+    mountCombat();
+  }
+  activeLevelKey = key;
   loadout.setArena(hull, yardMode ? YARD_BOUNDS : undefined);
-  pickups = createPickupSim(quill, yardMode ? YARD_PADS : ATRIUM_PADS, hear);
-  fight = makeFight(level, seed, hull);
-  wisps = fight.wisps;
-  enforcers = fight.enforcers;
-  rushers = fight.rushers;
-  mountCombat();
   mover = makeMover(createMoveState(spawn));
   camera.position.set(spawn.x, spawn.y + EYE_HEIGHT, spawn.z);
   look.reset();

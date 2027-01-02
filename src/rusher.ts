@@ -122,6 +122,8 @@ export interface RusherSim {
   spillBlood(): boolean;
   tickFlash(dt: number): void;
   killAlive(): void;
+  /** Re-register unit hitboxes after the shared world was cleared. */
+  bindHitboxes(): void;
   spawnCount(count: number, feet: Vec3, occupied?: readonly Vec3[]): void;
   /**
    * Dev draw sample. Wakes empty slots until `count` rushers are alive.
@@ -570,6 +572,20 @@ export function createRusherSim(options: RusherOptions): RusherSim {
         const unit = units[i]!;
         if (!unit.alive) continue;
         applyHit(unit, unit.hp > 0 ? unit.hp : RUSHER_HP);
+      }
+    },
+    bindHitboxes(): void {
+      for (let i = 0; i < units.length; i += 1) {
+        const unit = units[i]!;
+        const active = unit.alive;
+        unit.handle = hitboxes.register({
+          center: unit.chest,
+          radius: RUSHER_RADIUS,
+          onHit(amount: number) {
+            applyHit(unit, amount);
+          },
+        });
+        unit.handle.setActive(active);
       }
     },
     spawnCount,

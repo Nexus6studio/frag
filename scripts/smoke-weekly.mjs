@@ -247,7 +247,8 @@ export async function assertWeekly(browser, origin, errors) {
     }, null, { timeout: 8_000 });
     await sleep(1_100);
     await page.evaluate(() => {
-      document.querySelector("#play-again")?.focus();
+      const active = document.activeElement;
+      if (active instanceof HTMLElement) active.blur();
       const pad = window.__fakePad;
       if (!pad) return;
       pad.buttons[0] = { pressed: true, touched: true, value: 1 };
@@ -270,46 +271,54 @@ export async function assertWeekly(browser, origin, errors) {
     await heapPage.waitForSelector("#title-play", { timeout: 15_000 });
     await play(heapPage);
     const heapCdp = await heapPage.context().newCDPSession(heapPage);
+    await heapCdp.send("Runtime.enable");
+    await heapCdp.send("Performance.enable");
     const heaps = [];
     const textures = [];
     for (let n = 0; n < 5; n += 1) {
       for (let round = 0; round < 3; round += 1) {
-        await heapPage.evaluate(() => {
-          window.__fragWeeklySkip = true;
-        });
-        await sleep(250);
+        await skipRound(heapPage);
       }
       await heapPage.waitForFunction(() => {
         const canvas = document.querySelector("canvas");
         return canvas && canvas.fragWeekly && canvas.fragWeekly.ended === true;
       }, null, { timeout: 8_000 });
-      // usedJSHeapSize includes garbage. Collect first so the 10% cap measures retained heap.
+      // Forced CDP GC, then Runtime.getHeapUsage. usedJSHeapSize still feeds the 10% cap.
       await heapCdp.send("HeapProfiler.collectGarbage");
+      const usage = await heapCdp.send("Runtime.getHeapUsage");
       const sample = await heapPage.evaluate(() => ({
         heap: performance.memory?.usedJSHeapSize ?? 0,
         textures: document.querySelector("canvas")?.fragStats?.textures ?? null,
+        ended: document.querySelector("canvas")?.fragWeekly?.ended === true,
+        round: document.querySelector("canvas")?.fragWeekly?.round ?? null,
       }));
-      heaps.push(sample.heap);
+      heaps.push(usage.usedSize || sample.heap);
       textures.push(sample.textures);
+      if (!sample.ended || sample.round !== 3) {
+        errors.push(`weekly heap run ${n + 1} was not a finished Gauntlet ${JSON.stringify(sample)}`);
+      }
       if (n < 4) {
-        await heapPage.evaluate(() => {
-          const recap = document.querySelector("#death-recap");
-          if (recap instanceof HTMLElement) recap.click();
-        });
+        await heapPage.waitForFunction(() => {
+          const death = document.querySelector("#death-recap");
+          return death instanceof HTMLElement && death.hidden === false;
+        }, null, { timeout: 8_000 });
         await sleep(1_100);
-        await heapPage.evaluate(() => {
-          const recap = document.querySelector("#death-recap");
-          if (recap instanceof HTMLElement) recap.click();
-        });
-        await sleep(200);
+        await heapPage.locator("#play-again").click();
+        const restarted = await waitRound(heapPage, 1);
+        if (!restarted || restarted.round !== 1 || restarted.ended || restarted.total !== 0) {
+          errors.push(`weekly heap restart ${n + 1} started at ${JSON.stringify(restarted)}`);
+        }
       }
     }
     await heapPage.close();
-    if (!(heaps[0] > 0)) errors.push("weekly heap sample was empty");
+    if (!(heaps[0] > 0) || !(heaps[1] > 0)) errors.push("weekly heap sample was empty");
     else if (heaps[4] > heaps[0] * 1.1) {
       errors.push(`weekly heap grew from ${heaps[0]} to ${heaps[4]}`);
+    } else if (heaps[4] > heaps[1] * 1.05) {
+      errors.push(`weekly heap run 5 ${heaps[4]} is more than 5% over run 2 ${heaps[1]}`);
     }
     console.log(`weekly heap ${heaps.join(" -> ")}`);
+    console.log(`weekly heap run2 ${heaps[1]} run5 ${heaps[4]}`);
     if (textures[0] == null) errors.push("weekly texture sample was empty");
     else if (textures.some((count) => count !== textures[0])) {
       errors.push(`weekly textures grew ${textures.join(" -> ")}`);

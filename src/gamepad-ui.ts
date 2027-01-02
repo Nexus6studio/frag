@@ -225,6 +225,12 @@ function nudgeRange(input: HTMLInputElement, direction: number): void {
 
 function confirmFocused(items: readonly HTMLElement[], phase: string, dead: boolean): void {
   const current = document.activeElement instanceof HTMLElement ? document.activeElement : items[0] ?? null;
+  // A finished recap often leaves focus on BODY. The first A has to restart,
+  // not click the page and do nothing.
+  if (dead && (!current || !items.includes(current))) {
+    document.querySelector<HTMLButtonElement>("#play-again")?.click();
+    return;
+  }
   if (!current || current.id === "pause") {
     if (phase === "paused") document.querySelector<HTMLButtonElement>("#pause-resume")?.click();
     else if (phase === "title" && !dead) document.querySelector<HTMLButtonElement>("#title-play")?.click();
@@ -258,5 +264,8 @@ function backOut(phase: string, dead: boolean): void {
   const open = document.querySelector<HTMLElement>("#title-settings-panel:not([hidden]), #title-bests-panel:not([hidden]), #title-level-panel:not([hidden])");
   if (!open) return;
   const id = open.id.replace("-panel", "");
-  document.querySelector<HTMLButtonElement>(`#${id}`)?.click();
+  const button = document.querySelector<HTMLButtonElement>(`#${id}`);
+  button?.click();
+  // Esc closes Bests and returns focus to the Bests button. Pad B uses that path.
+  if (id === "title-bests") button?.focus();
 }

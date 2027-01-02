@@ -114,6 +114,8 @@ export interface CanisterSim {
   update(dt: number): void;
   /** Arm every canister and drop live effects. A wave spawn and a restart call this. */
   reset(): void;
+  /** Re-register canister hitboxes after the shared world was cleared. */
+  bindHitboxes(): void;
 }
 
 const SPARK_DIR: readonly (readonly [number, number, number])[] = [
@@ -288,6 +290,19 @@ export function createCanisterSim(options: {
     },
     update,
     reset,
+    bindHitboxes(): void {
+      for (let i = 0; i < count; i += 1) {
+        const index = i;
+        handles[index] = options.hitboxes.register({
+          center: centers[index]!,
+          radius: CANISTER_HIT_RADIUS,
+          onHit(damage: number) {
+            strike(index, damage);
+          },
+        });
+        handles[index]!.setActive(armed[index] === true);
+      }
+    },
   };
 }
 
