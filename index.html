@@ -332,8 +332,17 @@
         display: inline;
       }
 
-      .title-card:has(#daily-keep:not([hidden])) #title-about {
-        display: none;
+      .title-card:has(#daily-keep:not([hidden])) .wordmark {
+        font-size: 40px;
+      }
+
+      .title-card:has(#daily-keep:not([hidden])) .title-about,
+      .title-card:has(#daily-keep:not([hidden])) .title-warning {
+        line-height: 1.25;
+      }
+
+      .title-card:has(#daily-keep:not([hidden])) .controls-card li {
+        line-height: 1.15;
       }
 
       #daily-countdown[hidden],
