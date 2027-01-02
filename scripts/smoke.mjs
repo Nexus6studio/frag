@@ -5790,6 +5790,39 @@ async function assertLevelMenu(browser, errors) {
       if (!closedByEsc.hidden || closedByEsc.focus !== "title-bests") {
         errors.push(`Escape did not close Bests at ${size.width}x${size.height} ${JSON.stringify(closedByEsc)}`);
       }
+      const aboutFit = await page.evaluate(() => {
+        const about = document.querySelector("#title-about");
+        if (!(about instanceof HTMLElement)) return { missing: true };
+        const style = getComputedStyle(about);
+        return {
+          hidden: about.hidden || style.display === "none" || about.getBoundingClientRect().height < 1,
+          short: window.innerHeight <= 400,
+        };
+      });
+      if (aboutFit.missing || aboutFit.hidden !== aboutFit.short) {
+        errors.push(`title intro visibility at ${size.width}x${size.height} ${JSON.stringify(aboutFit)}`);
+      }
+      await page.locator("#title-bests").click();
+      await page.locator("#title-bests-back").focus();
+      await page.evaluate(() => {
+        const pad = window.__fakePad;
+        if (!pad) return;
+        pad.buttons[1] = { pressed: true, touched: true, value: 1 };
+      });
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      await page.evaluate(() => {
+        const pad = window.__fakePad;
+        if (!pad) return;
+        pad.buttons[1] = { pressed: false, touched: false, value: 0 };
+      });
+      await page.waitForFunction(() => document.querySelector("#title-bests-panel")?.hidden === true, null, { timeout: 2_000 }).catch(() => {});
+      const closedByPad = await page.evaluate(() => ({
+        hidden: document.querySelector("#title-bests-panel")?.hidden ?? false,
+        focus: document.activeElement?.id || document.activeElement?.tagName || "",
+      }));
+      if (!closedByPad.hidden || closedByPad.focus !== "title-bests") {
+        errors.push(`pad B did not restore Bests focus at ${size.width}x${size.height} ${JSON.stringify(closedByPad)}`);
+      }
     }
     await page.setViewportSize({ width: 1280, height: 720 });
     step = "load atrium";

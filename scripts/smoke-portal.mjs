@@ -493,6 +493,11 @@ function assertTitleFits(report, errors, label) {
       errors.push(`${label}: ${name} missing`);
       continue;
     }
+    // Short titles hide the intro. Spec: 32px buttons, 4px gaps, two columns.
+    if (name === "about" && report.height <= 400) {
+      if (!part.hidden) errors.push(`${label}: about still visible`);
+      continue;
+    }
     if (part.hidden) errors.push(`${label}: ${name} hidden`);
     if (!(part.px >= 14)) errors.push(`${label}: ${name} is ${part.px}px`);
     if (outsideBox(part, report.width, report.height)) {

@@ -153,6 +153,8 @@ export interface EnforcerSim {
   /** Age the hit flash. Safe to call when the rest of the sim is paused. */
   tickFlash(dt: number): void;
   killAlive(): void;
+  /** Re-register unit hitboxes after the shared world was cleared. */
+  bindHitboxes(): void;
   spawnCount(count: number, feet: Vec3): void;
   place(index: number, feet: Vec3): void;
   shotCount(): number;
@@ -510,6 +512,20 @@ export function createEnforcerSim(options: EnforcerOptions): EnforcerSim {
         const unit = units[i]!;
         if (!unit.alive) continue;
         applyHit(unit, unit.hp + unit.armor + 1);
+      }
+    },
+    bindHitboxes(): void {
+      for (let i = 0; i < units.length; i += 1) {
+        const unit = units[i]!;
+        const active = unit.alive;
+        unit.handle = hitboxes.register({
+          center: unit.chest,
+          radius: ENFORCER_RADIUS,
+          onHit(amount: number) {
+            applyHit(unit, amount);
+          },
+        });
+        unit.handle.setActive(active);
       }
     },
     spawnCount,

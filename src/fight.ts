@@ -25,6 +25,8 @@ export interface Fight {
   /** Shove the living enemy nearest `point` along `dir`. True when a living enemy was shoved. */
   shoveNear(point: Vec3, dir: Vec3, meters: number): boolean;
   killAll(): void;
+  /** Re-register every enemy hitbox after the shared world was cleared. */
+  bindHitboxes(): void;
   /** Drop blood on one living rusher, or an enforcer if no rusher is up. The roster stays. */
   spillGore(): boolean;
   /**
@@ -271,6 +273,12 @@ export function createFight(options: {
       enforcers.killAlive();
       rushers.killAlive();
       wisps.killAlive();
+    },
+    bindHitboxes(): void {
+      wisps.bindHitboxes();
+      enforcers.bindHitboxes();
+      rushers.bindHitboxes();
+      canisters.bindHitboxes();
     },
     spillGore(): boolean {
       return rushers.spillBlood() || enforcers.spillBlood();

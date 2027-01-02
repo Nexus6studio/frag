@@ -189,6 +189,8 @@ export interface WispSim {
   /** Age the hit flash. Safe to call when the rest of the sim is paused. */
   tickFlash(dt: number): void;
   snapshot(): WispSnapshot;
+  /** Re-register drone hitboxes after the shared world was cleared. */
+  bindHitboxes(): void;
 }
 
 export interface WispOptions {
@@ -784,6 +786,20 @@ export function createWispSim(options: WispOptions): WispSim {
         if (!(drone.hitFlash > 0)) continue;
         drone.hitFlash -= dt;
         if (drone.hitFlash < 0) drone.hitFlash = 0;
+      }
+    },
+    bindHitboxes(): void {
+      for (let i = 0; i < drones.length; i += 1) {
+        const drone = drones[i]!;
+        const active = drone.alive;
+        drone.handle = hitboxes.register({
+          center: drone.position,
+          radius: WISP_RADIUS,
+          onHit(amount: number) {
+            applyFlechette(drone, amount);
+          },
+        });
+        drone.handle.setActive(active);
       }
     },
     killAlive(): void {
