@@ -453,25 +453,6 @@ function openSmokePages() {
   return smokeBrowser.contexts().flatMap((context) => context.pages());
 }
 
-async function readPageSim(page) {
-  let timer = 0;
-  try {
-    return await Promise.race([
-      page
-        .evaluate(() => {
-          const canvas = document.querySelector("canvas");
-          return canvas instanceof HTMLCanvasElement && canvas.fragSim ? canvas.fragSim.sim : null;
-        })
-        .catch(() => null),
-      new Promise((resolve) => {
-        timer = setTimeout(() => resolve(null), 1_000);
-      }),
-    ]);
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
 async function logCaseLoad(name) {
   const pages = openSmokePages();
   const now = Date.now();
@@ -479,7 +460,12 @@ async function logCaseLoad(name) {
   const urls = [];
   for (const page of pages) {
     urls.push(page.url());
-    const sim = await readPageSim(page);
+    const sim = await page
+      .evaluate(() => {
+        const canvas = document.querySelector("canvas");
+        return canvas instanceof HTMLCanvasElement && canvas.fragSim ? canvas.fragSim.sim : null;
+      })
+      .catch(() => null);
     const prev = pageSim.get(page);
     pageSim.set(page, { sim, at: now });
     if (typeof sim === "number" && prev && typeof prev.sim === "number" && now > prev.at) {
@@ -494,7 +480,6 @@ async function logCaseLoad(name) {
 const CASE_CEILING_MS = 360_000;
 
 async function withCaseCeiling(name, fn) {
-  const before = new Set(openSmokePages());
   let timer = 0;
   const work = Promise.resolve().then(fn);
   work.catch(() => {});
@@ -504,12 +489,12 @@ async function withCaseCeiling(name, fn) {
       new Promise((_, reject) => {
         timer = setTimeout(() => {
           const pages = openSmokePages();
+          const urls = pages.map((page) => page.url()).join(" ") || "none";
           console.log(
-            `case ${name} ceiling pages ${pages.length} contexts ${smokeBrowser ? smokeBrowser.contexts().length : 0}`,
+            `case ${name} ceiling pages ${pages.length} contexts ${smokeBrowser ? smokeBrowser.contexts().length : 0} urls ${urls}`,
           );
-          for (const page of pages) {
-            if (!before.has(page)) page.close().catch(() => {});
-          }
+          // Closing every page opened after this case started also closes the
+          // other pool case. The ceiling fails this case and leaves those pages.
           reject(new Error(`${name}: case ceiling ${CASE_CEILING_MS}ms`));
         }, CASE_CEILING_MS);
       }),
@@ -3071,6 +3056,11 @@ async function captureCanisterBlast(page, errors) {
     }
     // Shock age is sim time. The hang guard only trips when that clock stops,
     // so a dead frame loop cannot sit inside requestAnimationFrame forever.
+    const blastStart = await page.evaluate(() => {
+      const canvas = document.querySelector("canvas");
+      const sim = canvas instanceof HTMLCanvasElement ? canvas.fragSim?.sim : Number.NaN;
+      return typeof sim === "number" ? sim : Number.NaN;
+    });
     const mid = await settleSimVerdict({
       read: () =>
         page.evaluate(() => {
@@ -3082,6 +3072,12 @@ async function captureCanisterBlast(page, errors) {
       judge: (live) => {
         if (live.age >= 0.08 && live.age < 0.35) return { state: "pass" };
         if (live.age >= 0.35) return { state: "fail", code: "missed", reason: `shock age ${live.age}` };
+        // Age stays below the window when the blast never starts. Sim keeps
+        // moving, so the stall guard never trips and the wait would run until
+        // the case ceiling.
+        if (Number.isFinite(blastStart) && Number.isFinite(live.sim) && live.sim - blastStart > 1 && live.age < 0.08) {
+          return { state: "fail", code: "missed", reason: `shock age ${live.age} after sim +${(live.sim - blastStart).toFixed(3)}s` };
+        }
         return { state: "pending" };
       },
     });
