@@ -198,44 +198,80 @@ export function renderRunCard(canvas: HTMLCanvasElement | RunCardCanvas, card: R
     ctx.fillText(card.clock, cx, 396);
   }
 
-  let y = 448;
+  paintLowerLines(ctx, card, cx, card.weeklyRounds ? 366 : 414, top + height);
+}
+
+const LOWER_GAP = 12;
+const LOWER_GAP_MIN = 4;
+const FOOTER_SIZE = 20;
+const FOOTER_CLEARANCE = 8;
+
+interface LowerLine {
+  text: string;
+  size: number;
+  tracking: string;
+  color: string;
+  height: number;
+  medal: boolean;
+}
+
+function lowerLines(card: RunCardFields): LowerLine[] {
+  const lines: LowerLine[] = [];
   if (card.medal && card.medalColor) {
-    const stampW = Math.max(160, ctx.measureText(card.medal).width + 48);
-    const stampH = 40;
-    ctx.strokeStyle = card.medalColor;
-    ctx.lineWidth = 1;
-    ctx.strokeRect(cx - stampW / 2 + 0.5, y - stampH / 2 + 0.5, stampW - 1, stampH - 1);
-    setType(ctx, 22, 700, "0.14em", card.medalColor);
-    ctx.fillText(card.medal, cx, y);
-    y += 52;
+    lines.push({ text: card.medal, size: 22, tracking: "0.14em", color: card.medalColor, height: 40, medal: true });
   }
-  if (card.daily) {
-    setType(ctx, 22, 700, "0.04em", MUTED);
-    ctx.fillText(card.daily, cx, y);
-    y += 34;
-  }
-  if (card.mutator) {
-    setType(ctx, 22, 700, "0.04em", MUTED);
-    ctx.fillText(card.mutator, cx, y);
-    y += 34;
-  }
-  if (card.streak) {
-    setType(ctx, 22, 700, "0.04em", MUTED);
-    ctx.fillText(card.streak, cx, y);
-    y += 34;
-  }
-  if (card.challenge) {
-    setType(ctx, 22, 700, "0.04em", INK);
-    ctx.fillText(card.challenge, cx, y);
-    y += 34;
-  }
+  if (card.daily) lines.push({ text: card.daily, size: 22, tracking: "0.04em", color: MUTED, height: 22, medal: false });
+  if (card.mutator) lines.push({ text: card.mutator, size: 22, tracking: "0.04em", color: MUTED, height: 22, medal: false });
+  if (card.streak) lines.push({ text: card.streak, size: 22, tracking: "0.04em", color: MUTED, height: 22, medal: false });
+  if (card.challenge) lines.push({ text: card.challenge, size: 22, tracking: "0.04em", color: INK, height: 22, medal: false });
   if (card.contracts) {
-    setType(ctx, 22, 700, "0.04em", MUTED);
-    ctx.fillText(card.contracts, cx, top + height - 64);
+    lines.push({ text: card.contracts, size: 22, tracking: "0.04em", color: MUTED, height: 22, medal: false });
+  }
+  return lines;
+}
+
+function stackHeight(lines: readonly LowerLine[], gap: number): number {
+  if (lines.length === 0) return 0;
+  return lines.reduce((sum, line) => sum + line.height, 0) + gap * (lines.length - 1);
+}
+
+/** Lower lines share one stack. Each y follows the previous height plus a gap, and the stack stops above the footer. */
+function paintLowerLines(
+  ctx: RunCardContext,
+  card: RunCardFields,
+  cx: number,
+  upperBottom: number,
+  panelBottom: number,
+): void {
+  const lines = lowerLines(card);
+  const minTop = upperBottom + FOOTER_CLEARANCE;
+  let gap = LOWER_GAP;
+  let footerY = panelBottom - 36;
+  const heightOf = () => stackHeight(lines, gap);
+  const footerTop = () => footerY - FOOTER_SIZE / 2;
+  const limit = () => footerTop() - FOOTER_CLEARANCE;
+  while (lines.length > 0 && minTop + heightOf() > limit() && gap > LOWER_GAP_MIN) gap -= 1;
+  if (lines.length > 0 && minTop + heightOf() > limit()) {
+    const need = minTop + heightOf() + FOOTER_CLEARANCE + FOOTER_SIZE / 2;
+    footerY = Math.min(panelBottom - FOOTER_SIZE / 2, Math.max(footerY, need));
+  }
+  let top = lines.length === 0 ? minTop : limit() - heightOf();
+  if (top < minTop) top = minTop;
+  for (const line of lines) {
+    const y = top + line.height / 2;
+    if (line.medal) {
+      const stampW = Math.max(160, ctx.measureText(line.text).width + 48);
+      ctx.strokeStyle = line.color;
+      ctx.lineWidth = 1;
+      ctx.strokeRect(cx - stampW / 2 + 0.5, top + 0.5, stampW - 1, line.height - 1);
+    }
+    setType(ctx, line.size, 700, line.tracking, line.color);
+    ctx.fillText(line.text, cx, y);
+    top += line.height + gap;
   }
 
-  setType(ctx, 20, 700, "0.06em", CYAN);
-  ctx.fillText(card.footer, cx, top + height - 36);
+  setType(ctx, FOOTER_SIZE, 700, "0.06em", CYAN);
+  ctx.fillText(card.footer, cx, footerY);
 }
 
 function defaultClick(href: string, filename: string): void {

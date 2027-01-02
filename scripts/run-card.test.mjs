@@ -38,7 +38,9 @@ function recordingCanvas() {
     fillRect(x, y, w, h) {
       fills.push({ x, y, w, h, color: String(this.fillStyle) });
     },
-    strokeRect() {},
+    strokeRect(x, y, w, h) {
+      fills.push({ x, y, w, h, color: String(this.strokeStyle), stroke: true });
+    },
     beginPath() {},
     rect() {},
     fill() {},
@@ -47,8 +49,10 @@ function recordingCanvas() {
     lineTo() {},
     save() {},
     restore() {},
-    fillText(text) {
+    fillText(text, x, y) {
       texts.push(String(text));
+      const size = Number(/(\d+)px/.exec(String(this.font))?.[1] ?? 0);
+      fills.push({ text: String(text), x, y, size, top: y - size / 2, bottom: y + size / 2 });
     },
     measureText(text) {
       return { width: String(text).length * 12 };
@@ -208,6 +212,93 @@ test("challenge beaten run includes Challenge beaten", () => {
   assert.equal(card.daily, null);
 });
 
+function lineBoxes(painted, medal) {
+  const boxes = [];
+  for (const fill of painted.fills) {
+    if (fill.stroke && fill.h <= 48) boxes.push({ text: "medal", top: fill.y, bottom: fill.y + fill.h });
+    else if (fill.text && fill.text !== medal) boxes.push({ text: fill.text, top: fill.top, bottom: fill.bottom });
+  }
+  return boxes;
+}
+
+function assertCardStack(label, fields) {
+  const painted = recordingCanvas();
+  renderRunCard(painted.canvas, fields);
+  const boxes = lineBoxes(painted, fields.medal);
+  const footer = boxes.find((box) => box.text === "frag.n6s.ai");
+  assert.ok(footer, `${label} missing footer`);
+  const lowerNames = new Set(
+    [fields.medal, fields.daily, fields.mutator, fields.streak, fields.challenge, fields.contracts, "frag.n6s.ai"].filter(Boolean),
+  );
+  const lower = boxes.filter((box) => lowerNames.has(box.text) || box.text === "medal");
+  lower.sort((a, b) => a.top - b.top);
+  for (let i = 1; i < lower.length; i += 1) {
+    assert.ok(lower[i].top >= lower[i - 1].bottom, `${label} overlap ${lower[i - 1].text} / ${lower[i].text}`);
+  }
+  for (const box of lower) {
+    if (box.text === "frag.n6s.ai") continue;
+    assert.ok(box.bottom <= footer.top, `${label} ${box.text} hits the footer`);
+  }
+}
+
+test("every save card type keeps lower lines apart and above the footer", () => {
+  const contracts = "Contracts 3 of 24";
+  assertCardStack("standard", {
+    ...formatRunCard({ level: "atrium", wave: 3, frags: 8, time: 95 }),
+    contracts,
+  });
+  assertCardStack("Daily", {
+    ...formatRunCard({
+      level: "yard",
+      wave: 4,
+      frags: 19,
+      time: 158,
+      daily: "2026-12-21",
+      mutatorName: "Low Grav",
+      streak: 3,
+    }),
+    contracts,
+  });
+  assertCardStack("Daily medal", {
+    ...formatRunCard({
+      level: "yard",
+      wave: 4,
+      frags: 19,
+      time: 158,
+      medal: "bronze",
+      daily: "2026-12-21",
+      mutatorName: "Low Grav",
+      streak: 3,
+    }),
+    contracts,
+  });
+  assertCardStack("Daily challenge", {
+    ...formatRunCard({
+      level: "atrium",
+      wave: 6,
+      frags: 40,
+      time: 180,
+      medal: "gold",
+      daily: "2026-12-21",
+      mutatorName: "Low Grav",
+      streak: 4,
+      challengeBeaten: true,
+    }),
+    contracts,
+  });
+  assertCardStack("Weekly", {
+    ...formatRunCard({
+      level: "atrium",
+      wave: 1,
+      frags: 12,
+      time: 5,
+      medal: "silver",
+      weekly: { week: "2027-W01", rounds: [4, 5, 3], total: 12 },
+    }),
+    contracts,
+  });
+});
+
 test("renderer paints a 1200x630 card with the formatted fields", () => {
   const cases = [
     {
@@ -265,7 +356,7 @@ test("renderer paints a 1200x630 card with the formatted fields", () => {
     for (const field of row.omit) {
       assert.equal(painted.includes(field), false, `unexpected ${field} in ${painted}`);
     }
-    const colors = fills.map((fill) => fill.color.toLowerCase());
+    const colors = fills.filter((fill) => fill.color).map((fill) => fill.color.toLowerCase());
     assert.equal(colors.includes("#0a0b10"), true, "void background missing");
     assert.equal(colors.includes("#14151c"), true, "panel plate missing");
     assert.equal(colors.includes("#00e5ff"), true, "cyan missing");

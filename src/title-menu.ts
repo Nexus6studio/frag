@@ -159,6 +159,8 @@ export function mountTitleMenu(location: LevelLocation = window.location): { ref
         const line = document.createElement("p");
         line.className = "contracts-row";
         line.dataset.contract = row.id;
+        line.tabIndex = -1;
+        line.setAttribute("data-title-focus", "");
         line.textContent = row.text;
         contractsPanel.append(line);
       }
