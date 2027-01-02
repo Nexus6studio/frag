@@ -33,6 +33,10 @@ async function waitForPadState(page, predicate, timeoutMessage) {
 
 async function waitDead(page) {
   await ensurePlaying(page);
+  // This check needs the recap and the stored contracts, not a drone hit.
+  await page.evaluate(() => {
+    window.__fragBenchKill = true;
+  });
   const start = Date.now();
   while (Date.now() - start < 90000) {
     const dead = await page.evaluate(() => document.querySelector("#hud")?.getAttribute("data-mode") === "dead");

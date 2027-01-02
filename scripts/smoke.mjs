@@ -6074,9 +6074,11 @@ async function assertFreePlayMutator(browser, errors) {
       async () => {
         await playFromTitle(page);
         await waitUntilPlaying(page, "free-play mutator play", STEP_CEILING_MS);
-        // Preview has no __fragDamage hook. HP is 1, so stand still and wait
-        // for a drone hit. Holding W walks the body off the bolt line and can
-        // leave a 1 HP player alive past the wall ceiling.
+        // The recap checks the mutator and medal lines. A drone hit is not
+        // part of that check, and a slow runner can miss the 1 HP player.
+        await page.evaluate(() => {
+          window.__fragBenchKill = true;
+        });
         await waitUntilDead(page, "free-play mutator death");
       },
       async () => {
@@ -6271,8 +6273,11 @@ async function assertMedalPaceHud(browser, errors) {
       "medal-pace death",
       DEATH_CEILING_MS,
       async () => {
-        // Preview has no __fragDamage hook. HP is 1, so stand still and wait
-        // for a drone hit instead of holding W.
+        // The recap and the restart are the check. End the 1 HP run directly
+        // instead of waiting for a drone hit.
+        await page.evaluate(() => {
+          window.__fragBenchKill = true;
+        });
         await waitUntilDead(page, "medal-pace death");
       },
       async () => {
@@ -6863,6 +6868,10 @@ async function assertRecapMedalDaily(browser, errors) {
   try {
     await playFromTitle(page);
     await waitUntilPlaying(page, "recap-daily-cta");
+    // This check is the recap layout and the Play Daily button, not the death.
+    await page.evaluate(() => {
+      window.__fragBenchKill = true;
+    });
     await waitForSimGoal(
       page,
       () =>
