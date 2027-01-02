@@ -7162,10 +7162,18 @@ async function assertDailyRun(browser, errors) {
       now: Date.now(),
     }));
     const returnedDay = new Date(returned.now);
+    const startedDay = now;
+    const rolled = utcDateKey(returnedDay) !== utcDateKey(startedDay);
     if (returned.title !== dailyTitle(returnedDay, 1)) {
       errors.push(`daily title after the run is ${JSON.stringify(returned.title)}`);
     }
-    if (returned.countdownHidden || !acceptsCountdown(returned.countdown, returned.now)) {
+    if (rolled) {
+      // The run finished on the next UTC day. Yesterday's streak is not today's
+      // daily, so the title hides the countdown until today's run is played.
+      if (!returned.countdownHidden || returned.countdown !== "") {
+        errors.push(`title countdown after the run is ${JSON.stringify(returned.countdown)}`);
+      }
+    } else if (returned.countdownHidden || !acceptsCountdown(returned.countdown, returned.now)) {
       errors.push(`title countdown after the run is ${JSON.stringify(returned.countdown)}`);
     }
     if (!returned.keepHidden) errors.push("title keep line showed for streak 1");
@@ -8340,6 +8348,7 @@ try {
     await timeCase("weekly", () => assertWeekly(browser, origin, errors));
 
     if (errors.length > 0) {
+      console.log(errors.join("\n"));
       console.error(errors.join("\n"));
       if (previewLog.trim()) console.error(previewLog);
       process.exitCode = 1;

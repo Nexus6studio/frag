@@ -349,15 +349,17 @@
       .title-menu {
         display: flex;
         flex-direction: column;
-        gap: 1px;
+        gap: 4px;
         margin-top: 0;
       }
 
       .title-menu button,
       .title-choice button {
+        box-sizing: border-box;
         width: 100%;
+        min-height: 32px;
         margin-top: 0;
-        padding: 1px 12px;
+        padding: 4px 12px;
         border: 1px solid rgba(0, 229, 255, 0.85);
         background: transparent;
         color: #f4f6fb;
@@ -518,6 +520,73 @@
         font-size: 16px;
         font-weight: 400;
         line-height: 1.35;
+      }
+
+      @media (max-height: 400px) {
+        .title-card {
+          padding: 8px 12px 6px;
+        }
+
+        .wordmark {
+          margin-bottom: 0;
+          font-size: 28px;
+        }
+
+        .wordmark::after {
+          height: 2px;
+          margin-top: 2px;
+        }
+
+        .title-warning,
+        .title-credits {
+          font-size: 14px;
+          line-height: 1.2;
+        }
+
+        .title-menu {
+          display: grid;
+          grid-template-columns: 1fr 1fr;
+          gap: 4px;
+        }
+
+        #title-play {
+          grid-column: 1 / -1;
+        }
+
+        .title-card:has(#title-bests-panel:not([hidden])) #title-about,
+        .title-card:has(#title-bests-panel:not([hidden])) #daily-line,
+        .title-card:has(#title-bests-panel:not([hidden])) #weekly-line,
+        .title-card:has(#title-bests-panel:not([hidden])) .title-credits,
+        .title-card:has(#title-bests-panel:not([hidden])) #title-controls,
+        .title-card:has(#title-bests-panel:not([hidden])) .title-menu {
+          display: none;
+        }
+
+        .bests {
+          display: grid;
+          grid-template-columns: 1fr 1fr 1fr;
+          gap: 2px 8px;
+          font-size: 14px;
+          line-height: 1.15;
+        }
+
+        .service-record {
+          display: grid;
+          grid-template-columns: 1fr 1fr;
+          gap: 0 8px;
+          margin-top: 4px;
+        }
+
+        .service-record p {
+          font-size: 14px;
+          line-height: 1.15;
+        }
+
+        #record-heading,
+        #record-contracts,
+        #title-contracts {
+          grid-column: 1 / -1;
+        }
       }
 
       .title-credits {

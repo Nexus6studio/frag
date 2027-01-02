@@ -540,24 +540,28 @@ function advanceWeeklyRound(): void {
   callouts.showRound(roundBannerText(next.index, next.level));
 }
 
-function consumeWeeklyHarness(): { skip: boolean; kill: boolean; dt: number | null } {
+function consumeWeeklyHarness(): { skip: boolean; kill: boolean; frag: boolean; dt: number | null } {
   const host = window as Window & {
     __fragWeeklySkip?: unknown;
     __fragWeeklyKill?: unknown;
+    __fragWeeklyFrag?: unknown;
     __fragWeeklyDt?: unknown;
   };
   const skip = host.__fragWeeklySkip === true;
   const kill = host.__fragWeeklyKill === true;
+  const frag = host.__fragWeeklyFrag === true;
   const dt = typeof host.__fragWeeklyDt === "number" && Number.isFinite(host.__fragWeeklyDt) ? host.__fragWeeklyDt : null;
   if (skip) host.__fragWeeklySkip = false;
   if (kill) host.__fragWeeklyKill = false;
+  if (frag) host.__fragWeeklyFrag = false;
   if (dt != null) host.__fragWeeklyDt = undefined;
-  return { skip, kill, dt };
+  return { skip, kill, frag, dt };
 }
 
 function stepWeekly(simDt: number, playing: boolean): void {
   if (!weekly.active || !weeklyRun || weeklyEnded || !playing) return;
   const harness = consumeWeeklyHarness();
+  if (harness.frag) fight.director.noteFrag();
   if (harness.kill && player.get().hp > 0) player.set({ hp: 0 });
   if (player.get().hp <= 0) return;
   const dt = harness.dt ?? simDt;

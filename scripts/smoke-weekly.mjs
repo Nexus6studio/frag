@@ -126,6 +126,24 @@ export async function assertWeekly(browser, origin, errors) {
 
     await page.addInitScript(() => {
       localStorage.removeItem("frag:settings:v1");
+      window.__fakePad = {
+        connected: true,
+        axes: [0, 0, 0, 0],
+        buttons: Array.from({ length: 17 }, () => ({ pressed: false, touched: false, value: 0 })),
+      };
+      navigator.getGamepads = () => [
+        {
+          id: "FRAG fake standard pad",
+          index: 0,
+          connected: true,
+          mapping: "standard",
+          axes: window.__fakePad.axes,
+          buttons: window.__fakePad.buttons,
+          timestamp: performance.now(),
+          hapticActuators: [],
+          vibrationActuator: null,
+        },
+      ];
     });
     await page.goto(`${origin}/?weekly=${week}`, { waitUntil: "domcontentloaded", timeout: 30_000 });
     await page.bringToFront();
@@ -218,62 +236,33 @@ export async function assertWeekly(browser, origin, errors) {
     if (!state || state.round !== 1 || state.level !== "atrium" || state.ended || state.total !== 0) {
       errors.push(`weekly Enter restart started at ${JSON.stringify(state)}`);
     }
-    await page.close();
 
-    const padPage = await browser.newPage({ viewport: { width: 1280, height: 720 } });
-    await padPage.addInitScript(() => {
-      window.__fakePad = {
-        connected: true,
-        axes: [0, 0, 0, 0],
-        buttons: Array.from({ length: 17 }, () => ({ pressed: false, touched: false, value: 0 })),
-      };
-      navigator.getGamepads = () => [
-        {
-          id: "FRAG fake standard pad",
-          index: 0,
-          connected: true,
-          mapping: "standard",
-          axes: window.__fakePad.axes,
-          buttons: window.__fakePad.buttons,
-          timestamp: performance.now(),
-          hapticActuators: [],
-          vibrationActuator: null,
-        },
-      ];
-    });
-    try {
-      await padPage.goto(`${origin}/?weekly=${week}`, { waitUntil: "domcontentloaded", timeout: 30_000 });
-      await padPage.waitForSelector("#title-play", { timeout: 15_000 });
-      await play(padPage);
-      await waitRound(padPage, 1);
-      for (let round = 0; round < 3; round += 1) await skipRound(padPage);
-      await padPage.waitForFunction(() => {
-        const canvas = document.querySelector("canvas");
-        const death = document.querySelector("#death-recap");
-        return canvas && canvas.fragWeekly && canvas.fragWeekly.ended === true && death instanceof HTMLElement && death.hidden === false;
-      }, null, { timeout: 8_000 });
-      await sleep(1_100);
-      await padPage.evaluate(() => {
-        document.querySelector("#play-again")?.focus();
-        const pad = window.__fakePad;
-        if (!pad) return;
-        pad.buttons[0] = { pressed: true, touched: true, value: 1 };
-      });
-      await sleep(120);
-      await padPage.evaluate(() => {
-        const pad = window.__fakePad;
-        if (!pad) return;
-        pad.buttons[0] = { pressed: false, touched: false, value: 0 };
-      });
-      state = await waitRound(padPage, 1);
-      if (!state || state.round !== 1 || state.level !== "atrium" || state.ended || state.total !== 0) {
-        errors.push(`weekly pad A restart started at ${JSON.stringify(state)}`);
-      }
-    } catch (error) {
-      errors.push(`weekly pad A: ${error instanceof Error ? error.message.split("\n")[0] : String(error)}`);
-    } finally {
-      await padPage.close().catch(() => {});
+    for (let round = 0; round < 3; round += 1) {
+      await skipRound(page);
     }
+    await page.waitForFunction(() => {
+      const canvas = document.querySelector("canvas");
+      const death = document.querySelector("#death-recap");
+      return canvas && canvas.fragWeekly && canvas.fragWeekly.ended === true && death instanceof HTMLElement && death.hidden === false;
+    }, null, { timeout: 8_000 });
+    await sleep(1_100);
+    await page.evaluate(() => {
+      document.querySelector("#play-again")?.focus();
+      const pad = window.__fakePad;
+      if (!pad) return;
+      pad.buttons[0] = { pressed: true, touched: true, value: 1 };
+    });
+    await sleep(120);
+    await page.evaluate(() => {
+      const pad = window.__fakePad;
+      if (!pad) return;
+      pad.buttons[0] = { pressed: false, touched: false, value: 0 };
+    });
+    state = await waitRound(page, 1);
+    if (!state || state.round !== 1 || state.level !== "atrium" || state.ended || state.total !== 0) {
+      errors.push(`weekly pad A restart started at ${JSON.stringify(state)}`);
+    }
+    await page.close();
 
     const heapPage = await browser.newPage({ viewport: { width: 1280, height: 720 } });
     await heapPage.goto(`${origin}/?weekly=${week}`, { waitUntil: "domcontentloaded", timeout: 30_000 });
@@ -333,12 +322,17 @@ export async function assertWeekly(browser, origin, errors) {
     await past.waitForSelector("#title-play", { timeout: 15_000 });
     const pastBefore = await readStorage(past);
     await play(past);
+    await past.evaluate(() => {
+      window.__fragWeeklyFrag = true;
+    });
+    await sleep(80);
     for (let round = 0; round < 3; round += 1) {
-      await past.evaluate(() => {
-        window.__fragWeeklySkip = true;
-      });
-      await sleep(250);
+      await skipRound(past);
     }
+    await past.waitForFunction(() => {
+      const canvas = document.querySelector("canvas");
+      return canvas && canvas.fragWeekly && canvas.fragWeekly.ended === true;
+    }, null, { timeout: 8_000 }).catch(() => {});
     await sleep(200);
     const pastAfter = await readStorage(past);
     if (JSON.stringify(pastAfter) !== JSON.stringify(pastBefore)) {
@@ -347,6 +341,25 @@ export async function assertWeekly(browser, origin, errors) {
     const pastContracts = await past.evaluate(() => localStorage.getItem("frag:contracts:v1"));
     if (pastContracts) errors.push(`past weekly link wrote frag:contracts:v1 ${pastContracts}`);
     if (pastErrors.length) errors.push(`past weekly console ${pastErrors.join(" | ")}`);
+    await past.goto(`${origin}/?weekly=2099-W01`, { waitUntil: "domcontentloaded", timeout: 30_000 });
+    await past.waitForSelector("#title-play", { timeout: 15_000 });
+    const futureBefore = await past.evaluate(() => localStorage.getItem("frag:contracts:v1"));
+    await play(past);
+    await past.evaluate(() => {
+      window.__fragWeeklyFrag = true;
+    });
+    await sleep(80);
+    for (let round = 0; round < 3; round += 1) {
+      await skipRound(past);
+    }
+    await past.waitForFunction(() => {
+      const canvas = document.querySelector("canvas");
+      return canvas && canvas.fragWeekly && canvas.fragWeekly.ended === true;
+    }, null, { timeout: 8_000 }).catch(() => {});
+    const futureContracts = await past.evaluate(() => localStorage.getItem("frag:contracts:v1"));
+    if (futureContracts !== futureBefore) {
+      errors.push(`future weekly link wrote frag:contracts:v1 ${futureContracts}`);
+    }
     await past.close();
 
     const bad = await browser.newPage({ viewport: { width: 1280, height: 720 } });
@@ -409,6 +422,33 @@ async function assertWeeklyUi(browser, origin, errors, week, plan) {
       if (title.overflow) errors.push(`weekly title overflow at ${viewport.width}x${viewport.height}`);
       if (!title.sameStyle) errors.push(`weekly button style differs from Daily at ${viewport.width}`);
       if (title.ga) errors.push(`weekly title GA at ${viewport.width}`);
+      if (viewport.width === 640 && viewport.height === 360) {
+        await page.locator("#title-bests").click();
+        const contractsFit = await page.evaluate(() => {
+          const card = document.querySelector("#title-card");
+          const button = document.querySelector("#title-contracts");
+          if (!(card instanceof HTMLElement) || !(button instanceof HTMLElement)) return { missing: true };
+          card.scrollTop = 0;
+          const cardBox = card.getBoundingClientRect();
+          const box = button.getBoundingClientRect();
+          const clip = Math.round(
+            Math.max(0, cardBox.top - box.top) +
+              Math.max(0, box.bottom - cardBox.bottom) +
+              Math.max(0, -box.top) +
+              Math.max(0, box.bottom - window.innerHeight) +
+              Math.max(0, -box.left) +
+              Math.max(0, box.right - window.innerWidth),
+          );
+          return {
+            hidden: button.hidden || box.height < 32,
+            clip,
+            scroll: card.scrollHeight > card.clientHeight + 1,
+          };
+        });
+        if (contractsFit.missing || contractsFit.hidden || contractsFit.clip !== 0) {
+          errors.push(`contracts button clipped at 640x360 ${JSON.stringify(contractsFit)}`);
+        }
+      }
 
       await page.goto(`${origin}/?weekly=${week}&beat=12`, { waitUntil: "domcontentloaded", timeout: 30_000 });
       await page.waitForSelector("#challenge-line", { timeout: 15_000 });
